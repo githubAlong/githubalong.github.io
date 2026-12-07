@@ -10,9 +10,7 @@ import {
   CLOCK24, validateClock24Inputs, normalizeClock24,
 } from './core.js';
 import { registerView, icon, pageHead, state } from './ui.js';
-import { taskImagePages, canvasToDataUrl, downloadCanvas } from './selfstudy-task-image.mjs';
-import { cleanPeriodTime, normalizeTimetablePeriods, completeTimetablePeriods } from './timetable-periods.mjs';
-import { AUTUMN_2026_SCHEDULE, resolveDefinitions } from './timetable-schedule.mjs';
+import { NOTICE_FONTS, NOTICE_ALIGNMENTS, normalizeNoticeDisplay, noticeTextStyle } from './notice-display.mjs';
 import { makeClsLabeler, clsShort } from './grade-class.mjs';
 import { syncMaterialSharing } from './material-sharing.mjs';
 import { load as loadLocalDB, save as saveLocalDB } from './localdb.js';
@@ -20,14 +18,14 @@ import { load as loadLocalDB, save as saveLocalDB } from './localdb.js';
 /* 单独占一个视图名还保留着，是为了 #/selfstudy 这种老链接能落到正确的地方；
    实际渲染走 render() 里的 translate，这里只做兜底。 */
 registerView(async function selfstudy(main, ctx) {
-  main.innerHTML = pageHead('自习管理', '发布当节自习课的学习安排，学生端同步可见');
+  main.innerHTML = pageHead('通知管理', '发布班级通知，学生端同步查看');
   const box = el('<div id="ss-body"></div>');
   main.appendChild(box);
   return renderSelfstudyBody(box, ctx);
 });
 
 export async function renderSelfstudyBody(box, ctx = {}) {
-  /* 学生入口固定在自习管理页顶部；签到管理和教师自习记录仍可从原路由打开。 */
+  /* 学生入口固定在通知管理页顶部；签到管理和教师自习记录仍可从原路由打开。 */
   const mode = ctx.studentTab ? 'student' : (ctx.mode || 'manage');
   const pane = el('<div></div>');
   box.innerHTML = '';
@@ -45,9 +43,9 @@ export async function renderSelfstudyBody(box, ctx = {}) {
   return renderMySelfstudy(pane);
 }
 
-/* ---------- ① 自习管理（教师端发布页） ----------
-   对应设计稿：左栏编辑任务，右栏任务列表 + PC 端开关，标题区右侧是发布入口。
-   一条任务只对应一个班级样例己戌；需要发多个班就新建多条。 */
+/* ---------- ① 通知管理（教师端发布页） ----------
+   对应设计稿：左栏编辑通知，右栏通知列表 + PC 端开关，标题区右侧是发布入口。
+   一条通知只对应一个班级样例己戌；需要发多个班就新建多条。 */
 function ssClsLabel(grade, cls) {
   const g = String(grade || '').trim();
   const c = String(cls || '').trim();
@@ -75,102 +73,51 @@ function ssTaskStatus(task) {
   return task && task.status === 'published' ? 'published' : 'draft';
 }
 
-/* 截止时间统一取课表第六节的结束时间（精确到分），课表缺这一节时退回任务自己的节次 */
-let ssDeadlineTime = '';
-function ssDeadlineText(task) {
-  const day = task.date === ymd(new Date()) ? '今日' : (task.date || '');
-  return [day, ssDeadlineTime || task.period].filter(Boolean).join(' ');
-}
-
-/* 学生端卡片 HTML：教师端预览用，和学生页保持同一套 class 名（样式在 app.css） */
-function ssStudentCard(task) {
-  const raw = String(task.content || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-  const items = raw.map((line) => line.replace(/^\s*(?:\d+[.、)]|[-•])\s*/, '')).filter(Boolean);
-  const body = items.length > 1
-    ? `<ol class="st-list">${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`
-    : `<div class="st-text">${esc(items[0] || task.content || '')}</div>`;
-  const img = task.task_image || task.generated_image;
-  return `<div class="st-card in-sheet">
-    <div class="st-card-head">
-      <div class="st-card-title">${esc(task.title || '今日自习任务')}</div>
-    </div>
-    <div class="st-card-body">${body}
-      ${img ? `<img class="st-img" src="${esc(img)}" alt="任务图">` : ''}
-    </div>
-    <div class="st-meta">
-      <span>教师：${esc(task.creator || state.user?.nickname || '老师')}</span>
-      <span>截止时间：${esc(ssDeadlineText(task))}</span>
-    </div>
-    <div class="st-actions">
-      <button class="st-btn ghost" disabled>查看任务</button>
-      <button class="st-btn grad" disabled>保存任务图</button>
-    </div>
-  </div>`;
+function ssStudentCard(notice) {
+  const style = noticeTextStyle(loadLocalDB().meta?.studentTaskDisplay);
+  return `<article class="card card-pad">
+    <h2 class="st-card-title">${esc(notice.title || '通知')}</h2>
+    <div style="${style}">${esc(notice.content)}</div>
+    <div class="tiny muted" style="margin-top:16px">${esc(notice.creator || '老师')} · ${esc(notice.date || '')}</div>
+  </article>`;
 }
 
 async function renderSelfstudyManage(box) {
   box.innerHTML = '<div class="empty">加载中…</div>';
   let tasks = [];
   let classes = [];
-  let periods = [];
   try {
-    const [rows, courses, rosters, periodRows, me] = await Promise.all([
+    const [rows, courses, rosters] = await Promise.all([
       api.get('/selfstudy_tasks').catch(() => []),
       api.get('/courses').catch(() => []),
       api.get('/rosters').catch(() => []),
-      api.get('/periods').catch(() => []),
-      api.get('/me').catch(() => ({ settings: {} })),
     ]);
     tasks = rows;
     classes = ssClassOptions(courses, rosters);
 
-    const parse = (value) => {
-      if (value && typeof value === 'object') return value;
-      try { return JSON.parse(value || '{}'); } catch { return {}; }
-    };
-    const preference = parse(localStorage.getItem('wb_timetable_view_v1'));
-    const scheduleType = preference.type === '冬令时课表' ? '冬令时课表' : '夏令时课表';
-    const timetable = parse(parse(me?.settings).timetable);
-    const periodTimes = parse(timetable.periodTimes);
-    const periodDefinitions = parse(timetable.periodDefinitions);
-    const options = { periodTimes, scheduleType };
-    const configured = resolveDefinitions(periodDefinitions, scheduleType, '全部');
-    const normalized = normalizeTimetablePeriods(periodRows, options);
-    const base = Array.isArray(configured) && configured.length
-      ? [...configured].sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0))
-      : (normalized.length ? normalized : AUTUMN_2026_SCHEDULE);
-    const resolved = completeTimetablePeriods(base, courses, options);
-    if (!Array.isArray(configured) || !configured.length) {
-      resolved.sort((a, b) => Number(a.period_no) - Number(b.period_no));
-    }
-    periods = resolved.map((period) => {
-      const override = periodTimes[scheduleType]?.[String(period.period_no)] || {};
-      const start = cleanPeriodTime(override.start_time) || cleanPeriodTime(period.start_time);
-      const end = cleanPeriodTime(override.end_time) || cleanPeriodTime(period.end_time);
-      return {
-        no: Number(period.period_no),
-        name: String(period.name || `第${period.period_no}节`),
-        end,
-        time: start && end ? `${start}–${end}` : '',
-      };
-    });
-    ssDeadlineTime = periods.find((p) => p.no === 6)?.end || '';
   } catch (e) {
     box.innerHTML = `<div class="empty">${esc(e.message || '加载失败')}</div>`;
     return;
   }
 
   const today = ymd(new Date());
-  const defaultPeriod = periods.find((p) => p.name === '第3节')?.name || periods[0]?.name || '';
   let editingId = null;
   let errors = {};
   let busy = false;
   let savedAt = 0;
   let ddOpen = false;
-  let form = {
-    title: '今日自习任务', class_scope: 'all', class_label: '全部',
-    date: today, period: defaultPeriod, content: '', task_image: '', generated_image: '',
-  };
+  const newNotice = () => ({
+    title: '班级通知', class_scope: 'all', class_label: '全部', date: today, content: '',
+  });
+  let form = newNotice();
+
+  function resetEditor() {
+    editingId = null;
+    errors = {};
+    savedAt = 0;
+    ddOpen = false;
+    form = newNotice();
+  }
 
   const current = () => tasks.find((t) => String(t.id) === String(editingId)) || null;
   const isPublished = () => ssTaskStatus(current()) === 'published';
@@ -183,8 +130,7 @@ async function renderSelfstudyManage(box) {
     ddOpen = false;
     form = {
       title: t.title || '', class_scope: t.class_scope || 'all', class_label: t.class_label || '全部',
-      date: t.date || today, period: t.period || defaultPeriod, content: t.content || '',
-      task_image: t.task_image || '', generated_image: t.generated_image || '',
+      date: t.date || today, content: t.content || '',
     };
     paint();
   };
@@ -194,18 +140,13 @@ async function renderSelfstudyManage(box) {
     busy = true;
     try {
       const confirmed = await confirmDialog(
-        `删除「${task.title || '未命名任务'}」？删除后学生端将不再显示这条任务。`,
-        { title: '删除自习任务', okText: '删除', danger: true },
+        `删除「${task.title || '未命名通知'}」？删除后学生端将不再显示这条通知。`,
+        { title: '删除通知', okText: '删除', danger: true },
       );
       if (!confirmed) return;
       await api.del('/selfstudy_tasks/' + encodeURIComponent(task.id));
       tasks = tasks.filter((t) => t.id !== task.id);
-      if (editingId === task.id) {
-        editingId = null;
-        errors = {};
-        savedAt = 0;
-        form = { ...form, title: '今日自习任务', class_scope: 'all', class_label: '全部', content: '', task_image: '', generated_image: '' };
-      }
+      if (editingId === task.id) resetEditor();
       toast('已删除');
     } catch (e) {
       toast(e.message || '删除失败', 'err');
@@ -218,13 +159,12 @@ async function renderSelfstudyManage(box) {
   const validate = () => {
     const e = {};
     const title = form.title.trim();
-    if (!title) e.title = '请填写任务标题';
-    else if (title.length > 20) e.title = '任务标题最多 20 字';
+    if (!title) e.title = '请填写通知标题';
+    else if (title.length > 20) e.title = '通知标题最多 20 字';
     if (!form.class_label) e.class = '请选择适用班级';
-    if (!form.date) e.time = '请选择自习日期';
-    else if (!form.period) e.time = '请选择节次';
-    if (!form.content.trim()) e.content = '请填写任务内容';
-    else if (form.content.trim().length > 500) e.content = '任务内容最多 500 字';
+    if (!form.date) e.time = '请选择通知日期';
+    if (!form.content.trim()) e.content = '请填写通知内容';
+    else if (form.content.trim().length > 500) e.content = '通知内容最多 500 字';
     errors = e;
     paint();
     const first = box.querySelector('.ssm-input.is-err');
@@ -234,8 +174,7 @@ async function renderSelfstudyManage(box) {
 
   const payloadOf = (status) => ({
     title: form.title.trim(), class_scope: form.class_scope, class_label: form.class_label,
-    date: form.date, period: form.period, content: form.content.trim(),
-    task_image: form.task_image, generated_image: form.generated_image,
+    date: form.date, content: form.content.trim(),
     status, creator: state.user?.nickname || '老师',
   });
 
@@ -250,53 +189,9 @@ async function renderSelfstudyManage(box) {
     errors = {};
   };
 
-  const readImage = (file) => {
-    if (!/^image\/(jpeg|png)$/.test(file.type)) return toast('只支持 JPG 或 PNG 图片', 'warn');
-    if (file.size > 5 * 1024 * 1024) return toast('图片过大，请压缩后上传', 'warn');
-    const imageForm = form;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        if (form !== imageForm) return;
-        /* 存原图 dataURL 会很快吃光 localStorage，这里按长边 900 压缩后再入库 */
-        const scale = Math.min(1, 900 / Math.max(img.width, img.height));
-        const c = document.createElement('canvas');
-        c.width = Math.round(img.width * scale);
-        c.height = Math.round(img.height * scale);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        form.task_image = c.toDataURL('image/jpeg', 0.82);
-        paint();
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const generate = () => {
-    const pages = taskImagePages({ ...editingTask(), school: state.user?.school || '' }, 'save');
-    form.generated_image = canvasToDataUrl(pages[0]);
-    paint();
-    toast(`已生成任务图${pages.length > 1 ? `（共 ${pages.length} 页）` : ''}`);
-  };
-
   const openPreview = () => {
-    const body = el(`<div class="ssv-wrap">
-      <div class="ssv-note">以下为学生端实际显示效果；未发布时学生看不到。</div>
-      ${ssStudentCard(editingTask())}
-      <div class="ssv-actions">
-        <button class="ssm-btn" data-size="save">下载任务图 1080×1440</button>
-        <button class="ssm-btn" data-size="screen">下载大屏图 1920×1080</button>
-      </div>
-    </div>`);
-    const s = sheet({ title: '学生端预览', body, wide: true });
-    body.querySelectorAll('[data-size]').forEach((b) => {
-      b.onclick = () => {
-        const pages = taskImagePages({ ...editingTask(), school: state.user?.school || '' }, b.dataset.size);
-        pages.forEach((c, i) => downloadCanvas(c, `${form.title || '自习任务'}-${form.date || ''}-${i + 1}.png`));
-      };
-    });
-    return s;
+    const body = el(ssStudentCard(editingTask()));
+    return sheet({ title: '学生端通知预览', body, wide: true });
   };
 
   function paint() {
@@ -315,12 +210,12 @@ async function renderSelfstudyManage(box) {
       </div>
       <div class="ssm-grid">
         <div class="ssm-card">
-          <div class="ssm-card-title">编辑自习任务</div>
+          <div class="ssm-card-title">编辑通知</div>
 
           <div class="ssm-field">
-            <label class="ssm-label">任务标题<span class="req">*</span></label>
+            <label class="ssm-label">通知标题<span class="req">*</span></label>
             <div class="ssm-ctl">
-              <input class="ssm-input ${errors.title ? 'is-err' : ''}" id="ssm-title" maxlength="20" value="${esc(form.title)}" placeholder="如：今日自习任务">
+              <input class="ssm-input ${errors.title ? 'is-err' : ''}" id="ssm-title" maxlength="20" value="${esc(form.title)}" placeholder="如：班级通知">
               ${errors.title ? `<div class="ssm-err">${esc(errors.title)}</div>` : ''}
             </div>
           </div>
@@ -343,55 +238,39 @@ async function renderSelfstudyManage(box) {
           </div>
 
           <div class="ssm-field">
-            <label class="ssm-label">自习时间<span class="req">*</span></label>
+            <label class="ssm-label">通知日期<span class="req">*</span></label>
             <div class="ssm-ctl">
               <div class="ssm-time">
                 <input class="ssm-input ${errors.time ? 'is-err' : ''}" id="ssm-date" type="date" value="${esc(form.date)}">
-                <select class="ssm-input" id="ssm-period">
-                  ${form.period && !periods.some((p) => p.name === form.period) ? `<option value="${esc(form.period)}" selected>${esc(form.period)}</option>` : ''}
-                  ${periods.map((p) => `<option value="${esc(p.name)}" ${form.period === p.name ? 'selected' : ''}>${esc(p.time ? `${p.name} · ${p.time}` : p.name)}</option>`).join('')}
-                </select>
               </div>
               ${errors.time ? `<div class="ssm-err">${esc(errors.time)}</div>` : ''}
             </div>
           </div>
 
           <div class="ssm-field">
-            <label class="ssm-label">任务内容<span class="req">*</span></label>
+            <label class="ssm-label">通知内容<span class="req">*</span></label>
             <div class="ssm-ctl">
               <textarea class="ssm-input ${errors.content ? 'is-err' : ''}" id="ssm-content" rows="4" maxlength="500"
-                placeholder="完成课本第56-58页练习题&#10;整理本节课错题">${esc(form.content)}</textarea>
+                placeholder="请输入要发送给学生的通知">${esc(form.content)}</textarea>
               <div class="ssm-count ${form.content.length > 500 ? 'over' : ''}">${form.content.length} / 500</div>
               ${errors.content ? `<div class="ssm-err">${esc(errors.content)}</div>` : ''}
             </div>
           </div>
 
-          <div class="ssm-imgs">
-            <div class="ssm-img" id="ssm-up" title="上传任务图">
-              ${form.task_image
-                ? `<img src="${esc(form.task_image)}" alt="任务图">
-                   <div class="ssm-img-ops"><span data-op="replace">替换</span><span data-op="remove">删除</span></div>`
-                : `<div>${icon('upload', 22)}<div style="margin-top:6px">上传任务图</div></div>`}
-            </div>
-            <div class="ssm-img" id="ssm-gen" title="按当前内容生成任务图">
-              ${form.generated_image
-                ? `<img src="${esc(form.generated_image)}" alt="生成的任务图">`
-                : `<div>${icon('file', 22)}<div style="margin-top:6px">生成PNG预览</div></div>`}
-            </div>
-          </div>
-          <input type="file" id="ssm-file" accept="image/png,image/jpeg" class="hidden">
-
           <div class="ssm-actions">
             ${editingId ? `<button type="button" class="ssm-btn danger" id="ssm-del" ${busy ? 'disabled' : ''}>删除</button>` : ''}
             <span style="flex:1"></span>
-            <button class="ssm-btn${saved ? ' ok' : ''}" id="ssm-save" ${busy || saved ? 'disabled' : ''}>${saved ? '已保存' : '保存任务'}</button>
-            <button class="ssm-btn primary" id="ssm-preview" ${busy ? 'disabled' : ''}>生成学生端预览</button>
+            <button class="ssm-btn${saved ? ' ok' : ''}" id="ssm-save" ${busy || saved ? 'disabled' : ''}>${saved ? '已保存' : '保存通知'}</button>
+            <button class="ssm-btn primary" id="ssm-preview" ${busy ? 'disabled' : ''}>学生端预览</button>
           </div>
         </div>
 
         <div>
           <div class="ssm-card" style="margin-bottom:24px">
-            <div class="ssm-card-title">自习任务列表</div>
+            <div class="row between wrap" style="gap:10px">
+              <div class="ssm-card-title">通知列表</div>
+              <button class="ssm-btn" type="button" id="ssm-new" ${busy ? 'disabled' : ''}>新建通知</button>
+            </div>
             <div class="ssm-list">
               ${list.length ? list.map((t, index) => {
                 const st = ssTaskStatus(t);
@@ -399,7 +278,7 @@ async function renderSelfstudyManage(box) {
                   <div class="ssm-item-no">${index + 1}</div>
                   <div class="ssm-item-ico">${icon('file', 16)}</div>
                   <div class="ssm-item-copy">
-                    <div class="ssm-item-t">${esc(t.title || '未命名任务')}</div>
+                    <div class="ssm-item-t">${esc(t.title || '未命名通知')}</div>
                     <div class="ssm-item-d">${esc(t.date || '')}</div>
                   </div>
                   <div class="ssm-item-actions">
@@ -408,13 +287,19 @@ async function renderSelfstudyManage(box) {
                     <button type="button" class="ssm-btn danger" data-task-action="delete" ${busy ? 'disabled' : ''}>删除</button>
                   </div>
                 </div>`;
-              }).join('') : '<div class="empty" style="padding:20px">还没有任务，填好左侧内容后点「保存任务」</div>'}
+              }).join('') : '<div class="empty" style="padding:20px">还没有通知，填好左侧内容后点「保存通知」</div>'}
             </div>
           </div>
         </div>
       </div>`;
 
     /* ---- 事件绑定 ---- */
+    box.querySelector('#ssm-new').onclick = () => {
+      if (busy) return;
+      resetEditor();
+      paint();
+      box.querySelector('#ssm-title').focus();
+    };
     box.querySelector('#ssm-title').oninput = (e) => { form.title = e.target.value; };
     box.querySelector('#ssm-content').oninput = (e) => {
       form.content = e.target.value;
@@ -423,7 +308,6 @@ async function renderSelfstudyManage(box) {
       c?.classList.toggle('over', form.content.length > 500);
     };
     box.querySelector('#ssm-date').onchange = (e) => { form.date = e.target.value; };
-    box.querySelector('#ssm-period').onchange = (e) => { form.period = e.target.value; };
 
     box.querySelector('#ssm-dd-btn').onclick = (e) => {
       e.stopPropagation();
@@ -438,24 +322,6 @@ async function renderSelfstudyManage(box) {
         paint();
       };
     });
-
-    box.querySelector('#ssm-up').onclick = (e) => {
-      const op = e.target.closest('[data-op]')?.dataset.op;
-      if (op === 'remove') { form.task_image = ''; paint(); return; }
-      box.querySelector('#ssm-file').click();
-    };
-    box.querySelector('#ssm-file').onchange = (e) => {
-      const f = e.target.files?.[0];
-      if (f) readImage(f);
-      e.target.value = '';
-    };
-    box.querySelector('#ssm-gen').onclick = () => {
-      if (!form.title.trim() || !form.content.trim()) {
-        toast('先填任务标题和内容，再生成预览图', 'warn');
-        return;
-      }
-      generate();
-    };
 
     box.querySelector('#ssm-save').onclick = async () => {
       if (busy || !validate()) return;
@@ -542,8 +408,7 @@ async function renderStudentSelfstudy(box, entryOnly = false) {
   ]);
   const link = links[0];
   let visible = link?.modules?.selfstudy !== 0;
-  const savedFont = Number(loadLocalDB().meta?.studentTaskDisplay?.fontSize);
-  const displayFont = Number.isFinite(savedFont) && savedFont >= 18 && savedFont <= 48 ? Math.round(savedFont) : 28;
+  const display = normalizeNoticeDisplay(loadLocalDB().meta?.studentTaskDisplay);
   const open = sessions.filter((s) => s.status === 'open');
   const today = sessions.filter((s) => String(s.date || '') === ymd(new Date()));
   box.innerHTML = `
@@ -555,29 +420,32 @@ async function renderStudentSelfstudy(box, entryOnly = false) {
              <button class="btn ghost sm" id="ss-copy">${icon('copy', 14)} 复制链接</button>
              <a class="btn ghost sm" href="${esc(studentUrl(link.code, 'tab=selfstudy'))}" target="_blank" rel="noopener">打开看看</a>
            </div>
-           <div class="field-hint" style="margin-top:8px">开启后，学生端会显示「自习」页签。任务发布后，学生可在该页查看。</div>`
+           <div class="field-hint" style="margin-top:8px">开启后，学生端会显示「通知」页签。通知发布后，学生可在该页查看。</div>`
       : `<div class="empty" style="padding:18px">还没有生成学生链接。<button class="btn primary sm" id="ss-mklink">生成一条</button></div>`}
     </div>
     ${entryOnly && link ? `<div class="card card-pad" style="margin-bottom:14px">
       <div class="ssm-card-title">是否在学生端显示</div>
       <div class="ssm-pc-row">
         <button type="button" class="ssm-switch ${visible ? 'on' : ''}" id="ss-visible"
-                role="switch" aria-label="在学生端显示自习" aria-checked="${visible}"></button>
+                role="switch" aria-label="在学生端显示通知" aria-checked="${visible}"></button>
         <span class="ssm-pc-text ${visible ? 'on' : ''}" id="ss-visible-text">${visible ? '开启' : '关闭'}</span>
       </div>
-      <div class="ssm-pc-note">关闭后隐藏学生端的「自习」页签。重新开启会恢复已发布的任务。</div>
+      <div class="ssm-pc-note">关闭后隐藏学生端的「通知」页签。重新开启会恢复已发布的通知。</div>
     </div>` : ''}
     ${entryOnly ? `<div class="card card-pad" style="margin-bottom:14px">
-      <div class="ssm-card-title">学生端任务展示</div>
-      <div class="ssm-pc-note" style="margin-bottom:10px">设置学生端「任务」页的字体大小，文字水平居中显示在固定展示框中。保存后学生端自动更新。</div>
-      <div class="row wrap" style="gap:12px;align-items:center">
-        <span class="tiny muted" style="min-width:52px">字号</span>
-        <input type="range" id="ss-task-font" min="18" max="48" step="1" value="${displayFont}"
-               style="flex:1;min-width:160px;accent-color:var(--primary)" aria-label="学生端任务字号">
-        <b class="mono" id="ss-task-font-val" style="min-width:48px;text-align:right">${displayFont}px</b>
-        <button class="btn primary sm" id="ss-task-font-save">保存</button>
+      <div class="ssm-card-title">学生端通知展示</div>
+      <div class="row wrap" style="gap:14px;align-items:end;margin-top:12px">
+        <label>字体 <select class="ssm-input" id="ss-notice-family">
+          ${Object.entries(NOTICE_FONTS).map(([key, font]) => `<option value="${key}" ${key === display.fontFamily ? 'selected' : ''}>${font.label}</option>`).join('')}
+        </select></label>
+        <label>字号（px） <input class="ssm-input" type="number" id="ss-notice-size" min="18" max="72" value="${display.fontSize}"></label>
+        <label>文字颜色 <input type="color" id="ss-notice-color" value="${display.color}"></label>
+        <label>对齐 <select class="ssm-input" id="ss-notice-align">
+          ${Object.entries(NOTICE_ALIGNMENTS).map(([key, label]) => `<option value="${key}" ${key === display.align ? 'selected' : ''}>${label}</option>`).join('')}
+        </select></label>
+        <button type="button" class="btn primary sm" id="ss-notice-save">保存样式</button>
       </div>
-      <div class="ssm-pc-note" style="margin-top:8px">样例己戌 18–48px，默认 28px。这是展示字号，不影响任务内容本身。</div>
+      <div class="card-pad" style="margin-top:12px" id="ss-notice-sample">通知样式预览</div>
     </div>` : ''}
     ${entryOnly ? '' : `
     <div class="ss-stats mod-stats">
@@ -635,15 +503,22 @@ async function renderStudentSelfstudy(box, entryOnly = false) {
       }
     });
 
-    /* 学生端任务展示字号：存账号快照 meta，随现有同步链路上云，不改表结构 */
-    const fontRange = box.querySelector('#ss-task-font');
-    const fontVal = box.querySelector('#ss-task-font-val');
-    fontRange?.addEventListener('input', () => { if (fontVal) fontVal.textContent = fontRange.value + 'px'; });
-    box.querySelector('#ss-task-font-save')?.addEventListener('click', async () => {
-      const n = Math.min(48, Math.max(18, Number(fontRange?.value) || 28));
+    const sample = box.querySelector('#ss-notice-sample');
+    const readDisplay = () => normalizeNoticeDisplay({
+      fontSize: box.querySelector('#ss-notice-size').value,
+      fontFamily: box.querySelector('#ss-notice-family').value,
+      color: box.querySelector('#ss-notice-color').value,
+      align: box.querySelector('#ss-notice-align').value,
+    });
+    const paintSample = () => { if (sample) sample.style.cssText = 'margin-top:12px;' + noticeTextStyle(readDisplay()); };
+    for (const id of ['size', 'family', 'color', 'align']) {
+      box.querySelector('#ss-notice-' + id)?.addEventListener('input', paintSample);
+    }
+    paintSample();
+    box.querySelector('#ss-notice-save')?.addEventListener('click', async () => {
       const db = loadLocalDB();
       if (!db.meta || typeof db.meta !== 'object') db.meta = {};
-      db.meta.studentTaskDisplay = { fontSize: Math.round(n), updatedAt: new Date().toISOString() };
+      db.meta.studentTaskDisplay = { ...readDisplay(), updatedAt: new Date().toISOString() };
       if (!saveLocalDB()) { toast('保存失败，请检查本机存储空间', 'err'); return; }
       try {
         await syncMaterialSharing();

@@ -135,7 +135,7 @@ export const NAV = [
      一级 id 沿用 materials —— work.js 里已有同名视图，各工作台沿用这个分发入口。
      default 是点一级标题 / 手机底部导航时进入的二级页；回收站保持一级导航。 */
   { id: 'materials', label: '小助手', icon: 'star', default: 'selfstudy', sub: [
-    { id: 'selfstudy', label: '任务', icon: 'clock' },
+    { id: 'selfstudy', label: '通知', icon: 'clock' },
     { id: 'textbook', label: '教材', icon: 'book' },
     { id: 'pick', label: '点名', icon: 'dice' },
     { id: 'mystery', label: '盲盒', icon: 'gift' },
@@ -188,7 +188,7 @@ export function subCurrentOf(rootId, route) {
     return 'lessons';
   }
   if (rootId === 'daily') return tab || 'notes';
-  /* 小助手：#/materials 这种老课件页链接没有第二段，二级项仍默认落在「任务」，
+  /* 小助手：#/materials 这种老课件页链接没有第二段，二级项仍默认落在「通知」，
      保证一级高亮和展开状态不会因为收藏夹老链接而丢掉。 */
   if (rootId === 'materials') return tab || 'selfstudy';
   /* 考勤的默认二级项也是组织管理：点一级标题进来地址只有 #/attendance，
@@ -404,7 +404,7 @@ function bindShell() {
          容易误以为一级导航失效。 */
       if (!e.target.closest('.nav-caret')) {
         setNavGroupOpen(key, true);
-        /* 分组标题的默认页：工作 → 上课；考勤 → 组织管理；小助手 → 任务。
+        /* 分组标题的默认页：工作 → 上课；考勤 → 组织管理；小助手 → 通知。
            不写这条的话点一级标题会落到老课件总览，二级项也不高亮。 */
         const groupDefault = { work: 'work/lessons', attendance: 'attendance/organization', materials: 'materials/selfstudy' };
         go(groupDefault[key] || key);

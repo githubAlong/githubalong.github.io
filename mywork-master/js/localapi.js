@@ -1,3 +1,4 @@
+import { normalizeNoticeDisplay } from './notice-display.mjs';
 import { normalizeCountdownPolicy } from './exam-countdown-policy.mjs';
 import { isPrepType } from './prep-domain.mjs';
 import { normGrade, inferGrade, normClass, gradeRank } from './grade-class.mjs';
@@ -4928,12 +4929,7 @@ on('GET', '/public/link/:code', ({ params, query }) => {
     .map((b) => ({ id: b.id, grade: b.grade, class_name: b.class_name, reply: b.reply, replied_at: b.replied_at }));
   /* 学生端任务展示字号：教师在「自习管理」设置，存 meta 随快照同步。
      白名单 + 边界收敛，非法值一律回落到默认 28px。 */
-  const savedTaskFont = Number(db.meta?.studentTaskDisplay?.fontSize);
-  const taskDisplay = {
-    fontSize: Number.isFinite(savedTaskFont) && savedTaskFont >= 18 && savedTaskFont <= 48
-      ? Math.round(savedTaskFont) : 28,
-    align: 'center',
-  };
+  const taskDisplay = normalizeNoticeDisplay(db.meta?.studentTaskDisplay);
   const examCountdown = normalizeCountdownPolicy(db.meta?.user?.settings?.examCountdown);
   return {
     link: { code: l.code, title: l.title, grades, modules: linkModules(l), display: taskDisplay, examCountdown },

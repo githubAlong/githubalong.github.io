@@ -181,7 +181,7 @@ registerView(async function work(main, { tab, third }) {
 registerView(async function materials(main, { tab }) {
   const t = tab || '';
   const meta = {
-    selfstudy: ['自习管理', '发布当节自习课的学习安排，学生端同步可见'],
+    selfstudy: ['通知管理', '发布班级通知，学生端同步查看'],
     textbook: ['教材', '学生端「教材」：你勾了「学生可见」的资料，就是学生看到的全部'],
     pick: ['点名', '学生端「点名」：按号码或按名单，点过的不重复'],
     mystery: ['盲盒', '学生端「盲盒」：点一下随机弹一个任务，这一轮不重复'],
@@ -198,8 +198,8 @@ registerView(async function materials(main, { tab }) {
   if (!t) return renderMaterials(body);
   if (t === 'selfstudy') {
     const m = await import('./selfstudy.js');
-    /* 「任务」二级页必须和原来的 #/selfstudy 独立页完全一样：
-       学生入口 + 教师自习任务管理（manage）。这里不能传 studentTab，
+    /* 「通知」二级页必须和原来的 #/selfstudy 独立页完全一样：
+       学生入口 + 教师通知管理（manage）。这里不能传 studentTab，
        否则会切成学生签到面板，等于把原页面换掉了。 */
     return m.renderSelfstudyBody(body);
   }
