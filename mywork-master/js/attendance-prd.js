@@ -459,12 +459,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if (meta && Object.prototype.hasOwnProperty.call(meta, 'hireDate')) return meta.hireDate;
     return DEFAULT_HIRE_DATE;
   };
-  const maskedPhoneOf = (teacher) => {
-    const phone = String(prefs.teacherMeta?.[String(teacher.id)]?.phone ?? '').trim();
-    if (!phone) return '';
-    return /^1[3-9]\d{9}$/.test(phone)
-      ? phone.slice(0, 3) + '****' + phone.slice(-4)
-      : '已隐藏';
+  const phoneOf = (t) => {
+    const meta = prefs.teacherMeta?.[String(t.id)];
+    if (meta && Object.prototype.hasOwnProperty.call(meta, 'phone')) return meta.phone;
+    return '';
   };
   const setTeacherMeta = async (t, patch) => {
     const teacherMeta = {...(prefs.teacherMeta || {}),[String(t.id)]:{...(prefs.teacherMeta?.[String(t.id)] || {}),...patch}};
@@ -1696,7 +1694,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const watermark=session.watermarkOn ? session.watermarkText.trim()||title : '';
     if(type==='roster'){
       const rows=people.map((person,index)=>[index+1,deptOf(person),person.grade,person.name,person.subject||'',
-        prefs.teacherMeta?.[String(person.id)]?.employmentStatus||(isOnDuty(person)?'在职':'停用'),hireDateOf(person),maskedPhoneOf(person),noteOf(person)]);
+        prefs.teacherMeta?.[String(person.id)]?.employmentStatus||(isOnDuty(person)?'在职':'停用'),hireDateOf(person),phoneOf(person),noteOf(person)]);
       return {fileBase,watermark,grid:[[title],['共 '+rows.length+' 人'],['序号','归属部门','归属年级','姓名','学科','在职状态','入职时间','手机号','备注'],...rows]};
     }
     const [start,end]=exportDates(selection);
@@ -2184,7 +2182,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
           +'<td>'+(canWrite
             ?'<input type="date" class="aprd-note-input aprd-hire-input" data-roster-hire-date="'+esc(teacher.id)+'" value="'+escAttr(hireDateOf(teacher))+'" aria-label="'+escAttr(teacher.name+' 入职时间')+'">'
             :'<span class="aprd-remark">'+esc(formatHireDate(hireDateOf(teacher))||'—')+'</span>')+'</td>'
-          +'<td><span class="aprd-remark">'+esc(maskedPhoneOf(teacher)||'—')+'</span></td>'
+          +'<td>'+(canWrite
+            ?'<input type="tel" class="aprd-note-input aprd-phone-input" data-roster-phone="'+esc(teacher.id)+'" value="'+escAttr(phoneOf(teacher))+'" placeholder="输入手机号" maxlength="20" aria-label="'+escAttr(teacher.name+' 手机号')+'">'
+            :'<span class="aprd-remark">'+esc(phoneOf(teacher)||'—')+'</span>')+'</td>'
           +'<td>'+(canWrite
             ?'<input type="text" class="aprd-note-input" data-roster-note="'+esc(teacher.id)+'" value="'+escAttr(noteOf(teacher))+'" placeholder="点击输入备注" aria-label="'+escAttr(teacher.name+' 备注')+'">'
             :'<span class="aprd-remark">'+esc(noteOf(teacher)||'—')+'</span>')+'</td>'
@@ -3044,11 +3044,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       /* 候选统一用下拉：与新增教师一致，避免浏览器自带候选浮层各弹各的。 */
       const subjectOptions=[...new Set([...teacherSubjects(),String(t.subject||'').trim()].filter(Boolean))];
       const gradeOptions=[...new Set([...grades,String(t.grade||grade).trim()].filter(Boolean))];
-      openEditor('编辑教师',[{key:'name',label:'姓名',required:true},{key:'subject',label:'学科',type:'select',required:true,options:subjectOptions.map(value=>({value,label:value}))},{key:'grade',label:'归属年级',type:'select',required:true,options:gradeOptions.map(value=>({value,label:value}))},{key:'department',label:'归属部门'},{key:'duty',label:'在职状态',type:'select',required:true,options:[{value:'1',label:'在职'},{value:'rest',label:'休假'},{value:'left',label:'离职'},{value:'0',label:'停用'}]},{key:'hireDate',label:'入职时间',type:'date'},{key:'phone',label:'新手机号（留空保留原号）'},{key:'remark',label:'备注'}],{name:t.name,subject:t.subject,grade:t.grade||grade,department:deptOf(t),duty:isOnDuty(t)?(prefs.teacherMeta?.[String(t.id)]?.employmentStatus==='休假'?'rest':'1'):(prefs.teacherMeta?.[String(t.id)]?.employmentStatus==='离职'?'left':'0'),hireDate:hireDateOf(t),phone:'',remark:noteOf(t)},async d=>{
+      openEditor('编辑教师',[{key:'name',label:'姓名',required:true},{key:'subject',label:'学科',type:'select',required:true,options:subjectOptions.map(value=>({value,label:value}))},{key:'grade',label:'归属年级',type:'select',required:true,options:gradeOptions.map(value=>({value,label:value}))},{key:'department',label:'归属部门'},{key:'duty',label:'在职状态',type:'select',required:true,options:[{value:'1',label:'在职'},{value:'rest',label:'休假'},{value:'left',label:'离职'},{value:'0',label:'停用'}]},{key:'hireDate',label:'入职时间',type:'date'},{key:'phone',label:'手机号'},{key:'remark',label:'备注'}],{name:t.name,subject:t.subject,grade:t.grade||grade,department:deptOf(t),duty:isOnDuty(t)?(prefs.teacherMeta?.[String(t.id)]?.employmentStatus==='休假'?'rest':'1'):(prefs.teacherMeta?.[String(t.id)]?.employmentStatus==='离职'?'left':'0'),hireDate:hireDateOf(t),phone:phoneOf(t),remark:noteOf(t)},async d=>{
         const target=String(d.grade||'').trim();if(!target||target.length>12)throw new Error('归属年级必须为1至12字');
         await api.patch('/teachers/'+t.id,{name:d.name,subject:d.subject,grade:target,active:['1','rest'].includes(String(d.duty))});
         if(!grades.includes(target))await api.post('/grades',{name:target});
-        await setTeacherMeta(t,{department:d.department,hireDate:String(d.hireDate||'').trim(),...(String(d.phone||'').trim() ? {phone:String(d.phone).trim()} : {}),remark:d.remark,employmentStatus:d.duty==='rest'?'休假':d.duty==='left'?'离职':''});
+        await setTeacherMeta(t,{department:d.department,hireDate:String(d.hireDate||'').trim(),phone:String(d.phone||'').trim(),remark:d.remark,employmentStatus:d.duty==='rest'?'休假':d.duty==='left'?'离职':''});
         grade=target;
         editConfirmedSheet();
         await load();
@@ -3101,6 +3101,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(!teacher)return;
       try{await setTeacherMeta(teacher,{hireDate:String(input.value??'').trim()});}
       catch(error){toast(error.message||'入职时间保存失败','err');}
+    }));
+    root.querySelectorAll('[data-roster-phone]').forEach(input=>input.addEventListener('change',async()=>{
+      const teacher=rosterScope().find(item=>String(item.id)===input.dataset.rosterPhone);
+      if(!teacher)return;
+      try{await setTeacherMeta(teacher,{phone:String(input.value??'').trim()});}
+      catch(error){toast(error.message||'手机号保存失败','err');}
     }));
     root.querySelectorAll('[data-roster-note]').forEach(input=>input.addEventListener('change',async()=>{
       const teacher=rosterScope().find(item=>String(item.id)===input.dataset.rosterNote);
