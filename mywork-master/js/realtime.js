@@ -1,0 +1,465 @@
+/* ============================================================================
+   实时同步：把 Supabase Realtime 接成「一端改动，另一端自己变」
+
+   【为什么不用 supabase-js 的 channel()】
+   supabase-js 会多拉 100 多 KB 一个包，而这个项目是纯静态站点、没有打包工具，
+   所有 js 文件都是原样加载的。为了一个 WebSocket 订阅背上一个 SDK 不划算。
+   更关键的是：咱们的登录是自己写的（token 存在 localStorage 的 wb_supa_tok），
+   不是 supabase-js 的 session 对象 —— 直接用它反而要再写一层适配。
+   所以这里手写协议。Realtime 底层是 Phoenix Channels，协议本身很简单：
+   连上以后发一条 phx_join 加入频道，之后服务端主动推 event。
+   消息体就三种：{topic, event, payload, ref}。
+
+   【它是怎么知道"你该看哪些行"的】
+   订阅时把 access_token 一起交上去，Realtime 服务会自己按 RLS 过滤 ——
+   别人的数据根本不会推到你这条连接上。这点比自己在前端筛更可靠：
+   前端筛等于数据已经下来了，只是没显示。
+
+   【连不上会怎样】
+   不会报错弹窗。Realtime 属于「有更好、没有也能用」的能力：
+   订阅失败时页面照常工作，只是不会自动变，用户手动刷新还是能看到最新数据。
+   只有真的在用（页面底部那个小圆点）才会显示「未连接」。
+   ========================================================================== */
+
+import { cfg as cloudCfg, SESSION_STORAGE_KEY } from './cloud.js';
+
+/* 需要实时的表。加表只改这里一行 ——
+   SQL 那边也要把同名表加进 supabase_realtime 发布，两处必须对得上。 */
+export const REALTIME_TABLES = [
+  'class_records',
+  'invigilations',
+  'attendance_tables',
+  'attendance_rows',
+  'wb_user_data',
+];
+
+function cfg() {
+  return cloudCfg();
+}
+function tok() {
+  try { return JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY) || 'null'); } catch { return null; }
+}
+
+/* 供安全回归测试确认：Realtime 与其余请求使用同一个已验证配置。 */
+export function realtimeConfig() { return cfg(); }
+
+/* ---------------------------------------------------------------------------
+   回显抑制
+   ---------------------------------------------------------------------------
+   自己改的数据，服务端也会推回来一条。如果照单全收，就会出现
+   「我在这台设备点了个勾，页面自己重绘一次」—— 看起来像闪了一下，
+   还会把正在输入的内容冲掉。
+
+   做法：每次自己写库时登记一个指纹（表+主键），5 秒内收到同表同主键的推送就跳过。
+   为什么用 5 秒而不是 1 秒：手机弱网下写库到收到回推可能隔好几秒。
+   为什么要按主键而不是按表：同一秒里可能既改了自己这条、又收到别人的改动，
+   按表整表忽略会漏掉别人的那条。
+--------------------------------------------------------------------------- */
+const ECHO_MS = 5000;
+const _echo = new Map();   // 'table:id' → 登记时间
+
+function echoKey(table, id) { return table + ':' + (id == null ? '' : id); }
+
+/** 自己写库前调一下，登记「这条是我改的」 */
+export function markLocalWrite(table, id) {
+  const now = Date.now();
+  _echo.set(echoKey(table, id), now);
+  /* 顺手清掉过期项，否则长期开着页面这个 Map 会一直涨 */
+  if (_echo.size > 200) {
+    for (const [k, t] of _echo) if (now - t > ECHO_MS) _echo.delete(k);
+  }
+}
+
+function isEcho(table, id) {
+  const t = _echo.get(echoKey(table, id));
+  return !!t && Date.now() - t < ECHO_MS;
+}
+
+/* ---------------------------------------------------------------------------
+   连接状态
+   ---------------------------------------------------------------------------
+   idle  还没开始（没配云、没登录）
+   connecting 正在连
+   live  连上了，收到 heartbeat 才算真的通
+   error 断了，正在退避重连
+--------------------------------------------------------------------------- */
+const st = {
+  status: 'idle',
+  since: 0,
+  tries: 0,
+  ws: null,
+  ref: 0,
+  timers: {},
+  lastBeat: 0,
+  lastMsgAt: 0,
+  tokAtJoin: '',
+};
+
+export function status() {
+  return { status: st.status, since: st.since, tries: st.tries, lastMsgAt: st.lastMsgAt };
+}
+
+function setStatus(s) {
+  if (st.status === s) return;
+  st.status = s;
+  st.since = Date.now();
+  emit('wb:realtime-status', { status: s, tries: st.tries });
+}
+
+/* 只广播，不抛错：任何监听方出错都不该影响别的监听方 */
+function emit(name, detail) {
+  try { window.dispatchEvent(new CustomEvent(name, { detail })); } catch { }
+}
+
+/* ---------------------------------------------------------------------------
+   协议细节
+--------------------------------------------------------------------------- */
+
+/* Realtime 的地址：https://xxx.supabase.co → wss://xxx.supabase.co/realtime/v1/websocket
+   老项目有的挂在 /realtime/v1/websocket，新项目是 /realtime/v1/websocket?apikey=…
+   vsn=1.0.0 是协议版本，写死就行（Realtime 兼容 1.0.0 很久了）。 */
+function wsUrl(c, at) {
+  const base = c.url.replace(/^http/, 'ws');
+  const q = new URLSearchParams({ apikey: c.anon, vsn: '1.0.0' });
+  return `${base}/realtime/v1/websocket?${q.toString()}`;
+}
+
+function send(obj) {
+  const ws = st.ws;
+  if (!ws || ws.readyState !== 1) return false;
+  try { ws.send(JSON.stringify(obj)); return true; } catch { return false; }
+}
+
+function nextRef() { st.ref += 1; return String(st.ref); }
+
+/* 停掉所有定时器。重连过程中要反复调，漏一个就会出现两条连接并存 */
+function clearTimers() {
+  for (const k of Object.keys(st.timers)) {
+    try { clearInterval(st.timers[k]); } catch { }
+    try { clearTimeout(st.timers[k]); } catch { }
+    delete st.timers[k];
+  }
+}
+
+function hardClose() {
+  clearTimers();
+  const ws = st.ws;
+  st.ws = null;
+  if (ws) {
+    try { ws.onclose = null; ws.onerror = null; ws.onmessage = null; } catch { }
+    try { ws.close(); } catch { }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   连上之后的动作
+--------------------------------------------------------------------------- */
+
+/* Phoenix 的规矩：加入频道前先发 phx_join。
+   每条表一个 topic —— 这样某张表出问题（比如没加进发布）不会连累其他表。 */
+function joinAll(at) {
+  st.tokAtJoin = at;
+  for (const table of REALTIME_TABLES) {
+    send({
+      topic: `realtime:public:${table}`,
+      event: 'phx_join',
+      payload: {
+        /* config 里的 broadcast/postgres_changes 必须写全：
+           少了 postgres_changes，服务端不会推任何行变更，而且不报错 */
+        config: {
+          broadcast: { self: false },
+          presence: { key: '' },
+          postgres_changes: [
+            /* 不带 filter：一张表就一个用户的数据量（几十到几百行），
+               在前端筛反而更省事；RLS 已经保证推不到别人的行。 */
+            { event: '*', schema: 'public', table },
+          ],
+        },
+        access_token: at,
+      },
+      ref: nextRef(),
+    });
+  }
+}
+
+/* 心跳：Realtime 靠 phx_heartbeat 判活，30 秒不回就断。
+   这里 25 秒发一次，比它的超时短一点，避免"刚好卡在边界上"。
+   同时拿它当健康检查：连续两次都发不出去（ws 不是 OPEN），直接重连。 */
+const HEARTBEAT_MS = 25000;
+const STALE_MS = 70000;   // 超过 70 秒什么都没收到，认为连接已经死了
+const LIVE_GRACE_MS = 5000;  // 亮绿灯后至少要稳住 5 秒，才算一次成功连接
+
+function startHeartbeat() {
+  clearTimers();
+  st.timers.beat = setInterval(() => {
+    const okSend = send({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: nextRef() });
+    if (!okSend) { reconnect('心跳发不出去'); return; }
+    if (st.lastMsgAt && Date.now() - st.lastMsgAt > STALE_MS) {
+      reconnect('服务端长时间无响应');
+    }
+  }, HEARTBEAT_MS);
+}
+
+/* token 一小时过期。过期后 Realtime 连接不会主动断，但新推送会被拒。
+   所以到期前主动换 token 并重连 —— 与其等它悄悄失效，不如自己重连一次。 */
+function scheduleTokenRefresh() {
+  const t = tok();
+  if (!t || !t.expires_at) return;
+  const ms = t.expires_at - Date.now() - 120000;   // 提前 2 分钟
+  if (ms <= 0) return;
+  st.timers.token = setTimeout(() => { reconnect('token 即将过期'); }, ms);
+}
+
+/* ---------------------------------------------------------------------------
+   消息处理
+--------------------------------------------------------------------------- */
+function onMessage(ev) {
+  st.lastMsgAt = Date.now();
+  let msg;
+  try { msg = JSON.parse(ev.data); } catch { return; }
+
+  /* 服务端一次可能推一个数组（长连接批量下发） */
+  const list = Array.isArray(msg) ? msg : [msg];
+  for (const m of list) handleOne(m);
+}
+
+function handleOne(m) {
+  if (!m || !m.event) return;
+
+  switch (m.event) {
+    /* 心跳回执：收到才算"真的通"。刚连上时 status 先给 live 会闪一下假绿灯 */
+    case 'phx_reply':
+      /* 关键：phx_reply 有 ok / error 两种。
+         token 失效、表没加进发布时服务端回的是 error——它同样是"通了消息"，
+         但**不是"连上了"**。以前不分青红皂白一律当成功：清 tries、亮绿灯，
+         于是每轮都回到 0ms 立即重连，浏览器每条都打一行 WebSocket failed，
+         一个页面能刷出上千条红字。error 只报给状态点，绝不重置退避。 */
+      if (m.payload?.status === 'ok') {
+        st.lastBeat = Date.now();
+        /* 这里不清 tries：要等 isLived() 确认这条连接真的稳住了。
+           否则"回一条 ok 就断"的坏连接每轮都把退避打回 0ms。 */
+        if (st.status !== 'live') setStatus('live');
+      } else if (m.payload?.status === 'error') {
+        emit('wb:realtime-denied', {
+          topic: m.topic,
+          message: m.payload?.response?.message || m.payload?.message || '',
+        });
+      }
+      return;
+
+    /* 服务端主动关频道（比如没权限、表没加进发布）。
+       这种情况重连也没用，先把话说清楚，别让它无限重试。 */
+    case 'phx_error':
+    case 'phx_close':
+      /* 订阅被拒的典型原因：这张表没加到 supabase_realtime 里 */
+      emit('wb:realtime-denied', { topic: m.topic });
+      return;
+
+    /* 真正的数据变更 */
+    case 'postgres_changes':
+      onRowChange(m);
+      return;
+
+    /* 订阅时的回执里带着"已为你订阅了哪几张表、有哪些列"，
+       出错时用得上，平时不打扰用户 */
+    case 'system':
+      if (m.payload?.status === 'error') {
+        emit('wb:realtime-denied', { topic: m.topic, message: m.payload?.message });
+      }
+      return;
+    default:
+      return;
+  }
+}
+
+/* 行变更 → 广播 wb:remote
+   payload 里是 { type: INSERT|UPDATE|DELETE, table, record, old_record }
+   注意 Supabase 的 DELETE 只带主键（old_record），拿不到整行。 */
+function onRowChange(m) {
+  const p = m.payload || {};
+  /* 从 topic 里抠表名：realtime:public:attendance_rows
+     payload 里通常也带 table，但订阅被拒、或服务端版本不同的时候可能没有，
+     两条路都留一手，否则一条推送认不出是哪张表，等于白收。 */
+  const rowTable = String(m.topic || '').startsWith('realtime:public:')
+    ? String(m.topic).slice('realtime:public:'.length)
+    : (p.table || String(m.topic || '').split(':').pop());
+
+  /* Supabase 的报文体是 {type, record, old_record}，
+     但老版本 / 自建版可能是 {eventType, new, old}。两种都认。 */
+  const type = String(p.type || p.eventType || 'UPDATE').toUpperCase();
+  const rec = p.record || p.new || {};
+  const old = p.old_record || p.old || null;
+  const id = rec.id ?? old?.id;
+
+  if (isEcho(rowTable, id)) return;   // 自己改的，不惊动界面
+
+  emit('wb:remote', { table: rowTable, type, id, record: rec, old });
+}
+
+/* ---------------------------------------------------------------------------
+   连接管理
+--------------------------------------------------------------------------- */
+let _want = false;   // 是否处于"应该连着"的状态（登录了、配置好了）
+
+export function start() {
+  _want = true;
+  /* 新一轮会话（登录 / 换账号 / 页面回前台）给足重试次数，
+     否则上一次连不上攒够次数后，即使网络好了也不会再试。 */
+  st.tries = 0;
+  reconnect();
+}
+
+export function stop() {
+  _want = false;
+  hardClose();
+  setStatus('idle');
+}
+
+/* 重连：指数退避 1s → 2s → 4s → 8s → 最多 30s。
+   不无限快重试的原因是：Supabase 免费额度对连接数有上限，
+   真断了（比如欠费）时疯狂重连只会让情况更糟。
+
+   连续 MAX_TRIES 次都连不上就停手：浏览器每次 WebSocket 握手失败都会
+   自己往控制台打一条红字，JS 拦不住，无限重连就是无限刷屏。
+   停手后页面功能照常，网络恢复 / 页面回前台 / 重新登录会重新给一轮机会。 */
+const MAX_TRIES = 6;
+/* 真通且稳住 5 秒才算一次成功连接。刚收到 ok 回执就断的那种不算——
+   浏览器/代理掐 WSS 时每轮都会先回一个 ok 再关，按回执清零等于没退避。 */
+const isLived = () => st.status === 'live' && st.since > 0 && Date.now() - st.since >= LIVE_GRACE_MS;
+function reconnect(reason, fresh = false) {
+  if (!_want) return;
+  /* onclose 进来时 status 还是 live；从这里统一判"刚才那次算不算通" */
+  if (isLived()) st.tries = 0;
+  if (fresh) st.tries = 0;
+  if (st.tries >= MAX_TRIES) {
+    hardClose();
+    setStatus('error');
+    console.info('[realtime] 连续 ' + st.tries + ' 次连不上，暂停自动重连（页面功能不受影响）');
+    return;
+  }
+  hardClose();
+  setStatus('error');
+  st.tries += 1;
+  /* 第 1 次失败后等 0 秒直接重来：这不是容忍坏网络，
+     而是**我们自己的 bug 必须能被立刻复现**。
+     真断了的时候后面几次退避会把节奏拉回正常。 */
+  const wait = st.tries === 1 ? 0 : Math.min(30000, 1000 * Math.pow(2, Math.min(st.tries - 2, 5)));
+  clearTimeout(st.timers.retry);
+  st.timers.retry = setTimeout(() => { if (_want) connect(); }, wait);
+  if (reason) console.info('[realtime] 重连原因：' + reason + '，' + wait + 'ms 后重试');
+}
+
+async function connect() {
+  const c = cfg();
+  const t = tok();
+  if (!c || !t || !t.access_token) {
+    /* 没配置云端、或没登录 —— 这不是错误，是没资格用。
+       静默停在 idle，页面不该因此有任何提示。 */
+    setStatus('idle');
+    return;
+  }
+
+  setStatus('connecting');
+  const at = t.access_token;
+  let ws;
+  try {
+    ws = new WebSocket(wsUrl(c, at));
+  } catch (e) {
+    reconnect('建不起来连接：' + (e.message || e));
+    return;
+  }
+  st.ws = ws;
+  st.lastMsgAt = Date.now();
+  st.lastBeat = 0;
+
+  ws.onopen = () => {
+    joinAll(at);
+    startHeartbeat();
+    scheduleTokenRefresh();
+    /* 不在这里设 live：要等第一个 phx_reply 回来才算通 */
+  };
+
+  ws.onmessage = onMessage;
+
+  ws.onerror = () => {
+    /* onerror 之后一定会 onclose，重连逻辑统一放在 onclose 里，
+       否则一次断线会触发两轮重连 */
+  };
+
+  ws.onclose = () => {
+    if (st.ws !== ws) return;      // 已经被新一轮连接替换掉了，忽略旧的回调
+    /* 只有"真通了而且稳住了一会儿"才清零重连次数。
+       两个坑都要躲开：
+       1) 以前按"距连接尝试满 10 秒"判：握手挂住但从不推包的连接每轮都满
+          10 秒才关，tries 被反复清零，永远走 0ms 分支；
+       2) 只按 status==='live' 判也不够：有些网络先回一条 ok 回执、随即
+          立刻断开（浏览器/代理掐 WSS 的典型表现），每轮刚亮绿灯就重置，
+          同样无限 0ms 重连。加 LIVE_GRACE_MS 门槛：活过 5 秒才算真通。 */
+    reconnect('连接关闭');   // 是否算"真通过"由 reconnect 里的 isLived() 统一判
+  };
+}
+
+/* 登录/退出后调用：登录了就（重新）连，退出了就停。
+   放在这里而不是让调用方自己判断，是为了只有一个地方管这件事。
+
+   额外维护一个 uid：同一个账号只 token 续期了，重连就行；
+   但如果是换了一个账号（uid 不同），要先停掉旧连接再建新的 ——
+   旧连接带着上一个账号的 access_token，重连也会被 RLS 挡，
+   而且 Phoenix 频道不支持运行时换 access_token。 */
+let _joinedUid = '';
+export function syncWithAuth() {
+  const c = cfg();
+  const t = tok();
+  if (c && t && t.access_token) {
+    if (_joinedUid !== (t.uid || '')) {
+      /* 换账号了，先停旧再开新；停的时候清掉 _joinedUid，start 里再加回来 */
+      if (_want) hardClose();
+      _joinedUid = t.uid || '';
+      start();
+    } else {
+      /* 同一个账号，只是 token 续期 / 网络闪断 —— 如果已经在连就不动，
+         如果当前没连上（用户中途退出又登录同一个账号），重新 start */
+      if (!_want) start();
+      else if (!st.ws) start();
+    }
+  } else {
+    stop();
+    _joinedUid = '';
+  }
+}
+
+/* 跨 tab 同步：localStorage 变了（另一个 tab 登录/退出/换账号/刷 token），
+   我们这里要立刻感知。否则"我在 tab B 登了另一个号，tab A 还带着旧 token 一直连"，
+   Phoenix 虽然会拒收旧 token 的推送，但连接不会主动关，一直挂着占资源。 */
+try {
+  window.addEventListener('storage', (ev) => {
+    if (ev.key !== SESSION_STORAGE_KEY) return;
+    syncWithAuth();
+  });
+} catch { }
+
+/* 浏览器网络从断网恢复时，WebSocket 自己不会自动重连（Phoenix Channels 默认不处理 online 事件）。
+   主动触发 reconnect 可以让用户不用手动刷新页面。
+   只在我们处于"应该连着"的状态才重连 —— 如果还没登录或没配云端，别瞎动。 */
+try {
+  window.addEventListener('online', () => {
+    if (!_want) return;
+    if (st.ws && st.ws.readyState === 1) {
+      /* 还在连，探活一下；心跳没响应才重连 */
+      if (st.lastBeat && Date.now() - st.lastBeat > HEARTBEAT_MS * 3) reconnect('网络恢复，但心跳过期', true);
+      return;
+    }
+    reconnect('网络恢复', true);
+  });
+} catch { }
+
+/* 页面重新可见时检查一下：手机锁屏、切后台，浏览器会把 WebSocket 挂起，
+   回来时连接看着在、其实已经死了。主动探一下，死了就重连。 */
+try {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !_want) return;
+    const ws = st.ws;
+    if (!ws || ws.readyState !== 1) { reconnect('页面回到前台，连接已断', true); return; }
+    if (st.status === 'live' && Date.now() - st.lastBeat > STALE_MS) reconnect('页面回到前台，心跳超时', true);
+  });
+} catch { }

@@ -1,0 +1,522 @@
+import { normalizeCountdownPolicy } from './exam-countdown-policy.mjs';
+import { enableCountdownBell, playCountdownBell, stopCountdownBell } from './countdown-bell.mjs';
+
+const STORAGE_KEY = 'wb_exam_countdown_v1';
+const DEFAULT_SLOGAN = '沉着应考，全力以赴！';
+const DEFAULT_START_TEXT = '考试开始，请开始答题';
+const DEFAULT_END_TEXT = '考试结束，请停止作答';
+const COLORS = [
+  { id: 'rainbow', name: '彩虹', grad: 'linear-gradient(90deg,#ff375f,#ff9f0a,#34c759,#007aff,#af52de,#ff375f)' },
+  { id: 'ocean', name: '海洋', grad: 'linear-gradient(90deg,#007aff,#00c7be,#34c759,#007aff)' },
+  { id: 'sunset', name: '晚霞', grad: 'linear-gradient(90deg,#ff9f0a,#ff375f,#af52de,#ff9f0a)' },
+  { id: 'neon', name: '霓虹', grad: 'linear-gradient(90deg,#00c7d6,#7d5fff,#ff2d95,#00c7d6)' },
+  { id: 'mono', name: '经典蓝紫', grad: 'linear-gradient(90deg,#007aff,#af52de,#007aff)' },
+  { id: 'forest', name: '森林绿', grad: 'linear-gradient(90deg,#34c759,#00c7be,#a8e063,#34c759)' },
+  { id: 'gold', name: '黄金', grad: 'linear-gradient(90deg,#ff9f0a,#ffd60a,#ff9500,#ff9f0a)' },
+  { id: 'rose', name: '玫瑰红', grad: 'linear-gradient(90deg,#ff2d55,#ff6482,#ff8fa3,#ff2d55)' },
+  { id: 'ice', name: '冰蓝', grad: 'linear-gradient(90deg,#5ac8fa,#007aff,#5856d6,#5ac8fa)' },
+  { id: 'magma', name: '熔岩', grad: 'linear-gradient(90deg,#ff3b30,#ff9f0a,#ff2d55,#ff3b30)' },
+  { id: 'white', name: '白色', value: '#ffffff' },
+  { id: 'lavender', name: '薰衣草紫', value: '#d4b4ff' },
+  { id: 'blue', name: '天空蓝', value: '#a9d7ff' },
+  { id: 'mint', name: '薄荷绿', value: '#98efcb' },
+  { id: 'amber', name: '暖金色', value: '#ffda89' },
+  { id: 'pink', name: '玫瑰粉', value: '#ffc0d8' },
+];
+const DEFAULT_COLOR_ID = 'mono';
+
+function format(seconds) {
+  const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  return time.map(value => String(value).padStart(2, '0')).join(':');
+}
+
+function timeInMinutes(text) {
+  const match = /^(\d{1,2}):?(\d{2})$/.exec(text.trim());
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function loadPrefs() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {}; }
+  catch { return {}; }
+}
+
+function savePrefs(patch) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...loadPrefs(), ...patch })); }
+  catch {}
+}
+
+export function mountExamCountdown(container, { policy } = {}) {
+  const saved = loadPrefs();
+  let activePolicy = normalizeCountdownPolicy(policy);
+  let localSlogan = saved.slogan ?? DEFAULT_SLOGAN;
+  let localColor = COLORS.find(color => color.id === saved.digitColor)?.id;
+  let quickMinutes = activePolicy.presets[0];
+  let mode = 'quick';
+  let reminderSeconds = [];
+  let reminderTimeout;
+  let interval;
+  let countdown = null;
+  let confirmed = null;
+  const originalTitle = document.title;
+
+  container.innerHTML = `
+    <div class="ecd-root">
+      <div class="ecd-topbar">
+        <div class="ecd-brand">
+          <div class="ecd-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3"/>
+            </svg>
+          </div>
+          <div>
+            <h2 class="ecd-title">考试倒计时</h2>
+          </div>
+        </div>
+      </div>
+
+      <div class="ecd-layout">
+        <section class="ecd-card" id="ecd-card" aria-label="倒计时显示">
+          <div class="ecd-status-row">
+            <span class="ecd-status" id="ecd-status" role="status">准备就绪</span>
+          </div>
+          <div class="ecd-display">
+            <div class="ecd-display-label" id="ecd-dial-label">剩余时间</div>
+            <div class="ecd-time" id="ecd-time" role="timer"></div>
+          </div>
+          <div>
+            <div class="ecd-done-banner" id="ecd-done-banner" role="status" hidden></div>
+            <div class="ecd-progress" aria-hidden="true"><div id="ecd-bar"></div></div>
+            <div class="ecd-controls">
+              <button type="button" class="ecd-btn" id="ecd-start">开始</button>
+              <button type="button" class="ecd-btn" id="ecd-main-btn" disabled>暂停</button>
+              <button type="button" class="ecd-btn" id="ecd-reset-btn" disabled>重置</button>
+              <button type="button" class="ecd-btn" id="ecd-fs-btn">全屏</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="ecd-setup" aria-label="倒计时设置">
+          <label class="ecd-field ecd-slogan-field">
+            <span>全屏标语 <small id="ecd-slogan-managed" hidden>教师统一设置</small></span>
+            <input class="ecd-input" id="ecd-slogan" maxlength="48" placeholder="输入投屏顶部显示的文字">
+          </label>
+          <h3>时长设置</h3>
+          <div class="ecd-tabs" role="tablist" aria-label="时长设置方式">
+            <button type="button" data-mode="quick" id="ecd-quick-tab" role="tab" aria-controls="ecd-quick-panel" aria-selected="true">快捷设置</button>
+            <button type="button" data-mode="default" id="ecd-default-tab" role="tab" aria-controls="ecd-default-panel" aria-selected="false" tabindex="-1">默认时长</button>
+            <button type="button" data-mode="manual" id="ecd-manual-tab" role="tab" aria-controls="ecd-manual-panel" aria-selected="false" tabindex="-1">手动输入</button>
+          </div>
+
+          <div class="ecd-panels">
+            <div class="ecd-panel" id="ecd-quick-panel" role="tabpanel" aria-labelledby="ecd-quick-tab">
+              <h4>快捷时长</h4>
+              <div class="ecd-presets" id="ecd-presets"></div>
+            </div>
+            <div class="ecd-panel" id="ecd-default-panel" role="tabpanel" aria-labelledby="ecd-default-tab" hidden inert>
+              <div class="ecd-fields">
+                <label class="ecd-field">考试科目
+                  <select class="ecd-input" id="ecd-preset-subject"></select>
+                </label>
+                <div class="ecd-field">
+                  <label for="ecd-preset-duration">考试时长</label>
+                  <output class="ecd-readout" id="ecd-preset-duration"></output>
+                </div>
+              </div>
+            </div>
+            <div class="ecd-panel" id="ecd-manual-panel" role="tabpanel" aria-labelledby="ecd-manual-tab" hidden inert>
+              <div class="ecd-fields">
+                <label class="ecd-field ecd-wide">考试科目
+                  <input class="ecd-input" id="ecd-manual-subject" maxlength="16" placeholder="输入科目，例如 数学">
+                </label>
+                <label class="ecd-field">开始时间
+                  <input class="ecd-input" id="ecd-exam-start" inputmode="numeric" maxlength="5" placeholder="09:00" aria-describedby="ecd-clock-format">
+                </label>
+                <label class="ecd-field">结束时间
+                  <input class="ecd-input" id="ecd-exam-end" inputmode="numeric" maxlength="5" placeholder="10:20" aria-describedby="ecd-clock-format">
+                </label>
+                <p class="ecd-clock-format ecd-wide" id="ecd-clock-format">使用 24 小时制，例如 14:30。</p>
+              </div>
+            </div>
+          </div>
+          <section class="ecd-color-settings" aria-labelledby="ecd-color-title">
+            <h4 id="ecd-color-title">数字颜色</h4>
+            <div class="ecd-palette" role="group" aria-label="倒计时数字颜色">
+              ${COLORS.map(color => `<button type="button" data-color="${color.id}" aria-label="${color.name}" title="${color.name}" aria-pressed="false"><span style="--swatch:${color.grad || color.value}"></span></button>`).join('')}
+            </div>
+          </section>
+          <p class="ecd-feedback" id="ecd-feedback" role="alert"></p>
+          <div class="ecd-exam-foot"><button type="button" class="ecd-apply-btn" id="ecd-confirm-btn">确定</button></div>
+        </section>
+      </div>
+    </div>
+  `;
+
+  const toast = document.createElement('div');
+  toast.className = 'ecd-exam-toast';
+  toast.id = 'ecd-exam-toast';
+  toast.setAttribute('role', 'status');
+  document.body.appendChild(toast);
+
+  const fsOverlay = document.createElement('div');
+  fsOverlay.className = 'ecd-fs-overlay';
+  fsOverlay.id = 'ecd-fs-overlay';
+  fsOverlay.innerHTML = `
+    <div class="ecd-fs-top">
+      <span class="ecd-status" id="ecd-fs-status" role="status">准备就绪</span>
+    </div>
+    <p class="ecd-fs-slogan" id="ecd-fs-slogan"></p>
+    <div class="ecd-display">
+      <div class="ecd-display-label" id="ecd-fs-subject">剩余时间</div>
+      <div class="ecd-fs-time" id="ecd-fs-time" role="timer"></div>
+      <div class="ecd-fs-actions">
+        <button type="button" class="ecd-btn" id="ecd-fs-start">开始</button>
+        <button type="button" class="ecd-btn" id="ecd-fs-toggle" disabled>暂停</button>
+        <button type="button" class="ecd-btn" id="ecd-fs-reset" disabled>重置</button>
+      </div>
+    </div>
+    <div>
+      <div class="ecd-progress" aria-hidden="true"><div id="ecd-fs-bar"></div></div>
+      <div class="ecd-controls">
+        <button type="button" class="ecd-btn" id="ecd-fs-exit">退出全屏</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(fsOverlay);
+
+  const $ = selector => container.querySelector(selector);
+  const fs = selector => fsOverlay.querySelector(selector);
+  const card = $('#ecd-card');
+  const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
+  const presets = $('#ecd-presets');
+  const presetSubject = $('#ecd-preset-subject');
+  const presetDuration = $('#ecd-preset-duration');
+  const manualSubject = $('#ecd-manual-subject');
+  const manualStart = $('#ecd-exam-start');
+  const manualEnd = $('#ecd-exam-end');
+  const slogan = $('#ecd-slogan');
+  const feedback = $('#ecd-feedback');
+  const colors = Array.from(container.querySelectorAll('[data-color]'));
+  const pauseButtons = [$('#ecd-main-btn'), fs('#ecd-fs-toggle')];
+  const resetButtons = [$('#ecd-reset-btn'), fs('#ecd-fs-reset')];
+  const timeDisplays = [$('#ecd-time'), fs('#ecd-fs-time')];
+  const subjectDisplays = [$('#ecd-dial-label'), fs('#ecd-fs-subject')];
+  const bars = [$('#ecd-bar'), fs('#ecd-fs-bar')];
+  const status = $('#ecd-status');
+  const fsStatus = fs('#ecd-fs-status');
+  const fsSlogan = fs('#ecd-fs-slogan');
+  const doneBanner = $('#ecd-done-banner');
+
+  manualSubject.value = saved.manualSubject ?? saved.subject ?? '';
+  manualStart.value = saved.startTime || '';
+  manualEnd.value = saved.endTime || '';
+
+  function draft() {
+    if (mode === 'quick') return { subject: '', seconds: quickMinutes * 60 };
+    if (mode === 'default') {
+      const subject = presetSubject.value;
+      const minutes = activePolicy.subjectDurations[subject];
+      return Number.isInteger(minutes)
+        ? { subject, seconds: minutes * 60 }
+        : { subject, error: '当前科目没有后台时长，请使用手动输入。' };
+    }
+
+    const subject = manualSubject.value.trim();
+    const start = timeInMinutes(manualStart.value);
+    const end = timeInMinutes(manualEnd.value);
+    if (!subject) return { subject, error: '请输入考试科目。', field: manualSubject };
+    if (start === null) return { subject, error: '请输入有效的开始时间。', field: manualStart };
+    if (end === null || start === end) {
+      return { subject, error: '请输入有效的结束时间，开始和结束时间需不同。', field: manualEnd };
+    }
+    return { subject, seconds: ((end - start + 1440) % 1440) * 60 };
+  }
+
+  function render() {
+    const current = countdown || confirmed || draft();
+    const remaining = countdown ? countdown.remaining : current.seconds;
+    const time = remaining === undefined ? '—' : format(remaining);
+    const subject = current.subject || '剩余时间';
+    const state = countdown?.state || 'ready';
+    const statusText = { ready: '准备就绪', running: '倒计时中', paused: '已暂停', done: '考试结束' }[state];
+    const endText = activePolicy.endText || DEFAULT_END_TEXT;
+
+    for (const display of timeDisplays) display.textContent = time;
+    for (const display of subjectDisplays) display.textContent = subject;
+    const ratio = countdown ? countdown.remaining / countdown.seconds : 1;
+    for (const bar of bars) bar.style.width = `${Math.max(0, ratio) * 100}%`;
+    status.dataset.state = state;
+    status.textContent = statusText;
+    fsStatus.dataset.state = state;
+    fsStatus.textContent = state === 'done' ? endText : statusText;
+    doneBanner.hidden = state !== 'done';
+    if (!doneBanner.hidden && doneBanner.textContent !== endText) doneBanner.textContent = endText;
+    const active = state === 'running' || state === 'paused';
+    $('#ecd-start').disabled = active;
+    fs('#ecd-fs-start').disabled = active;
+    $('#ecd-confirm-btn').disabled = active;
+    for (const button of pauseButtons) {
+      button.disabled = state !== 'running' && state !== 'paused';
+      button.textContent = state === 'paused' ? '继续' : '暂停';
+    }
+    for (const button of resetButtons) button.disabled = !countdown;
+    document.title = state === 'running' ? `${time} · ${subject} · 考试倒计时` : originalTitle;
+  }
+
+  function renderDraft(clearError = true) {
+    feedback.style.color = "";
+    if (clearError) {
+      const next = draft();
+      feedback.textContent = confirmed && (next.seconds !== confirmed.seconds || next.subject !== confirmed.subject)
+        ? '时长或科目已修改，请点击“确定”应用。' : '';
+    }
+    const duration = activePolicy.subjectDurations[presetSubject.value];
+    const label = !presetSubject.value ? '暂无后台科目' : Number.isInteger(duration) ? `${duration} 分钟` : '未设置时长';
+    if (presetDuration.value !== label) presetDuration.value = label;
+    for (const button of presets.children) button.setAttribute('aria-pressed', Number(button.dataset.minutes) === quickMinutes);
+    render();
+  }
+
+  function applyColor() {
+    const id = localColor || activePolicy.colorId;
+    const color = COLORS.find(option => option.id === id) || COLORS.find(option => option.id === DEFAULT_COLOR_ID);
+    for (const display of [card, fsOverlay]) {
+      display.style.setProperty('--ecd-digit-color', color.value || '#fff');
+      display.style.setProperty('--ecd-digit-gradient', color.grad || '');
+      display.classList.toggle('ecd-gradient-digits', Boolean(color.grad));
+    }
+    for (const button of colors) button.setAttribute('aria-pressed', button.dataset.color === color.id);
+  }
+
+  function updateSlogan() {
+    const managed = activePolicy.slogan;
+    if (managed || slogan.readOnly || document.activeElement !== slogan) slogan.value = managed || localSlogan;
+    slogan.readOnly = Boolean(managed);
+    $('#ecd-slogan-managed').hidden = !managed;
+    fsSlogan.textContent = managed || localSlogan;
+  }
+
+  function updatePolicy(next) {
+    activePolicy = normalizeCountdownPolicy(next);
+    reminderSeconds = [...activePolicy.reminders, ...(activePolicy.exam15 ? [15] : [])]
+      .map(minutes => minutes * 60).sort((a, b) => a - b);
+
+    const available = activePolicy.presets;
+    if (!available.includes(quickMinutes)) quickMinutes = available[0];
+    if (presets.children.length !== available.length || available.some((minutes, index) =>
+      Number(presets.children[index].dataset.minutes) !== minutes)) {
+      presets.replaceChildren(...available.map(minutes => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.minutes = minutes;
+        button.textContent = `${minutes} 分钟`;
+        return button;
+      }));
+    }
+    const names = activePolicy.subjects;
+    if (presetSubject.options.length !== names.length || names.some((name, index) =>
+      presetSubject.options[index].value !== name)) {
+      const selection = presetSubject.value || saved.presetSubject || saved.subject;
+      presetSubject.replaceChildren(...names.map(name => new Option(name)));
+      presetSubject.value = names.includes(selection) ? selection
+        : names.find(name => Number.isInteger(activePolicy.subjectDurations[name])) || names[0] || '';
+    }
+    presetSubject.disabled = !names.length;
+    updateSlogan();
+    applyColor();
+    renderDraft(false);
+  }
+
+  function activate(tab) {
+    mode = tab.dataset.mode;
+    for (const candidate of tabs) {
+      const selected = candidate === tab;
+      candidate.setAttribute('aria-selected', selected);
+      candidate.tabIndex = selected ? 0 : -1;
+      const panel = $(`#${candidate.getAttribute('aria-controls')}`);
+      panel.hidden = !selected;
+      panel.inert = !selected;
+    }
+    renderDraft();
+  }
+
+  function openFullscreen() {
+    fsOverlay.classList.add('show');
+    try { document.documentElement.requestFullscreen?.().catch(() => {}); } catch {}
+  }
+
+  function closeFullscreen() {
+    fsOverlay.classList.remove('show');
+    try { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); } catch {}
+  }
+
+  function onFullscreenChange() {
+    if (!document.fullscreenElement) fsOverlay.classList.remove('show');
+  }
+
+  function clearReminder() {
+    clearTimeout(reminderTimeout);
+    toast.classList.remove('show');
+  }
+
+  function showReminder(message) {
+    clearTimeout(reminderTimeout);
+    toast.textContent = message;
+    toast.classList.add('show');
+    reminderTimeout = setTimeout(clearReminder, 8000);
+  }
+
+  function tick() {
+    if (countdown?.state !== 'running') return;
+    const remaining = Math.max(0, Math.ceil((countdown.endAt - Date.now()) / 1000));
+    if (!remaining) {
+      countdown.state = 'done';
+      clearInterval(interval);
+      clearReminder();
+      if (activePolicy.sound) void playCountdownBell(activePolicy.bell, activePolicy.bellCount);
+      if (activePolicy.autoFull) openFullscreen();
+    } else {
+      const threshold = reminderSeconds.find(seconds => countdown.remaining > seconds && remaining <= seconds);
+      if (threshold !== undefined) {
+        showReminder(activePolicy.reminderText || `距离考试结束还有 ${threshold / 60} 分钟，请把握答题时间`);
+        if (activePolicy.sound) void playCountdownBell(activePolicy.bell, activePolicy.bellCount);
+      }
+    }
+    countdown.remaining = remaining;
+    render();
+  }
+
+  function resume() {
+    if (activePolicy.sound) void enableCountdownBell();
+    countdown.state = 'running';
+    countdown.endAt = Date.now() + countdown.remaining * 1000;
+    clearInterval(interval);
+    interval = setInterval(tick, 250);
+    render();
+  }
+
+  function validateSettings() {
+    const selection = draft();
+    if (selection.error) {
+      if (fsOverlay.classList.contains('show')) closeFullscreen();
+      feedback.textContent = selection.error;
+      selection.field?.focus();
+      return;
+    }
+    feedback.textContent = '';
+    if (mode === 'manual') savePrefs({ manualSubject: selection.subject, startTime: manualStart.value, endTime: manualEnd.value });
+    return selection;
+  }
+
+  function confirmSettings() {
+    const selection = validateSettings();
+    if (!selection) return;
+    confirmed = selection;
+    reset();
+    feedback.textContent = '设置已确认，请点击“开始”。';
+    feedback.style.color = 'var(--ecd-accent)';
+  }
+
+  function start() {
+    const next = draft();
+    if (confirmed && (next.seconds !== confirmed.seconds || next.subject !== confirmed.subject)) {
+      if (fsOverlay.classList.contains('show')) closeFullscreen();
+      feedback.textContent = '请先点击“确定”应用新的时长或科目。';
+      return;
+    }
+    const selection = validateSettings();
+    if (!selection) return;
+    confirmed = selection;
+    clearReminder();
+    stopCountdownBell();
+    countdown = { subject: selection.subject, seconds: selection.seconds, remaining: selection.seconds };
+    resume();
+    showReminder(activePolicy.startText || DEFAULT_START_TEXT);
+  }
+
+  function pauseOrResume() {
+    if (countdown?.state === 'paused') resume();
+    else if (countdown?.state === 'running') {
+      tick();
+      if (countdown.state === 'running') countdown.state = 'paused';
+      clearInterval(interval);
+      render();
+    }
+  }
+
+  function reset() {
+    stopCountdownBell();
+    clearInterval(interval);
+    clearReminder();
+    countdown = null;
+    renderDraft();
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.onclick = () => activate(tab);
+    tab.onkeydown = event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+        : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      event.preventDefault();
+      tabs[next].focus();
+      activate(tabs[next]);
+    };
+  });
+  presets.onclick = event => {
+    const button = event.target.closest('[data-minutes]');
+    if (!button) return;
+    quickMinutes = Number(button.dataset.minutes);
+    renderDraft();
+  };
+  presetSubject.onchange = () => { savePrefs({ presetSubject: presetSubject.value }); renderDraft(); };
+  for (const input of [manualSubject, manualStart, manualEnd]) input.oninput = renderDraft;
+  slogan.oninput = () => {
+    if (slogan.readOnly) return;
+    localSlogan = slogan.value.trim();
+    fsSlogan.textContent = localSlogan;
+    savePrefs({ slogan: localSlogan });
+  };
+  for (const button of colors) button.onclick = () => {
+    localColor = button.dataset.color;
+    savePrefs({ digitColor: localColor });
+    applyColor();
+  };
+  $('#ecd-confirm-btn').onclick = confirmSettings;
+  $('#ecd-start').onclick = start;
+  fs('#ecd-fs-start').onclick = start;
+  $('#ecd-fs-btn').onclick = openFullscreen;
+  fs('#ecd-fs-exit').onclick = closeFullscreen;
+  for (const button of pauseButtons) button.onclick = pauseOrResume;
+  for (const button of resetButtons) button.onclick = reset;
+
+  const onKeyDown = event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey
+      || event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    const key = event.key.toLowerCase();
+    if (event.code === 'Space') {
+      if (event.target?.closest?.('button, a, summary')) return;
+      event.preventDefault();
+      pauseOrResume();
+    } else if (key === 'r') reset();
+    else if (key === 'f') fsOverlay.classList.contains('show') ? closeFullscreen() : openFullscreen();
+    else if (key === 'escape' && fsOverlay.classList.contains('show')) closeFullscreen();
+  };
+  window.addEventListener('keydown', onKeyDown);
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+
+  updatePolicy(policy);
+
+  const unmount = () => {
+    stopCountdownBell();
+    clearInterval(interval);
+    clearReminder();
+    window.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('fullscreenchange', onFullscreenChange);
+    if (fsOverlay.classList.contains('show')) closeFullscreen();
+    document.title = originalTitle;
+    toast.remove();
+    fsOverlay.remove();
+  };
+  return { unmount, updatePolicy };
+}

@@ -1,0 +1,1669 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>课堂小助手</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f5fa">
+<!-- 标签页图标用「课」，配色和页内 .s-logo 那条蓝紫渐变一致。
+     学生页原本没有 favicon 声明，浏览器会去请求仓库里不存在的 /favicon.ico，
+     标签上只剩一个通用地球图标。内联 SVG 不用新增二进制文件，也不用进 sw 清单。 -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23007aff'/%3E%3Cstop offset='1' stop-color='%23af52de'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Ctext x='32' y='45' font-size='34' font-weight='700' font-family='PingFang SC,Microsoft YaHei,sans-serif' text-anchor='middle' fill='%23fff'%3E%E8%AF%BE%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="css/app.css">
+<link rel="stylesheet" href="css/exam-countdown.css">
+<style>
+  body { background: linear-gradient(170deg, #eef4ff 0%, #f7f9ff 42%, #f5f7fb 100%); min-height: 100vh; }
+  html[data-theme=dark] body { background: linear-gradient(170deg, #101a2c, #0f131c 50%); }
+  .s-wrap { max-width: 1180px; margin: 0 auto; padding: 22px 14px 48px; }
+  .s-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .s-logo { width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg,#007aff,#af52de); color: #fff; display: grid; place-items: center; font-weight: 700; }
+  .s-tabs { display: flex; gap: 6px; background: rgba(255,255,255,.8); padding: 5px; border-radius: 14px; margin-bottom: 16px; box-shadow: var(--shadow-s); }
+  html[data-theme=dark] .s-tabs { background: rgba(255,255,255,.06); }
+  .s-tabs button { display: flex; align-items: center; justify-content: center; gap: 4px; flex: 1; min-width: 0;
+    height: 40px; border-radius: 10px; font-weight: 650; font-size: 14px; color: var(--text-2);
+    white-space: nowrap; overflow: hidden; }
+  .s-tabs button svg { flex: 0 0 auto; }
+  @media (max-width: 400px) { .s-tabs button { font-size: 13px; gap: 3px; } .s-tabs button svg { width: 15px; height: 15px; } }
+  .s-tabs button.on { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(60,123,246,.3); }
+  .big-num { font-family: var(--mono); font-size: 84px; font-weight: 700; line-height: 1; letter-spacing: -4px; }
+  .pick-num { display: inline-grid; place-items: center; min-width: 84px; height: 84px; border-radius: 22px; background: linear-gradient(135deg,#007aff,#af52de); color: #fff; font-size: 38px; font-weight: 700; font-family: var(--mono); margin: 6px; }
+  .mat-card { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-bottom: 1px solid var(--line); }
+  .mat-card:last-child { border-bottom: 0; }
+  /* 口令资料：一把锁放在标题上方，一眼看出这份和别的不一样 */
+  .pc-em { display: grid; place-items: center; width: 62px; height: 62px; margin: 14px auto 8px;
+    border-radius: 20px; background: rgba(0, 122, 255, .09); color: var(--primary); }
+  /* 在线预览容器：PDF 用 iframe，图片/音视频用原生控件 */
+  .pv-wrap { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg-sunken); }
+  .pv-wrap iframe { display: block; width: 100%; height: 72vh; border: 0; }
+  #pv-pptx:has(iframe) { padding: 0; }
+  .pv-wrap img { display: block; width: 100%; height: auto; }
+  .pv-wrap video { display: block; width: 100%; max-height: 72vh; background: #000; }
+  .pv-wrap audio { display: block; width: 100%; padding: 18px; box-sizing: border-box; }
+  /* docx 用 mammoth 转成网页后的排版，尽量还原 Word 的阅读观感 */
+  .pv-doc { padding: 22px 24px; background: #fff; color: #1f2430; line-height: 1.85; font-size: 15px; }
+  .pv-doc h1 { font-size: 22px; margin: 18px 0 10px; }
+  .pv-doc h2 { font-size: 19px; margin: 16px 0 8px; }
+  .pv-doc h3, .pv-doc h4, .pv-doc h5, .pv-doc h6 { font-size: 16px; margin: 14px 0 8px; }
+  .pv-doc p { margin: 8px 0; }
+  .pv-doc table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  .pv-doc th, .pv-doc td { border: 1px solid #d8dde6; padding: 6px 8px; text-align: left; }
+  .pv-doc img { max-width: 100%; height: auto; }
+  /* 签到 */
+  .s-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff3b30; display: inline-block; margin-left: 2px; animation: sb 1.4s infinite; }
+  @keyframes sb { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
+  .ck-me { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 9px 12px;
+    border-radius: 10px; background: rgba(0,122,255,.08); font-size: 13.5px; }
+  html[data-theme=dark] .ck-me { background: rgba(10,132,255,.15); }
+  .ck-grid { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 16px; }
+  .ck-b { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    height: 84px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--card);
+    font-size: 15px; font-weight: 650; color: var(--text); cursor: pointer; transition: .15s; font-family: inherit; }
+  .ck-b:active { transform: scale(.97); }
+  .ck-b:disabled { opacity: .55; }
+  .ck-b.ok { border-color: rgba(52,199,89,.5); color: #248a3d; background: rgba(52,199,89,.07); }
+  .ck-b.warn { border-color: rgba(255,159,10,.5); color: #b26b00; background: rgba(255,159,10,.07); }
+  .ck-b.mute { padding: 0 18px; font-size: 13.5px; color: var(--text-2); }
+  html[data-theme=dark] .ck-b.ok { color: #30d158; }
+  html[data-theme=dark] .ck-b.warn { color: #ff9f0a; }
+  .ck-done { padding: 11px 13px; border-radius: 10px; background: rgba(52,199,89,.1);
+    border: 1px solid rgba(52,199,89,.28); font-size: 13.5px; line-height: 1.5; }
+  @media (max-width: 380px) { .ck-grid { grid-template-columns: 1fr 1fr; } .ck-b.mute { grid-column: span 2; height: 44px; } }
+  .roll { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
+
+  /* ---------- 点名：滚动轮播 + 揭晓 ---------- */
+  .pick-stage { position: relative; display: grid; place-items: center; min-height: 132px; margin: 16px 0 4px;
+    border-radius: 18px; background: rgba(0,122,255,.06); overflow: hidden; }
+  html[data-theme=dark] .pick-stage { background: rgba(10,132,255,.12); }
+  .pick-roll { font-size: 40px; font-weight: 700; line-height: 1.15; letter-spacing: -1px;
+    color: var(--text-2); transition: filter .12s; }
+  .pick-roll.blur { filter: blur(1.2px); opacity: .75; }
+  .pick-win { font-size: 46px; font-weight: 750; line-height: 1.12; letter-spacing: -1.5px;
+    color: var(--primary); animation: pop .38s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes pop { 0% { transform: scale(.55); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
+  /* 教材详情读取较慢时的加载指示：一个转圈 + 文案，避免用户对着静止的「加载中…」干等 */
+  .wb-load { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 120px; }
+  .wb-load .wb-spin { width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid var(--sp-accent-line, rgba(109,90,224,.28)); border-top-color: var(--sp-accent, #6d5ae0);
+    animation: wb-spin .8s linear infinite; }
+  @keyframes wb-spin { to { transform: rotate(360deg); } }
+  .pick-names { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+  .pick-win.sm { font-size: 26px; display: inline-block; padding: 8px 16px; border-radius: 14px;
+    background: var(--primary); color: #fff; letter-spacing: -.5px; animation: pop .38s cubic-bezier(.34,1.56,.64,1); }
+  /* 点名：年级/班级、人数/点几个 都是两列并排。
+     minmax(0,1fr) 不能省：input 的固有宽度比栅格列宽，用 1fr 会撑出卡片。 */
+  .pk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pk-grid > .field { min-width: 0; }
+  .pk-grid :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+  .pk-mode { display: flex; width: 100%; }
+  .pk-mode button { flex: 1; }
+  .pk-mode button[disabled] { opacity: .42; cursor: not-allowed; }
+  .pk-nr { display: flex; align-items: center; gap: 9px; margin-top: 12px; font-size: 14px; }
+  .pk-nr input { width: 18px; height: 18px; accent-color: var(--primary); }
+  .cfg-row { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 13px; border-radius: 11px; background: var(--bg-sunken); margin-top: 10px; font-size: 14px; }
+  .sw { position: relative; flex: 0 0 auto; width: 44px; height: 26px; border-radius: 99px;
+    background: var(--line); border: 0; cursor: pointer; transition: .18s; }
+  .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: .18s; }
+  .sw.on { background: var(--green, #34c759); }
+  .sw.on::after { left: 21px; }
+
+  /* ---------- 惩罚盲盒 ---------- */
+  .box-stage { position: relative; display: grid; place-items: center; min-height: 168px; margin: 14px 0;
+    border-radius: 20px; padding: 18px 14px; text-align: center;
+    background: linear-gradient(150deg, rgba(0,122,255,.1), rgba(175,82,222,.1));
+    border: 1.5px dashed rgba(0,122,255,.35); transition: .25s; }
+  html[data-theme=dark] .box-stage { background: linear-gradient(150deg, rgba(10,132,255,.16), rgba(191,90,242,.14));
+    border-color: rgba(10,132,255,.45); }
+  .box-stage.open { border-style: solid; border-color: transparent; animation: pop .4s cubic-bezier(.34,1.56,.64,1); }
+  .box-stage.open::after { content: ''; position: absolute; inset: 0; border-radius: 20px;
+    background: radial-gradient(circle at 50% 0%, rgba(255,214,10,.28), transparent 65%); pointer-events: none; }
+  .box-icon { font-size: 46px; line-height: 1; }
+  .box-shake { animation: shake .42s ease-in-out infinite; }
+  @keyframes shake { 0%,100% { transform: rotate(-7deg) } 50% { transform: rotate(7deg) } }
+  .box-text { font-size: 25px; font-weight: 750; line-height: 1.35; letter-spacing: -.5px; margin-top: 8px;
+    position: relative; z-index: 1; }
+  .box-lv { display: inline-block; margin-top: 10px; font-size: 12px; font-weight: 650; letter-spacing: .3px;
+    padding: 3px 10px; border-radius: 99px; position: relative; z-index: 1; }
+  .box-lv.l1 { background: rgba(52,199,89,.16); color: #248a3d; }
+  .box-lv.l2 { background: rgba(255,159,10,.18); color: #a86200; }
+  .box-lv.l3 { background: rgba(255,59,48,.15); color: #c22a22; }
+  html[data-theme=dark] .box-lv.l1 { color: #30d158; }
+  html[data-theme=dark] .box-lv.l2 { color: #ff9f0a; }
+  html[data-theme=dark] .box-lv.l3 { color: #ff453a; }
+  .box-who { font-size: 13px; color: var(--text-2); margin-top: 10px; position: relative; z-index: 1; }
+
+  /* ---------- 课堂小助手顶部条（按设计稿） ---------- */
+  .stu-headwrap { position: relative; }
+  .stu-top { display: flex; align-items: center; gap: 12px; padding: 15px 22px;
+    background: #1677ff; color: #fff; }
+  .stu-logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+    background: #fff; color: #1677ff; font-size: 18px; font-weight: 700; }
+  .stu-title { font-size: 19px; font-weight: 700; letter-spacing: .5px; }
+  .stu-empty { max-width: 640px; margin: 60px auto; text-align: center; color: #98a2b3; }
+
+  .stu-empty svg { opacity: .55; }
+  .stu-empty b { display: block; margin-top: 16px; color: #5b667a; font-size: 17px; font-weight: 650; }
+  .stu-lock { max-width: 560px; margin: 60px auto; padding: 34px 30px; border-radius: 16px;
+    background: var(--card); text-align: center; box-shadow: 0 4px 24px rgba(0,0,0,.06); }
+  .stu-lock b { display: block; margin-top: 14px; color: #5b667a; font-size: 17px; font-weight: 650; }
+  .stu-modal { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center;
+    padding: 20px; background: rgba(15,23,42,.45); }
+  .stu-modal-card { width: min(680px, 100%); max-height: 86vh; overflow: auto; border-radius: 16px;
+    background: #fff; color: #1f2937; box-shadow: 0 24px 60px rgba(0,0,0,.25); }
+  .stu-modal-head { display: flex; align-items: center; gap: 12px; padding: 18px 22px; border-bottom: 1px solid #eef1f6; }
+  .stu-modal-head b { flex: 1; font-size: 17px; }
+  .stu-modal-head button { border: 0; background: transparent; color: #98a2b3; cursor: pointer; font-size: 22px; line-height: 1; }
+  .stu-modal-body { padding: 20px 22px 24px; font-size: 15.5px; line-height: 1.85; white-space: pre-wrap; }
+  .stu-modal-body img { width: 100%; border-radius: 10px; margin-top: 14px; }
+  @media (max-width: 520px) {
+    .stu-top { padding: 12px 14px; }
+    .stu-title { font-size: 17px; }
+    .stu-logo { width: 34px; height: 34px; font-size: 16px; }
+  }
+</style>
+<link rel="stylesheet" href="css/design-refresh.css">
+<link rel="stylesheet" href="css/student-workbench.css">
+<!-- 紫色外观覆盖层：必须排在 student-workbench.css 之后（同优先级后加载者胜） -->
+<link rel="stylesheet" href="css/student-purple.css">
+<!-- 平铺布局和功能页样式排在紫色主题之后 -->
+<link rel="stylesheet" href="css/student-dashboard.css">
+</head>
+<body class="stu-workbench stu-flat">
+<header class="sd-flat-header">
+  <button class="sd-flat-brand" type="button" id="sd-home" aria-label="课堂小助手，返回首页">
+    <span class="sd-flat-mark" aria-hidden="true"></span>课堂小助手
+  </button>
+  <nav class="sd-flat-nav" id="s-nav" aria-label="课堂小助手功能" hidden></nav>
+  <div class="sd-flat-tools" id="sd-tools"></div>
+</header>
+<main class="s-wrap" id="s-app">
+  <div class="sd-flat-intro" id="sd-intro"></div>
+  <div id="s-content"><div class="empty" role="status">加载中…</div></div>
+</main>
+<script type="module">
+import './js/editable-choices.js';
+/* 短链编码：有服务端时是 /s/<code>，从路径第二段取。
+   静态版在 GitHub Pages 上，/s/<code> 这种「服务端路由」不存在（会 404），
+   所以退一步：支持 ?code=xxx，以及 sessionStorage 记住上次的 code。
+   老师把 ?code=xxx 的链接发给学生，学生打开就能进。 */
+const code = (function () {
+  const fromPath = location.pathname.split('/').filter(Boolean)[1];
+  const fromQuery = new URLSearchParams(location.search).get('code');
+  if (fromQuery) { try { sessionStorage.setItem('wb_stu_code', fromQuery); } catch (e) {} return fromQuery; }
+  if (fromPath && fromPath !== 'student.html') { try { sessionStorage.setItem('wb_stu_code', fromPath); } catch (e) {} return fromPath; }
+  try { return sessionStorage.getItem('wb_stu_code') || ''; } catch (e) { return ''; }
+}());
+const $ = (s) => document.querySelector(s);
+const ICON = { mat: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5"/></svg>',
+  dl: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19.5h14"/></svg>',
+  dice: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/></svg>',
+  target: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+  lock: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>',
+  lockSm: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>',
+  check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 5 5 10-11"/></svg>',
+  clock: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  more: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9.5 6 6 6-6 6"/></svg>',
+  alert: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+  chat: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' };
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+/* 静态版：优先调 localapi（同一个浏览器里演示时学生端能读到老师那份数据）；
+   在外网独立访问时本地库为空，自动回退到云端 student-api Edge Function。 */
+import { handle as localHandle } from './js/localapi.js';
+import { getStudentMaterials, materialEndpoint, passcodeHeaders } from './js/material-sharing.mjs';
+import { mountExamCountdown } from './js/exam-countdown.js';
+import { resolveEnvironmentProfile } from './js/environment-config.mjs';
+import { replaceMemFromDisk, setActiveAccount } from './js/localdb.js';
+/* 同一个浏览器里演示时，学生端要读老师那份账号库。
+   localdb 会记住最后登录的账号，这里先恢复，否则读到默认空库，
+   表现就是「链接不存在或已关闭」。 */
+try { const uid = localStorage.getItem('wb_static_active_uid'); if (uid) setActiveAccount(uid); } catch {}
+/* 打包版没有 js/localapi.js 这个路径了，测试/调试统一从 window 取 */
+window.__wbLocalApi = { handle: localHandle };
+/* student-api 只有一个通道：按当前环境配置直连 Supabase Edge Function。
+   早先这里先试同源 /api/student-api、失败再打远端 ngrok——那是数据库还挂在 ngrok 隧道上
+   时的临时绕行。隧道和 Cloudflare Pages 都不在线上路径上了，同源那一跳只剩一个 404，
+   学生每次签到/留言都要白等它一个来回。 */
+function studentApiBase() {
+  try { return resolveEnvironmentProfile().supabaseUrl + '/functions/v1/student-api'; }
+  catch { return ''; }
+}
+async function callCloudStudent(method, path, query, body) {
+  const base = studentApiBase();
+  if (!base) throw new Error('学生服务地址未配置');
+  const url = new URL(base);
+  /* path 里只放路径。以前顺手把 query 拼在它尾巴上，空 query 也会留一个 '?'，
+     函数按 '/' 切段时就把 'dmkobb?' 当成链接码，正则判不过 → 学生看到「链接不存在或已关闭」。
+     参数挂到外层 URL 上，正好是函数读 searchParams 的方式。 */
+  url.searchParams.set('path', path);
+  for (const [key, value] of Object.entries(query || {})) {
+    if (value !== undefined && value !== '') url.searchParams.set(key, String(value));
+  }
+  const init = { method, headers: { 'Content-Type': 'application/json' } };
+  if (method === 'POST' && body !== undefined) init.body = JSON.stringify(body);
+  const res = await fetch(url.toString(), init);
+  const result = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(result.error || '服务暂时不可用，请稍后重试');
+  return result;
+}
+const api = async (p, body) => {
+  const [path, qs] = String(p).split('?');
+  const method = body === undefined ? 'GET' : 'POST';
+  const ctx = { query: Object.fromEntries(new URLSearchParams(qs || '')), body };
+  /* 只有资料详情走 material-sharing：它是唯一会吐文件清单和签名地址的地方，口令闸就设在那儿。
+     链接主视图不能跟着一起走——material-sharing 只组装教材，点名/自习/违纪/留言一律给空数组，
+     外网学生会因此丢掉「签到」「自习」页签。主视图交给 student-api，它才组装整页数据。 */
+  const materialRoute = path.match(/^\/public\/link\/([^/]+)\/materials\/(\d+)$/);
+  if (method === 'GET' && materialRoute) {
+    /* 教材：本地 → 云端 material-sharing */
+    const local = await localHandle(method, path, ctx.query).catch(() => null);
+    if (local?.ok) return local.data;
+    /* 本机库已经判定「口令不对」，就别再去云端等一个来回：两个答案是同一句话。 */
+    if (local?.extra?.need_passcode === true) throw Object.assign(new Error(local.error || '这份资料需要口令'), { needPasscode: true });
+    try { return await getStudentMaterials(materialRoute[1], materialRoute[2], String(ctx.query.passcode || '')); }
+    catch (error) {
+      const need = error?.needPasscode === true;
+      /* 云端判「要口令」时以云端那句为准：本机库为空的学生，local.error 只是
+         「链接不存在或已关闭」，拿它当提示会把「请输入口令」这一步盖掉。 */
+      throw Object.assign(new Error(need ? error.message : (local?.error || error?.message || '教材加载失败')), { needPasscode: need });
+    }
+  }
+  /* 非教材路由：本地 → 云端 student-api */
+  const local = await localHandle(method, path, ctx.query, ctx.body).catch(() => null);
+  if (local?.ok) return local.data;
+  /* 本地失败（常见于外网独立访问，没有老师的 localStorage），走云端 */
+  try { return await callCloudStudent(method, path, ctx.query, ctx.body); }
+  catch (cloudErr) { throw new Error(local?.error || cloudErr.message || '加载失败'); }
+};
+/* 记住我是谁：学号/姓名存本地，下次自动带出 */
+const ME_KEY = 'wb_stu_' + code;
+const recall = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || 'null'); } catch { return null; } };
+const remember = (v) => { try { localStorage.setItem(ME_KEY, JSON.stringify(v)); } catch {} };
+/* 班级名拼接：库里存的常是"高二(5)班"，年级也是"高二"，直接拼会重复成"高二 高二(5)班" */
+function clsName(grade, cls) {
+  const g = String(grade || '').trim();
+  const c = String(cls || '').trim();
+  if (!g) return c;
+  if (!c) return g;
+  return c.startsWith(g) ? c : g + ' ' + c;
+}
+let data = null;
+let tab = null;   // 没指定页签时显示平铺首页
+let availTabs = [];
+let cur = null;
+
+/* 本机偏好：班级从任务/名册自动带出，不再提供右上角设置入口。 */
+const PREF_KEY = 'wb_stu_pref_' + code;
+const prefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; } };
+const savePref = (k, v) => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ ...prefs(), [k]: v })); } catch {} };
+function myClass() {
+  const p = prefs();
+  if (p.cls) return p.cls;
+  /* 没选过班级时用当前任务里的班级，保证学生一进来就能看到内容。 */
+  const t = (data?.selfstudyTasks || [])[0];
+  return t && t.class_scope !== 'all' ? (t.class_label || '') : '';
+}
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/* 教师端的显示开关决定模块页签，签到页签随进行中的场次出现。 */
+function visibleTabs() {
+  const mods = data?.link?.modules || {};
+  const on = (k) => Number(mods[k]) !== 0;
+  const list = [];
+  if (on('selfstudy')) list.push('selfstudy');
+  if (data?.roll && data.roll.length) list.push('checkin');
+  if (on('material')) list.push('material');
+  if (on('roll')) list.push('roll');
+  if (on('punish')) list.push('punish');
+  if (on('misconduct')) list.push('misconduct');
+  if (on('bulletin')) list.push('bulletin');
+  list.push('countdown');
+  return list;
+}
+
+async function init() {
+  try { data = await api(`/public/link/${code}`); }
+  catch (e) { $('#s-content').innerHTML = `<div class="card card-pad empty"><div class="em">${ICON.lock}</div>${esc(e.message)}</div>`; return; }
+  document.title = '课堂小助手';
+  availTabs = visibleTabs();
+  const wanted = new URLSearchParams(location.search).get('tab');
+  tab = availTabs.includes(wanted) ? wanted : null;
+  cur = null;
+  activeTaskId = null;
+  paint();
+}
+/* 课堂大屏设计稿：侧栏 6 项线性图标（与教师端小助手图标语言一致） */
+const SD_ICON = {
+  task: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V2.8h6V4M9 10h6M9 14h6"/></svg>',
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.4C9.8 4.9 7 4.4 4 4.9v13.2c3-.5 5.8 0 8 1.5 2.2-1.5 5-2 8-1.5V4.9c-3-.5-5.8 0-8 1.5z"/><path d="M12 6.4v13.2"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17M9 15l2 2 4-4"/></svg>',
+  gift: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 13h18M12 9v12M12 9S9 3.5 6.8 5.4C5 6.9 7.3 9 12 9zm0 0s3-5.5 5.2-3.6C19 6.9 16.7 9 12 9z"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.5M12 17h.01"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8 8 0 0 1-8 8 8.6 8.6 0 0 1-3.1-.6L4 21l1.4-4.4A8 8 0 1 1 20.5 12z"/><circle cx="9" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="12.5" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r=".9" fill="currentColor" stroke="none"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>',
+  people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19v-1.5A4.5 4.5 0 0 1 8 13h2a4.5 4.5 0 0 1 4.5 4.5V19M16 5.5a3 3 0 0 1 0 5.8M17.5 13.4A4.4 4.4 0 0 1 20.5 17.5V19"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.8h7l5 5v13.4H6z"/><path d="M13 2.8v5h5M9 12h6M9 16h4"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 4.5 4.5"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8.5a6 6 0 0 0-12 0c0 6.5-2.5 7.5-2.5 9h17c0-1.5-2.5-2.5-2.5-9z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>',
+  monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M9 20.5h6M12 17v3.5"/></svg>',
+  board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13.5" rx="2"/><path d="M8 21h8M12 17.5V21M7.5 11l3-3 3 3 3.5-4"/></svg>',
+  done: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m8 12 3 3 5-6"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.4 6.2M20 5.5V11h-5.5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3"/></svg>',
+};
+const TAB_DEF = {
+  selfstudy: { icon: SD_ICON.task, label: '任务' },
+  checkin: { icon: SD_ICON.check, label: '签到' },
+  material: { icon: SD_ICON.book, label: '教材' },
+  roll: { icon: SD_ICON.check, label: '点名' },
+  punish: { icon: SD_ICON.gift, label: '盲盒' },
+  misconduct: { icon: SD_ICON.alert, label: '违纪' },
+  bulletin: { icon: SD_ICON.chat, label: '留言板' },
+  countdown: { icon: SD_ICON.clock, label: '倒计时' },
+};
+let countdownView = null;
+let activeTaskId = null;
+function sdDateText() {
+  const d = new Date();
+  const week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${week}`;
+}
+function sdToast(msg) {
+  let el = document.getElementById('sd-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'sd-toast';
+    el.style.cssText = 'position:fixed;z-index:99;left:50%;top:18px;transform:translateX(-50%);padding:10px 18px;border-radius:12px;background:#2f2a45;color:#fff;font:600 13px/1.4 inherit;box-shadow:0 10px 30px rgba(40,26,90,.3)';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.remove(), 2200);
+}
+function goTab(id, { material = null, task = null } = {}) {
+  if (id !== null && !availTabs.includes(id)) return sdToast('老师还没开放这个功能');
+  tab = id;
+  cur = material;
+  activeTaskId = task;
+  paint();
+  window.scrollTo(0, 0);
+  $('#sd-page-title')?.focus({ preventScroll: true });
+}
+function visibleTasks() {
+  const cls = myClass();
+  return (data.selfstudyTasks || []).filter((t) => t.class_scope === 'all' || t.class_label === cls);
+}
+function recentReplies(entries = data.bulletin) {
+  return (Array.isArray(entries) ? entries : []).filter((item) => item.reply)
+    .sort((a, b) => String(b.replied_at || '').localeCompare(String(a.replied_at || '')));
+}
+function sdSearchItems(query) {
+  const kw = query.toLowerCase();
+  const matches = (value) => String(value || '').toLowerCase().includes(kw);
+  const items = [];
+  if (availTabs.includes('selfstudy')) {
+    visibleTasks().filter((t) => matches(t.title) || matches(t.content)).forEach((t) =>
+      items.push({ label: t.title || '自习任务', tab: 'selfstudy', task: t.id }));
+  }
+  if (availTabs.includes('material')) {
+    (data.materials || []).filter((m) => matches(m.title)).forEach((m) =>
+      items.push({ label: m.title, tab: 'material', material: m.id }));
+  }
+  if (availTabs.includes('bulletin')) {
+    recentReplies().filter((r) => matches(r.reply)).forEach((r) =>
+      items.push({ label: String(r.reply).slice(0, 40), tab: 'bulletin' }));
+  }
+  return items.slice(0, 8);
+}
+function paintTools() {
+  const tools = $('#sd-tools');
+  if (!availTabs.length) { tools.innerHTML = ''; return; }
+  tools.innerHTML = '<details class="sd-flat-tool"><summary aria-label="搜索">' + SD_ICON.search + '</summary>'
+    + '<div class="sd-pop"><div class="sd-search">' + SD_ICON.search
+    + '<input id="sd-search-input" type="search" autocomplete="off" placeholder="搜索任务、教材或留言" aria-label="搜索任务、教材或留言"></div>'
+    + '<div id="sd-search-pop"></div></div></details>'
+    + '<details class="sd-flat-tool"><summary id="sd-bell" aria-label="通知">' + SD_ICON.bell
+    + '</summary><div class="sd-pop" id="sd-bell-pop"></div></details>';
+  const [search, notices] = tools.querySelectorAll('details');
+  const input = $('#sd-search-input');
+  const searchResults = $('#sd-search-pop');
+  function listResults(target, items, empty) {
+    target.innerHTML = items.length ? items.map((item, index) =>
+      '<button type="button" data-result="' + index + '">' + esc(item.label) + '</button>').join('')
+      : '<div class="sd-pop-empty">' + empty + '</div>';
+    target.onclick = (event) => {
+      const button = event.target.closest('[data-result]');
+      if (!button) return;
+      const item = items[Number(button.dataset.result)];
+      goTab(item.tab, item);
+    };
+  }
+  search.ontoggle = () => {
+    if (!search.open) return;
+    notices.open = false;
+    input.focus();
+  };
+  input.oninput = () => {
+    const text = input.value.trim();
+    if (!text) { searchResults.innerHTML = ''; return; }
+    listResults(searchResults, sdSearchItems(text), '没有找到相关内容');
+  };
+  notices.ontoggle = () => {
+    if (!notices.open) return;
+    search.open = false;
+    const notes = [];
+    if (availTabs.includes('checkin')) notes.push({ label: '老师发起了课堂签到', tab: 'checkin' });
+    if (availTabs.includes('selfstudy')) {
+      visibleTasks().slice(0, 2).forEach((t) =>
+        notes.push({ label: '任务：' + (t.title || '自习任务'), tab: 'selfstudy', task: t.id }));
+    }
+    if (availTabs.includes('bulletin')) {
+      recentReplies().slice(0, 2).forEach((r) =>
+        notes.push({ label: '教师回复：' + String(r.reply).slice(0, 40), tab: 'bulletin' }));
+    }
+    listResults($('#sd-bell-pop'), notes, '暂时没有新消息');
+  };
+  tools.onkeydown = (event) => {
+    if (event.key !== 'Escape') return;
+    const open = tools.querySelector('details[open]');
+    if (!open) return;
+    open.open = false;
+    open.querySelector('summary').focus();
+  };
+}
+function paintNav() {
+  const nav = $('#s-nav');
+  const order = ['selfstudy', 'roll', 'checkin', 'material', 'bulletin', 'countdown', 'punish', 'misconduct'];
+  const shown = order.filter((id) => availTabs.includes(id) && (id !== 'checkin' || !availTabs.includes('roll')));
+  nav.hidden = !shown.length;
+  nav.innerHTML = shown.map((id) => {
+    const on = (tab || shown[0]) === id || (tab === 'checkin' && id === 'roll');
+    return '<button type="button" data-t="' + id + '"' + (on ? ' aria-current="page"' : '') + '>'
+      + TAB_DEF[id].icon + ' ' + TAB_DEF[id].label + '</button>';
+  }).join('');
+  nav.querySelectorAll('[data-t]').forEach((button) => {
+    button.onclick = () => goTab(button.dataset.t);
+  });
+}
+function paint() {
+  if (tab !== null && !availTabs.includes(tab)) tab = null;
+  paintNav();
+  paintTools();
+  const heading = tab ? TAB_DEF[tab].label : '今日课堂';
+  $('#sd-intro').innerHTML = '<h1 id="sd-page-title" tabindex="-1">' + heading + '</h1>'
+    + (tab ? '<button type="button" class="sd-flat-link" id="sd-back-home">‹ 返回首页</button>'
+      : '<p class="sd-flat-date">' + SD_ICON.check + '<time datetime="' + todayStr() + '">' + sdDateText() + '</time></p>');
+  const back = $('#sd-back-home');
+  if (back) back.onclick = () => goTab(null);
+  const content = $('#s-content');
+  if (!availTabs.length) {
+    content.innerHTML = '<div class="card card-pad empty" role="status">老师还没开放内容，稍后再来看看</div>';
+    return;
+  }
+  if (countdownView) { countdownView.unmount(); countdownView = null; }
+  // 更换节点可以让尚未完成的教材请求识别出旧视图已离开。
+  content.innerHTML = '<div id="s-body"></div>';
+  if (tab === null) paintOverview();
+  if (tab === 'selfstudy') paintSelfstudy();
+  if (tab === 'checkin') paintCheckin();
+  if (tab === 'material') paintMaterials();
+  if (tab === 'roll') paintRoll();
+  if (tab === 'punish') paintPunish();
+  if (tab === 'misconduct') paintMisconduct();
+  if (tab === 'bulletin') paintBulletin();
+  if (tab === 'countdown') paintCountdown();
+}
+$('#sd-home').querySelector('.sd-flat-mark').innerHTML = SD_ICON.monitor;
+$('#sd-home').onclick = () => { if (data) goTab(null); };
+
+/* ---------- 自习任务：与教材、点名一致的普通卡片 ---------- */
+function taskLines(t) {
+  return String(t.content || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    .map((line) => line.replace(/^\s*(?:\d+[.、)]|[-•])\s*/, '')).filter(Boolean);
+}
+/* 教师后台「自习管理 → 学生端任务展示」下发的字号，学生端只读。
+   老师改完保存后，学生端轮询会自动感知 display 变化并重绘。 */
+function taskFontSize() {
+  const d = data?.link?.display || {};
+  const n = Number(d.fontSize);
+  return Number.isFinite(n) && n >= 18 && n <= 48 ? Math.round(n) : 28;
+}
+function studentCardHtml(t) {
+  const items = taskLines(t);
+  const body = items.length > 1
+    ? `<ol class="st-list">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`
+    : `<div class="st-text">${esc(items[0] || '')}</div>`;
+  const img = t.task_image || t.generated_image;
+  const day = t.date === todayStr() ? '今日' : (t.date || '');
+  const deadline = [day, t.deadline_time || t.end_time || t.period].filter(Boolean).join(' ');
+  /* 固定展示框 + 教师指定字号（水平居中由 CSS 负责），底部两个按钮已按要求移除 */
+  return `<div class="card card-pad stu-task-card stu-task-display" style="--task-font-size:${taskFontSize()}px">
+    <div class="stu-section-head">
+      <div class="card-title">${esc(t.title || '今日任务')}</div>
+    </div>
+    <div class="st-card-body">${body}${img ? `<img class="st-img" src="${esc(img)}" alt="任务图">` : ''}</div>
+    <div class="row wrap tiny muted stu-task-meta" style="gap:8px 22px;padding:14px 0;border-top:1px solid var(--line)">
+      <span>教师：${esc(t.creator || '老师')}</span>
+      <span>截止时间：${esc(deadline)}</span>
+    </div>
+  </div>`;
+}
+function sdTaskDeadline(t) {
+  const day = t.date === todayStr() ? '今天' : t.date;
+  return [day, t.deadline_time || t.end_time || t.period].filter(Boolean).join(' ');
+}
+function flatAction(id, label, { primary = false, task } = {}) {
+  const style = primary ? 'sd-flat-action' : 'sd-flat-link';
+  return '<button type="button" class="' + style + '" data-flat-tab="' + id + '"'
+    + (task != null ? ' data-task="' + esc(task) + '"' : '') + '>' + label + ' ' + SD_ICON.arrow + '</button>';
+}
+function flatTile(id, title, body, action = '', badge = '') {
+  return '<section class="sd-flat-tile sd-flat-' + id + '" aria-labelledby="sd-tile-' + id + '">'
+    + '<div class="sd-flat-tile-head"><div><span class="sd-flat-icon">' + TAB_DEF[id].icon + '</span>'
+    + '<h2 id="sd-tile-' + id + '">' + title + '</h2></div>' + badge + '</div>'
+    + body + (action ? '<div class="sd-flat-footer">' + action + '</div>' : '') + '</section>';
+}
+function flatRow(id, label, meta, icon = '', attrs = '') {
+  return '<button type="button" class="sd-flat-row" data-flat-tab="' + id + '"' + attrs + '>'
+    + (icon ? '<span class="sd-flat-icon">' + icon + '</span>' : '')
+    + '<span class="sd-flat-row-copy"><b>' + esc(label) + '</b>'
+    + (meta ? '<small>' + esc(meta) + '</small>' : '') + '</span>' + SD_ICON.arrow + '</button>';
+}
+function bindFlatRoutes(root) {
+  root.querySelectorAll('[data-flat-tab]').forEach((button) => {
+    button.onclick = () => goTab(button.dataset.flatTab, { material: button.dataset.material, task: button.dataset.task });
+  });
+}
+function paintOverview() {
+  const tiles = [];
+  if (availTabs.includes('selfstudy')) {
+    const task = visibleTasks()[0];
+    const deadline = task && sdTaskDeadline(task);
+    const description = task && taskLines(task)[0];
+    tiles.push(flatTile('selfstudy', '自习任务',
+      task ? '<h3>' + esc(task.title || '自习任务') + '</h3>'
+        + (description ? '<p class="sd-flat-task-copy">' + esc(description) + '</p>' : '')
+        + (deadline ? '<p class="sd-flat-meta">' + esc(deadline) + ' 截止</p>' : '')
+        : '<p class="sd-flat-meta">老师还没有发布任务</p>',
+      task ? flatAction('selfstudy', '查看任务', { primary: true, task: task.id }) : '',
+      task ? '<span class="sd-flat-status">已发布</span>' : ''));
+  }
+  if (availTabs.includes('roll') || availTabs.includes('checkin')) {
+    const session = data.roll?.[0];
+    const period = session?.period_no ? '第 ' + session.period_no + ' 节' : '';
+    tiles.push(flatTile('roll', '课堂点名',
+      session
+        ? '<h3>' + esc(session.subject ? session.subject + '课签到' : '课堂签到') + '</h3>'
+          + (period ? '<p class="sd-flat-meta">' + esc(period) + '</p>' : '')
+          + '<p class="sd-flat-status">签到进行中</p>'
+        : '<p class="sd-flat-meta">当前没有进行中的签到</p>',
+      session
+        ? flatAction('checkin', '去签到', { primary: true })
+          + (availTabs.includes('roll') ? flatAction('roll', '打开点名') : '')
+        : flatAction('roll', '打开点名')));
+  }
+  if (availTabs.includes('material')) {
+    const mats = (data.materials || []).slice(0, 2);
+    const list = mats.map((m) => {
+      const locked = m.locked && !passcodeFor(m.id);
+      return flatRow('material', m.title || '教材', locked ? '需要口令' : m.descr,
+        locked ? ICON.lockSm : SD_ICON.doc, ' data-material="' + esc(m.id) + '"');
+    }).join('');
+    tiles.push(flatTile('material', '课堂教材',
+      list ? '<div class="sd-flat-list">' + list + '</div>' : '<p class="sd-flat-meta">老师还没有上传资料</p>',
+      mats.length ? flatAction('material', '查看全部教材') : ''));
+  }
+  if (availTabs.includes('bulletin')) {
+    const reply = recentReplies()[0];
+    const when = reply?.replied_at ? new Date(reply.replied_at).toLocaleString('zh-CN', { hour12: false }) : '';
+    tiles.push(flatTile('bulletin', '留言板',
+      reply ? flatRow('bulletin', reply.reply, ['教师回复', when].filter(Boolean).join(' · '))
+        : '<p class="sd-flat-meta">暂无教师回复</p>',
+      flatAction('bulletin', '写留言')));
+  }
+  if (availTabs.includes('punish')) {
+    const count = (data.punishments || []).length;
+    tiles.push(flatTile('punish', '课堂盲盒',
+      '<h3>今日课堂互动</h3><p class="sd-flat-meta">' + (count ? '可以参与抽取' : '老师还没设置任务') + '</p>',
+      flatAction('punish', '查看盲盒')));
+  }
+  if (availTabs.includes('misconduct')) {
+    const count = (data.misconduct || []).length;
+    tiles.push(flatTile('misconduct', '违纪记录',
+      '<p class="sd-flat-meta">选择年级和班级后登记课堂记录。</p>',
+      flatAction('misconduct', '违纪登记'), '<span class="sd-flat-badge">' + count + ' 条记录</span>'));
+  }
+  if (availTabs.includes('countdown')) {
+    tiles.push(flatTile('countdown', '考试倒计时',
+      '<h3>全屏大屏 · 多班通用</h3><p class="sd-flat-meta">支持快捷时长、按起止时间倒计时、15分钟提醒与自定义标语。</p>',
+      flatAction('countdown', '打开倒计时', { primary: true })));
+  }
+  const body = $('#s-body');
+  body.innerHTML = '<div class="sd-flat-grid">' + tiles.join('') + '</div>';
+  bindFlatRoutes(body);
+}
+function paintCountdown() {
+  countdownView = mountExamCountdown($('#s-body'), { policy: data.link?.examCountdown });
+}
+function paintSelfstudy() {
+  const tasks = visibleTasks();
+  const selected = tasks.find((task) => String(task.id) === String(activeTaskId));
+  const body = $('#s-body');
+  if (selected) {
+    body.innerHTML = '<button type="button" class="sd-flat-link" id="sd-back-tasks">‹ 返回任务列表</button>'
+      + studentCardHtml(selected);
+    $('#sd-back-tasks').onclick = () => goTab('selfstudy');
+    return;
+  }
+  body.innerHTML = '<div class="card card-pad">'
+    + (tasks.length ? tasks.map((task) =>
+      flatRow('selfstudy', task.title || '自习任务', sdTaskDeadline(task), SD_ICON.doc, ' data-task="' + esc(task.id) + '"')).join('')
+      : '<p class="sd-flat-meta">老师还没有发布任务</p>')
+    + '</div>';
+  bindFlatRoutes(body);
+}
+
+/* 有变化才重绘首页或任务详情，避免覆盖正在填写的表单。 */
+setInterval(async () => {
+  if (!data) return;
+  try {
+    replaceMemFromDisk();
+    const next = await api('/public/link/' + code);
+    const changed = (key) => JSON.stringify(data[key] || []) !== JSON.stringify(next[key] || []);
+    const tasksChanged = changed('selfstudyTasks');
+    const beforeDisplay = JSON.stringify(data.link?.display || {});
+    const afterDisplay = JSON.stringify(next.link?.display || {});
+    const overviewChanged = tasksChanged || ['roll', 'materials', 'bulletin', 'punishments', 'misconduct'].some(changed);
+    const beforeTabs = availTabs.join(',');
+    data = next;
+    countdownView?.updatePolicy(next.link?.examCountdown);
+    availTabs = visibleTabs();
+    const tabsChanged = beforeTabs !== availTabs.join(',');
+    if ((tab !== null && !availTabs.includes(tab)) || (tab === null && tabsChanged)) paint();
+    else {
+      if (tabsChanged) paintNav();
+      if (tab === null && availTabs.length && overviewChanged) paintOverview();
+      if (tab === 'selfstudy' && (tasksChanged || beforeDisplay !== afterDisplay)) paintSelfstudy();
+    }
+  } catch {}
+}, 60000);
+/* ---------- 签到：学生点一下，老师端实时看到 ---------- */
+const ST_LABEL = { present: '已到', late: '迟到', leave: '请假' };
+function paintCheckin() {
+  const sess = data.roll || [];
+  if (!sess.length) {
+    $('#s-body').innerHTML = `<div class="card card-pad" style="text-align:center">
+      <div class="muted" style="font-size:40px;margin:10px 0">${ICON.clock}</div>
+      <div class="bold">现在没有在进行的签到</div>
+      <div class="tiny muted" style="margin-top:6px">老师开始点名后，这里会出现签到按钮</div>
+      <button class="btn ghost sm" id="reload" style="margin-top:16px">刷新看看</button></div>`;
+    $('#reload').onclick = () => init();
+    return;
+  }
+  const me = recall();
+  const s0 = sess[0];
+  $('#s-body').innerHTML = `<div class="card card-pad">
+    <div class="row" style="align-items:center;gap:8px">
+      <div style="flex:1"><div class="bold" style="font-size:17px">${esc(clsName(s0.grade, s0.class_name))}</div>
+        <div class="tiny muted">${s0.period_no ? '第 ' + s0.period_no + ' 节 · ' : ''}${esc(s0.subject || '')} · 应到 ${s0.expect} 人</div></div>
+      <span class="chip blue" id="cnt">—</span>
+    </div>
+    ${me ? `<div class="ck-me">你是 <b>${esc(me.name || me.stu_no)}</b> <button class="btn ghost sm" id="swho" style="margin-left:auto">不是我</button></div>` : ''}
+    <div id="who" class="${me ? 'hidden' : ''}" style="margin-top:14px">
+      <div class="field"><label class="field-label">填一下你的学号或姓名</label>
+        <input class="input" id="myname" placeholder="如 张一诺 或 20240312" ${me ? `value="${esc(me.name || '')}"` : ''} autocomplete="off"></div>
+      <div class="tiny muted">只需填一次，以后打开自动记住；老师能看到谁到了、谁没到</div>
+    </div>
+    <div class="ck-grid" id="btns">
+      <button class="ck-b ok" data-st="present">${ICON.check}<span>我到了</span></button>
+      <button class="ck-b warn" data-st="late">${ICON.clock}<span>迟到了</span></button>
+      <button class="ck-b mute" data-st="leave">请假</button>
+    </div>
+    <div id="ckmsg" style="margin-top:12px"></div>
+  </div>`;
+  if (me) $('#swho').onclick = () => { try { localStorage.removeItem(ME_KEY); } catch {} ; paintCheckin(); };
+  document.querySelectorAll('[data-st]').forEach((b) => {
+    b.onclick = async () => {
+      const nameEl = document.getElementById('myname');
+      const name = (me?.name || me?.stu_no || nameEl?.value || '').trim();
+      const no = (me?.stu_no || '').trim();
+      if (!name) { document.getElementById('myname')?.focus(); document.getElementById('ckmsg').innerHTML = '<div class="tiny" style="color:var(--red)">请先填学号或姓名</div>'; return; }
+      const btns = document.querySelectorAll('[data-st]');
+      btns.forEach((x) => { x.disabled = true; });
+      try {
+        const r = await api(`/public/link/${code}/roll/${s0.id}`, { name, stu_no: no, status: b.dataset.st });
+        remember({ name, stu_no: no });
+        document.getElementById('cnt').textContent = `${r.present + r.late} / ${s0.expect}`;
+        document.getElementById('ckmsg').innerHTML = `<div class="ck-done">${ICON.check} 已登记：<b>${ST_LABEL[r.mine] || '已到'}</b>
+          <div class="tiny muted" style="margin-top:4px">本班已签 ${r.present + r.late} 人（含迟到 ${r.late}）</div>
+          <div class="tiny muted">如果点错了，可以直接再点一次改正</div>
+          <button class="btn ghost sm" id="notme" style="margin-top:8px">不是我，换个名字</button></div>`;
+        document.getElementById('notme').onclick = () => {
+          try { localStorage.removeItem(ME_KEY); } catch {}
+          paintCheckin();
+        };
+        try { navigator.vibrate?.(60); } catch {}
+      } catch (e) {
+        document.getElementById('ckmsg').innerHTML = `<div class="tiny" style="color:var(--red)">${esc(e.message)}</div>`;
+      } finally { btns.forEach((x) => { x.disabled = false; }); }
+    };
+  });
+  // 拉一次当前人数
+  api(`/public/link/${code}`).then((d) => {
+    const c = document.getElementById('cnt');
+    if (c && d.roll?.[0]) c.textContent = `应到 ${d.roll[0].expect}`;
+  }).catch(() => {});
+}
+
+/* 资料口令记在 sessionStorage（不是 localStorage）：
+   班里共用一台电脑时，localStorage 会把第一个学生输的口令永久留给后面所有人，
+   关掉标签页就作废才符合「这个班的口令只在这节课有效」。 */
+const PC_KEY = 'wb_stu_pc_' + code;
+const unlockedMats = () => { try { return JSON.parse(sessionStorage.getItem(PC_KEY) || '{}'); } catch { return {}; } };
+const passcodeFor = (id) => String(unlockedMats()[id] || '');
+const rememberPasscode = (id, value) => { try { sessionStorage.setItem(PC_KEY, JSON.stringify({ ...unlockedMats(), [id]: value })); } catch {} };
+const forgetPasscode = (id) => { const all = unlockedMats(); delete all[id]; try { sessionStorage.setItem(PC_KEY, JSON.stringify(all)); } catch {} };
+/* 列表只说「这份要不要口令」，真开不开得起来由服务端判：
+   所以这里点进去先探一次详情，口令缺失就直接弹输入框，不去猜本地那份准不准。 */
+function openMaterial() {
+  const m = (data.materials || []).find((x) => String(x.id) === String(cur));
+  if (m?.locked && !passcodeFor(cur)) return paintPasscodeGate();
+  return paintMaterialDetail();
+}
+function paintMaterials() {
+  if (cur) return openMaterial();
+  const mats = data.materials;
+  $('#s-body').innerHTML = `<div class="card stu-materials">
+    <div class="stu-section-head"><div class="sd-section-title">${SD_ICON.book} 全部资料 <span class="chip blue">${mats.length}</span></div>
+      <p class="sd-section-sub">点开即可查看和下载；标了「需要口令」的，要输入老师给的班级口令</p></div>
+    ${mats.length ? mats.map((m) => {
+    const locked = m.locked && !passcodeFor(m.id);
+    return `<button type="button" class="mat-card" data-m="${esc(m.id)}">
+      <span class="doc-ico">${locked ? ICON.lockSm : ICON.mat}</span>
+      <span class="stu-material-details"><span class="bold small stu-material-title">${esc(m.title)} ${locked ? '<span class="chip amber">需要口令</span>' : ''}</span>
+        <span class="tiny muted stu-material-meta">${esc([clsName(m.grade, m.class_name), m.descr || ''].filter(Boolean).join(' · '))}</span></span>
+      <span class="tiny muted stu-material-action">${locked ? '输口令' : '查看'} ${ICON.more}</span></button>`;
+  }).join('') : `<div class="empty">老师还没有上传资料</div>`}
+  </div>`;
+  document.querySelectorAll('[data-m]').forEach((d) => { d.onclick = () => { cur = Number(d.dataset.m); openMaterial(); }; });
+}
+/* 口令输错只改这一行字，不重画整块：重画会把学生已经输入的内容抹掉。 */
+function paintPasscodeGate(tip) {
+  const m = (data.materials || []).find((x) => String(x.id) === String(cur)) || {};
+  $('#s-body').innerHTML = `<div class="card card-pad">
+    <button class="btn ghost sm" id="pc-back">‹ 返回列表</button>
+    <div class="pc-em">${ICON.lock}</div>
+    <h2 style="margin:4px 0 4px;font-size:18px">${esc(m.title || '这份资料')}</h2>
+    <div class="tiny muted">老师给这份资料设了班级口令，输入正确才能查看和下载。</div>
+    <div class="field" style="margin-top:14px"><label class="field-label" for="pc-in">班级口令</label>
+      <input class="input" id="pc-in" type="text" autocomplete="off" spellcheck="false" placeholder="输入老师给的口令"></div>
+    <div class="tiny" id="pc-msg" style="color:var(--red);margin-top:8px" hidden></div>
+    <button class="btn primary block" id="pc-go" style="margin-top:12px">打开资料</button>
+  </div>`;
+  const say = (msg) => { const tipEl = $('#pc-msg'); if (!tipEl) return; tipEl.textContent = msg; tipEl.hidden = !msg; };
+  say(tip || '');
+  $('#pc-back').onclick = () => { cur = null; paint(); };
+  const input = $('#pc-in'), go = $('#pc-go');
+  const submit = async () => {
+    const value = input.value.trim();
+    if (!value) return say('请先输入口令');
+    go.disabled = true;
+    go.textContent = '校验中…';
+    try {
+      /* 口令对不对由服务端说了算：这里真取一次详情，取到了才算解锁。 */
+      await api(`/public/link/${code}/materials/${cur}?passcode=${encodeURIComponent(value)}`);
+      rememberPasscode(cur, value);
+      paintMaterialDetail();
+    } catch (e) {
+      forgetPasscode(cur);
+      say(e?.needPasscode ? '口令不对，找老师再确认一下' : (e.message || '打开失败，请稍后重试'));
+      go.disabled = false;
+      go.textContent = '打开资料';
+      input.focus();
+    }
+  };
+  go.onclick = submit;
+  input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+  input.focus();
+}
+/* 学生端能预览的类型。docx 由 mammoth 在本地转成网页（不走外网），
+   PPTX 由浏览器在独立的预览框里渲染；其他格式按原文件名下载。
+   以前点一下会新开空白页，再把 octet-stream 的 blob 当页面打开，
+   结果存成一个没有扩展名的 UUID 文件，下载完谁也打不开。
+   现在能预览的在页面内预览，不能预览的按原文件名下载。 */
+const PREVIEW_KIND = {
+  pdf: 'pdf', docx: 'docx', pptx: 'pptx',
+  png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', bmp: 'image', svg: 'image',
+  mp4: 'video', webm: 'video', ogv: 'video',
+  mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio',
+};
+const previewKind = (name) => PREVIEW_KIND[String(name || '').split('.').pop().toLowerCase()] || '';
+
+/* mammoth 只在真的打开 docx 时才加载：每个学生一进页面就多下 600KB 不值得。
+   放在 assets/ 下而不是 js/，因为 js/ 会被 Service Worker 全量预缓存。 */
+let mammothLoading = null;
+function loadMammoth() {
+  if (window.mammoth) return Promise.resolve(window.mammoth);
+  if (!mammothLoading) {
+    mammothLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = './assets/vendor/mammoth.browser.min.js';
+      s.onload = () => (window.mammoth ? resolve(window.mammoth) : reject(new Error('文档解析组件不可用')));
+      s.onerror = () => { mammothLoading = null; reject(new Error('文档解析组件加载失败，请检查网络')); };
+      document.head.appendChild(s);
+    });
+  }
+  return mammothLoading;
+}
+/* 文档内容来自上传的文件，渲染前去掉脚本类标签和内联事件，避免变成可执行页面。 */
+function sanitizeDoc(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  tpl.content.querySelectorAll('script,style,iframe,object,embed,link,meta,form').forEach((n) => n.remove());
+  tpl.content.querySelectorAll('*').forEach((n) => {
+    for (const attr of [...n.attributes]) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on')) n.removeAttribute(attr.name);
+      else if ((name === 'href' || name === 'src') && /^\s*javascript:/i.test(attr.value)) n.removeAttribute(attr.name);
+    }
+  });
+  return tpl.innerHTML;
+}
+async function paintMaterialDetail() {
+  /* 抓住这次渲染的 s-body 节点：切页签时 paint() 会换掉整层壳，
+     异步回来如果旧节点已脱离文档就直接放弃，不能把新页签的内容覆盖成教材详情。 */
+  const myBody = $('#s-body');
+  if (!myBody) return;
+  const alive = () => myBody.isConnected && myBody === $('#s-body');
+  const loadingMarkup = '<div class="card card-pad small muted wb-load"><span class="wb-spin" aria-hidden="true"></span><span id="wb-load-txt">正在读取资料列表…</span></div>';
+  myBody.innerHTML = loadingMarkup;
+  /* 资料多时接口要几秒；超过 8 秒给一句安慰话，说明还在路上、不是卡死。
+     只碰提示文字，不动请求本身，也不自动取消——慢网下仍会正常出结果。 */
+  const slowTimer = setTimeout(() => {
+    const el = $('#wb-load-txt'); if (el) el.textContent = '资料比较多，还在读取，请稍候…';
+  }, 8000);
+  const passcode = passcodeFor(cur);
+  try {
+    const d = await api(`/public/link/${code}/materials/${cur}` + (passcode ? '?passcode=' + encodeURIComponent(passcode) : ''));
+    clearTimeout(slowTimer);
+    if (!alive()) return;
+    myBody.innerHTML = `<div class="card card-pad">
+      <button class="btn ghost sm" id="back">‹ 返回列表</button>
+      <h2 style="margin:12px 0 4px;font-size:19px">${esc(d.material.title)}</h2>
+      <div class="tiny muted">${esc(d.material.descr || '')}</div>
+      <div class="col" style="margin-top:14px">
+        ${d.files.length ? d.files.map((f) => {
+          const kind = previewKind(f.name);
+          return `<button class="btn ghost block" data-file="${f.id}" data-name="${esc(f.name)}" data-kind="${kind}" style="justify-content:flex-start;gap:10px">
+            <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</span>
+            <span class="tiny muted">${kind === 'pptx' ? '浏览' : kind ? '预览' : '下载'} · ${(f.size / 1024 / 1024).toFixed(1)} MB</span></button>`;
+        }).join('')
+          : '<div class="muted small">这份资料还没有文件</div>'}
+      </div>
+      <div class="row wrap" style="gap:8px;margin-top:14px">
+        ${d.files.map((f) => `<button class="btn soft sm" data-dl="${f.id}" data-name="${esc(f.name)}">${ICON.dl} 下载 ${esc(f.name).slice(0, 12)}</button>`).join('')}
+      </div>
+      <div class="tiny muted" style="margin-top:14px">PPTX、PDF、图片、音视频和 DOCX 可在线浏览。其他格式可以下载原文件。</div>
+    </div>`;
+    /* 不能直接给 href 让浏览器跳转：文件地址在云端函数上，顶层导航会撞上 ngrok 提示页，
+       跨域时 download 属性也会被忽略。先 fetch 成 blob 再预览或保存。 */
+    let pvURL = '';
+    const loadBlob = async (id, mode) => {
+      /* 口令放请求头再取文件：URL 会原样进服务端访问日志，不该带口令。
+         服务端不认就直接 401，一个字节都拿不到。 */
+      const res = await fetch(materialEndpoint(code, cur, id, mode), { headers: passcodeHeaders(passcodeFor(cur)) }).catch(() => null);
+      if (!res) throw new Error('文件暂时打不开，请稍后重试');
+      if (res.status === 401) { forgetPasscode(cur); throw new Error('口令已失效，请重新输入'); }
+      if (!res.ok) throw new Error('文件暂时打不开，请稍后重试');
+      return res.blob();
+    };
+    /* 不能预览的类型直接下载：保留原文件名，否则浏览器会把 blob 存成一串 UUID */
+    const saveAs = async (btn, id, name) => {
+      const label = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = '下载中…';
+      try {
+        const href = URL.createObjectURL(await loadBlob(id, 'download'));
+        const a = document.createElement('a');
+        a.href = href; a.download = name || '教材文件';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 10000);
+        btn.textContent = '已开始下载';
+        setTimeout(() => { btn.innerHTML = label; }, 1800);
+      } catch (e) {
+        btn.textContent = e.message;
+        setTimeout(() => { btn.innerHTML = label; }, 2400);
+      }
+      btn.disabled = false;
+    };
+    /* 预览放在当前页里，不新开窗口：新窗口会先显示 about:blank，
+       手机上也容易被弹窗拦截。 */
+    const showPreview = async (btn, id, name, kind) => {
+      const label = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = '加载中…';
+      try {
+        const blob = await loadBlob(id, 'view');
+        const pptx = kind === 'pptx' ? await import('./assets/pptx-preview/mount.js') : null;
+        if (!btn.isConnected) return;
+        if (pvURL) URL.revokeObjectURL(pvURL);
+        pvURL = URL.createObjectURL(blob);
+        const media = pptx ? '<div class="pv-doc" id="pv-pptx" role="status">正在打开幻灯片…</div>'
+          : kind === 'image' ? `<img src="${pvURL}" alt="${esc(name)}">`
+          : kind === 'video' ? `<video src="${pvURL}" controls playsinline preload="metadata"></video>`
+            : kind === 'audio' ? `<audio src="${pvURL}" controls preload="metadata"></audio>`
+              : kind === 'docx' ? '<div class="pv-doc" id="pv-doc">正在解析文档…</div>'
+                : `<iframe src="${pvURL}" title="${esc(name)}"></iframe>`;
+        if (!alive()) return;
+        myBody.innerHTML = `<div class="card card-pad">
+          <div class="row wrap" style="gap:8px">
+            <button class="btn ghost sm" id="pv-back">‹ 返回资料</button>
+            <span style="flex:1"></span>
+            <button class="btn soft sm" id="pv-dl">${ICON.dl} 下载原文件</button>
+          </div>
+          <h2 style="margin:12px 0 4px;font-size:16px;word-break:break-all">${esc(name)}</h2>
+          <div class="pv-wrap">${media}</div>
+        </div>`;
+        $('#pv-back').onclick = () => {
+          if (pvURL) { URL.revokeObjectURL(pvURL); pvURL = ''; }
+          paintMaterialDetail();
+        };
+        $('#pv-dl').onclick = () => {
+          const a = document.createElement('a');
+          a.href = pvURL; a.download = name || '教材文件';
+          document.body.appendChild(a); a.click(); a.remove();
+        };
+        if (pptx) pptx.mountPptxPreview($('#pv-pptx'), blob, name);
+        if (kind === 'docx') {
+          try {
+            const mammoth = await loadMammoth();
+            const out = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() });
+            const box = document.getElementById('pv-doc');
+            if (box) box.innerHTML = sanitizeDoc(out.value || '<p>（文档内容为空）</p>');
+          } catch (err) {
+            const box = document.getElementById('pv-doc');
+            if (box) box.innerHTML = `<p class="muted">文档解析失败：${esc(err.message)}。可以点右上角「下载原文件」。</p>`;
+          }
+        }
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = e.message;
+        setTimeout(() => { btn.innerHTML = label; }, 2400);
+      }
+    };
+    document.querySelectorAll('[data-file]').forEach((b) => {
+      b.onclick = () => {
+        if (b.dataset.kind) showPreview(b, b.dataset.file, b.dataset.name, b.dataset.kind);
+        else saveAs(b, b.dataset.file, b.dataset.name);
+      };
+    });
+    document.querySelectorAll('[data-dl]').forEach((b) => { b.onclick = () => saveAs(b, b.dataset.dl, b.dataset.name); });
+    document.getElementById('back').onclick = () => { cur = null; paint(); };
+  } catch (e) {
+    clearTimeout(slowTimer);
+    /* 老师中途改过口令：本机记的那份已经作废，回到输入框重新要一次。 */
+    if (e?.needPasscode) { forgetPasscode(cur); return paintPasscodeGate('这份资料需要口令，请先输入'); }
+    if (!alive()) return;
+    myBody.innerHTML = `<div class="card card-pad">${esc(e.message)}</div>`;
+  }
+}
+/* ---------- 点名：选年级班级 → 按名单 / 按号码点 → 滚出名字 ---------- */
+const ROLL_ME = 'wb_pick_';
+function paintRoll() {
+  /* 【按班点名】老师报的是「高二 12 班」，学生这边得先能选到年级和班级：
+     选好班才拿得到这个班的花名册（按名单点名），没花名册就退回 1..人数（按号码点名）。
+     两个坑：
+     1) 课表里班级叫「高二12班」，花名册里叫「12班」，同一个班两种写法 → 用班级号对齐；
+     2) 老师预置的班可能不在课表里 → 班级留一个「其他（手动填写）」兜底。 */
+  const rosters = data.rosters || [];
+  const clsKey = (grade, cls) => {
+    let t = String(cls || '').trim();
+    const g = String(grade || '').trim();
+    if (g && t.startsWith(g)) t = t.slice(g.length).trim();
+    const num = t.match(/\d+/);
+    return g + '#' + (num ? num[0] : t.toLowerCase());
+  };
+  const pairs = [];
+  const seenKey = new Set();
+  [...(data?.classes || []), ...rosters].forEach((r) => {
+    const grade = String(r?.grade || '').trim();
+    const class_name = String(r?.class_name || '').trim();
+    if (!grade && !class_name) return;
+    const k = clsKey(grade, class_name);
+    if (seenKey.has(k)) return;
+    seenKey.add(k);
+    pairs.push({ grade, class_name });
+  });
+  const gradeList = [...new Set(pairs.map((p) => p.grade).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+  const classesOf = (grade) => pairs.filter((p) => p.grade === grade).map((p) => p.class_name)
+    .sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+  const rosterOf = (grade, cls) => rosters.find((r) => clsKey(r.grade, r.class_name) === clsKey(grade, cls)) || null;
+  const namesOf = (r) => (r?.names || []).map((n) => String(n ?? '').trim()).filter(Boolean);
+  const countOf = (r, names) => Math.max(1, Math.min(200, Number(r?.count) || names.length || 40));
+
+  /* 默认班：上次点过的班 → 本机偏好/当前任务的班 → 课表里第一个带名单的班 */
+  const saved = prefs();
+  const auto = (() => {
+    const text = String(saved.cls || '').trim() || myClass();
+    const t = String(text || '').trim();
+    if (!t) return { grade: '', class_name: '' };
+    const hit = pairs.find((p) => clsName(p.grade, p.class_name) === t || p.class_name === t);
+    if (hit) return hit;
+    const parts = t.split(/[·.\s]+/).filter(Boolean);
+    return parts.length >= 2 ? { grade: parts[0], class_name: parts.slice(1).join(' ') } : { grade: '', class_name: t };
+  })();
+  let curGrade = String(saved.roll_grade || '');
+  if (!gradeList.includes(curGrade)) curGrade = gradeList.includes(auto.grade) ? auto.grade : (gradeList[0] || '');
+  let curClass = String(saved.roll_cls || '');
+  if (!classesOf(curGrade).includes(curClass)) {
+    curClass = classesOf(curGrade).includes(auto.class_name) ? auto.class_name : '';
+  }
+  if (!curClass) {
+    const list = classesOf(curGrade);
+    curClass = list.find((c) => namesOf(rosterOf(curGrade, c)).length) || list[0] || auto.class_name || '';
+  }
+  let roster = rosterOf(curGrade, curClass);
+  let names = namesOf(roster);
+  /* 有名单就默认按名单点名（名单才是「这个班」），没有就按号码 */
+  let mode = names.length ? 'name' : 'no';
+  const noClasses = !pairs.length;
+
+  $('#s-body').innerHTML = `<div class="card card-pad">
+    <div class="pk-grid">
+      <div class="field"><label class="field-label" for="pk-grade">年级</label>
+        ${noClasses
+          ? `<input class="input" id="pk-grade" placeholder="例如：高二" value="${esc(curGrade)}">`
+          : `<select class="input" id="pk-grade">
+              <option value="">请选择年级</option>
+              ${gradeList.map((g) => `<option${g === curGrade ? ' selected' : ''}>${esc(g)}</option>`).join('')}
+            </select>`}
+      </div>
+      <div class="field"><label class="field-label" for="pk-cls">班级</label>
+        ${noClasses
+          ? `<input class="input" id="pk-cls" placeholder="例如：12班" value="${esc(curClass)}">`
+          : `<select class="input" id="pk-cls">
+              ${classesOf(curGrade).map((c) => `<option${c === curClass ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+              <option value="__other__">其他（手动填写）</option>
+            </select>
+            <input class="input" id="pk-cls-custom" placeholder="例如：12班" style="display:none;margin-top:8px">`}
+      </div>
+    </div>
+    <div class="tiny muted" id="pk-roster-tip" style="margin-top:8px"></div>
+    <div class="field" style="margin-top:12px">
+      <div class="field-label" id="pk-mode-label">抽取方式</div>
+      <div class="seg pk-mode" role="group" aria-labelledby="pk-mode-label">
+        <button data-mode="name" class="${mode === 'name' ? 'on' : ''}" ${names.length ? '' : 'disabled'}>按名单点名</button>
+        <button data-mode="no" class="${mode === 'no' ? 'on' : ''}">按号码点名</button>
+      </div>
+    </div>
+    <div class="pk-grid" style="margin-top:12px">
+      <div class="field"><label class="field-label" for="pk-total">总人数</label>
+        <input class="input" id="pk-total" type="number" inputmode="numeric" min="1" max="200" value="${countOf(roster, names)}"></div>
+      <div class="field"><label class="field-label" for="pk-num">抽取人数</label>
+        <input class="input" id="pk-num" type="number" inputmode="numeric" min="1" max="20" value="1"></div>
+    </div>
+    <label class="pk-nr"><input type="checkbox" id="pk-norepeat" checked><span>不重复点同一人 <span class="tiny muted">（点完一轮前不会再出现）</span></span></label>
+    <button class="btn primary block" id="go" style="height:56px;font-size:17px;margin-top:14px">${ICON.dice} 开始点名</button>
+    <div class="pick-stage"><div class="pick-roll" id="stage"><span class="tiny muted" style="font-size:14px;font-weight:500;letter-spacing:0;text-align:center;display:block;padding:0 18px">点「开始点名」，名字会在这里滚出来</span></div></div>
+    <div id="history" class="tiny muted" style="text-align:center;min-height:18px"></div>
+  </div>`;
+
+  const gradeEl = $('#pk-grade');
+  const clsEl = $('#pk-cls');
+  const clsCustomEl = $('#pk-cls-custom');
+  const segBtns = [...$('#s-body').querySelectorAll('[data-mode]')];
+  const nameBtn = segBtns.find((x) => x.dataset.mode === 'name');
+  const readGrade = () => String(gradeEl?.value || '').trim();
+  const readCls = () => {
+    if (!clsEl) return '';
+    const v = String(clsEl.value || '');
+    return v === '__other__' ? String(clsCustomEl?.value || '').trim() : v.trim();
+  };
+
+  let norepeat = false;
+  /* 模式是用户自己点的，还是系统因为「这个班没名单」临时降级的？
+     降级的不算数：换到有名单的班要自动回到按名单点名。 */
+  let modePicked = false;
+  let pool = [];        // 不重复模式下「还没点到过」的
+  let poolKey = '';     // 班级|人数|模式，变了就重置池子
+  const totalOf = () => Math.max(1, Math.min(200, Number($('#pk-total').value) || 1));
+  // 池子：名单模式是花名册；号码模式是 1..人数
+  const allOf = () => (mode === 'name' && names.length
+    ? names.slice()
+    : Array.from({ length: totalOf() }, (_, i) => String(i + 1)));
+  const keyOf = () => `${mode}|${clsKey(readGrade(), readCls())}|${mode === 'name' ? names.length : totalOf()}`;
+  const resetPool = (force = false) => {
+    const k = keyOf();
+    if (!force && k === poolKey) return;
+    poolKey = k; pool = allOf();
+  };
+
+  /* 换班之后：名单、总人数、按钮可用性、池子全跟着重来 */
+  const applyClass = () => {
+    roster = rosterOf(curGrade, curClass);
+    names = namesOf(roster);
+    if (!names.length) mode = 'no';
+    else if (!modePicked) mode = 'name';
+    segBtns.forEach((x) => x.classList.toggle('on', x.dataset.mode === mode));
+    if (nameBtn) {
+      nameBtn.disabled = !names.length;
+      nameBtn.title = names.length ? '' : '这个班还没有名单，导入名单后才能按名单点名';
+    }
+    $('#pk-total').value = mode === 'name' ? names.length : countOf(roster, names);
+    resetPool(true);
+    $('#history').textContent = '';
+    const tip = $('#pk-roster-tip');
+    if (tip) {
+      tip.textContent = names.length
+        ? `${clsName(curGrade, curClass)} · 名单 ${names.length} 人，可以按名单点名`
+        : (curGrade || curClass
+          ? `${clsName(curGrade, curClass)} 还没有花名册，先按号码点名（自己填总人数）`
+          : '先选年级和班级');
+    }
+    savePref('roll_grade', curGrade);
+    savePref('roll_cls', curClass);
+  };
+
+  gradeEl.onchange = () => {
+    curGrade = readGrade();
+    if (clsEl && clsEl.tagName === 'SELECT') {
+      const list = classesOf(curGrade);
+      curClass = list.find((c) => namesOf(rosterOf(curGrade, c)).length) || list[0] || '';
+      clsEl.innerHTML = list.map((c) => `<option${c === curClass ? ' selected' : ''}>${esc(c)}</option>`).join('')
+        + '<option value="__other__">其他（手动填写）</option>';
+      if (clsCustomEl) { clsCustomEl.value = ''; clsCustomEl.style.display = 'none'; }
+    } else {
+      curClass = readCls();
+    }
+    applyClass();
+  };
+  if (clsEl && clsEl.tagName === 'SELECT') {
+    clsEl.onchange = () => {
+      const custom = clsEl.value === '__other__';
+      if (clsCustomEl) {
+        clsCustomEl.style.display = custom ? '' : 'none';
+        if (!custom) clsCustomEl.value = '';
+      }
+      curClass = readCls();
+      applyClass();
+    };
+  }
+  if (clsCustomEl) clsCustomEl.oninput = () => { curClass = readCls(); applyClass(); };
+
+  // 模式切换：按名单点名放在前面，默认就选它
+  segBtns.forEach((b) => {
+    b.onclick = () => {
+      if (b.disabled) return;
+      mode = b.dataset.mode;
+      modePicked = true;
+      segBtns.forEach((x) => x.classList.toggle('on', x === b));
+      if (mode === 'name') $('#pk-total').value = names.length;
+      resetPool(true);
+      $('#history').textContent = norepeat ? `已点 0/${pool.length}，点完自动洗牌` : '';
+    };
+  });
+  $('#pk-norepeat').onchange = (e) => {
+    norepeat = e.target.checked;
+    resetPool(true);
+    $('#history').textContent = norepeat ? `已点 0/${pool.length}，点完自动洗牌重新开始` : '';
+  };
+  $('#pk-total').oninput = () => { if (norepeat) resetPool(); };
+  applyClass();
+
+  $('#go').onclick = () => {
+    resetPool();
+    const k = Math.max(1, Math.min(20, Number($('#pk-num').value) || 1));
+    const whole = allOf();
+    if (norepeat && pool.length < k) { pool = whole.slice(); poolKey = keyOf(); }
+    const source = (norepeat ? pool : whole).slice();
+    const picks = [];
+    for (let i = 0; i < k && source.length; i++) {
+      picks.push(source.splice(Math.floor(Math.random() * source.length), 1)[0]);
+    }
+    if (norepeat) pool = pool.filter((x) => !picks.includes(x));
+    const label = (v) => (mode === 'name' ? v : v + ' 号');
+    const where = clsName(curGrade, curClass);
+
+    const btn = $('#go');
+    btn.disabled = true;
+    stage.className = 'pick-roll blur';
+    let c = 0;
+    const total = 16 + Math.floor(Math.random() * 6);
+    const shown = whole.length ? whole : ['1'];
+    const t = setInterval(() => {
+      stage.textContent = label(shown[Math.floor(Math.random() * shown.length)]);
+      if (++c > total) {
+        clearInterval(t);
+        btn.disabled = false;
+        stage.className = '';
+        if (picks.length === 1) {
+          stage.className = 'pick-win';
+          stage.textContent = label(picks[0]);
+        } else {
+          stage.innerHTML = `<div class="pick-names">${picks.map((p) => `<span class="pick-win sm">${esc(label(p))}</span>`).join('')}</div>`;
+        }
+        try { navigator.vibrate?.([40, 60, 90]); } catch {}
+        if (norepeat) {
+          $('#history').textContent = pool.length
+            ? `${where} 已点 ${whole.length - pool.length}/${whole.length} 人，还剩 ${pool.length} 人`
+            : `${where} 全班都点过了，下次点击自动洗牌重来`;
+        } else {
+          $('#history').textContent = `${where} 从 ${whole.length} ${mode === 'name' ? '个名字' : '个号码'}里点了 ${picks.length} 个`;
+        }
+      }
+    }, 62);
+  };
+  return;
+}
+
+/* ---------- 惩罚盲盒：点一下，摇晃、开箱、亮出任务 ---------- */
+const LV_NAME = { light: '轻松', average: '有点挑战', heavy: '大冒险' };
+const LV_CLASS = { light: 'l1', average: 'l2', heavy: 'l3' };
+/* 用 SVG 而不是 emoji：部分安卓机/电脑缺 emoji 字体，会渲染成方框 */
+const BOX_ICO = {
+  closed: '<span style="font-size:78px;line-height:1;display:block;filter:drop-shadow(0 10px 12px rgba(120,80,60,.22))">🎁</span>',
+  light: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.2 5.6L20 10l-4.4 3.6L16.6 20 12 16.8 7.4 20l1-6.4L4 10l5.8-1.4z"/></svg>',
+  average: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>',
+  heavy: '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3 4 6 6.6 6 10a6 6 0 0 1-12 0c0-3.4 3-6 6-10z"/><path d="M12 17a2.6 2.6 0 0 1-2.6-2.6c0-1.5 1.3-2.6 2.6-4.4 1.3 1.8 2.6 2.9 2.6 4.4A2.6 2.6 0 0 1 12 17z"/></svg>',
+};
+/* 这一轮还剩几个没点过（第 20 条） */
+function leftCount(list) {
+  let done = [];
+  try { done = JSON.parse(localStorage.getItem('wb_punish_done_' + code) || '[]'); } catch { done = []; }
+  const ids = new Set(done.map(String));
+  return list.filter((x) => !ids.has(String(x.id))).length;
+}
+
+function paintPunish() {
+  const list = data.punishments || [];
+  const me = recall();
+  $('#s-body').innerHTML = `<div class="card card-pad sd-box-card">
+    <span class="sd-handwrite">让课堂更有趣</span>
+    <div class="stu-section-head">
+      <div class="sd-section-title" style="justify-content:center">${SD_ICON.gift} 惊喜盲盒</div>
+      <p class="sd-section-sub">点一下开箱，点到什么就做什么</p>
+    </div>
+    <div class="box-stage" id="box">
+      <div>
+        <div class="box-icon" id="bico">${BOX_ICO.closed}</div>
+        <div class="box-text" id="ptext" style="font-size:18px;font-weight:600;color:var(--text-2)">点下面按钮开箱</div>
+        <div id="plv"></div>
+        ${me ? `<div class="box-who">给 <b>${esc(me.name || me.stu_no)}</b> 点的</div>` : ''}
+      </div>
+    </div>
+    <button class="btn primary block" id="spin" style="height:54px;font-size:16px" ${list.length ? '' : 'disabled'}>
+      ${ICON.target} <span id="spintxt">${list.length ? '开箱' : '老师还没设置任务'}</span>
+    </button>
+    <div class="tiny muted" id="pcnt" style="margin-top:12px">${list.length ? `盲盒里共 ${list.length} 个任务 · 这一轮还剩 ${leftCount(list)} 个没点过` : '请老师到「工作 - 课件」里添加'}</div>
+    <div class="sd-box-deco"></div>
+  </div>`;
+  if (!list.length) return;
+
+  const box = $('#box'); const icon = $('#bico'); const text = $('#ptext'); const lv = $('#plv');
+  let busy = false;
+  $('#spin').onclick = () => {
+    if (busy) return;
+    busy = true;
+    const btn = $('#spin');
+    btn.disabled = true;
+    $('#spintxt').textContent = '摇一摇…';
+    box.classList.remove('open');
+    lv.innerHTML = '';
+    icon.innerHTML = BOX_ICO.closed;
+    icon.className = 'box-icon box-shake';
+    text.style.cssText = 'font-size:18px;font-weight:600;color:var(--text-2)';
+    text.textContent = '摇一摇…';
+    let c = 0;
+    let picked = null;
+    const total = 12 + Math.floor(Math.random() * 6);
+    /* 【第 20 条：盲盒不能重复】
+       原来每一轮都是从全部任务里完全随机取，同一个任务一节课能被点到三次，
+       学生一眼就看出「又是这个」，盲盒的公平性也就没了。
+       现在按「本轮已点」记账：优先从没点过的里点；全部点完才洗牌重来，
+       并在界面上说清「这一轮点完了，已重新洗牌」，而不是悄悄从头开始。 */
+    const KEY_DONE = 'wb_punish_done_' + code;
+    const readDone = () => {
+      try { return JSON.parse(localStorage.getItem(KEY_DONE) || '[]'); } catch { return []; }
+    };
+    const writeDone = (arr) => { try { localStorage.setItem(KEY_DONE, JSON.stringify(arr)); } catch {} };
+    // 只认当前还存在的任务（老师删掉的任务不该永久占着名额）
+    let done = readDone().filter((id) => list.some((x) => String(x.id) === String(id)));
+    let reshuffled = false;
+    const pickFrom = () => {
+      const left = list.filter((x) => !done.some((id) => String(id) === String(x.id)));
+      if (!left.length) { done = []; reshuffled = true; return list[Math.floor(Math.random() * list.length)]; }
+      return left[Math.floor(Math.random() * left.length)];
+    };
+    const t = setInterval(() => {
+      picked = list[Math.floor(Math.random() * list.length)];
+      text.textContent = picked.text;
+      if (++c > total) {
+        clearInterval(t);
+        reshuffled = false;
+        picked = pickFrom();
+        done.push(picked.id);
+        writeDone(done);
+        icon.className = 'box-icon';
+        icon.innerHTML = BOX_ICO[picked.level] || BOX_ICO.light;
+        text.style.cssText = '';   // 交回 .box-text 的样式
+        text.textContent = picked.text;
+        if (picked.level) lv.innerHTML = `<span class="box-lv ${LV_CLASS[picked.level] || 'l1'}">${LV_NAME[picked.level] || '任务'}</span>`;
+        box.classList.add('open');
+        btn.disabled = false;
+        busy = false;
+        const pc = $('#pcnt');
+        if (pc && list.length) {
+          const lf = leftCount(list);
+          pc.textContent = reshuffled
+            ? `这一轮 ${list.length} 个都点过了，已重新洗牌 · 还剩 ${lf} 个没点过`
+            : `盲盒里共 ${list.length} 个任务 · 这一轮还剩 ${lf} 个没点过`;
+        }
+        $('#spintxt').textContent = '再来一个';
+        try { navigator.vibrate?.([40, 60, 90]); } catch {}
+        // 开箱即留痕：老师那边能看到谁、什么时候、点到了什么
+        const cls = (data.roll && data.roll[0]) || {};
+        api(`/public/link/${code}/punish`, {
+          text: picked.text, stu_name: me?.name || '', grade: cls.grade || '', class_name: cls.class_name || '',
+          roster_id: cls.roster_id || null,
+        }).catch(() => {});
+      }
+    }, 78);
+  };
+}
+
+/* 年级 / 班级选项来自老师的课表（/public/link 下发的 classes）；
+   旧版后端还没下发时，退回到花名册，保证下拉框不会只剩一行提示。 */
+function classChoices() {
+  const pairMap = new Map();
+  [...(data?.classes || []), ...(data?.rosters || [])].forEach((r) => {
+    const grade = String(r?.grade || '').trim();
+    const class_name = String(r?.class_name || '').trim();
+    if (!grade && !class_name) return;
+    pairMap.set(grade + '\u0000' + class_name, { grade, class_name });
+  });
+  const classPairs = [...pairMap.values()];
+  /* numeric: true 是关键：班号直接拼在年级后面（高二10班 / 高二5班），
+     不带它的话按字符比，10 班会排到 5 班前面，和学生手里的名单对不上。 */
+  const gradeList = [...new Set(classPairs.map((r) => r.grade).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+  const classesOf = (grade) => [...new Set(classPairs.filter((r) => r.grade === grade).map((r) => r.class_name).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+  /* 兼容旧偏好：以前只存了「高一 · 1 班」一整串 */
+  const splitCls = (text) => {
+    const t = String(text || '').trim();
+    if (!t) return { grade: '', class_name: '' };
+    const hit = classPairs.find((r) => clsName(r.grade, r.class_name) === t);
+    if (hit) return hit;
+    const parts = t.split(/[·.\s]+/).filter(Boolean);
+    return parts.length >= 2 ? { grade: parts[0], class_name: parts.slice(1).join(' ') } : { grade: '', class_name: t };
+  };
+  return { classPairs, gradeList, classesOf, splitCls };
+}
+
+/* ---------- 违纪：学生填报，教师端查看与编辑 ---------- */
+function paintMisconduct() {
+  const { classPairs, gradeList, classesOf, splitCls } = classChoices();
+  const saved = prefs();
+  const pref = saved.misconduct_grade !== undefined
+    ? { grade: String(saved.misconduct_grade || '').trim(), class_name: String(saved.misconduct_cls || '').trim() }
+    : splitCls(saved.misconduct_cls);
+  const auto = splitCls(myClass());
+  /* 没存过偏好时默认带出课表里的第一个年级/班级：
+     设计稿里两个下拉一进来就是「高二 / 5班」，不让学生先做两次无谓选择。 */
+  const curGrade = pref.grade || auto.grade || gradeList[0] || '';
+  const curClass = pref.class_name || auto.class_name || (curGrade ? classesOf(curGrade)[0] : '') || '';
+  const otherGrade = !!curGrade && !gradeList.includes(curGrade);
+  const initialClasses = curGrade ? classesOf(curGrade) : [];
+  const otherClass = !!curClass && !initialClasses.includes(curClass);
+  $('#s-body').innerHTML = `<div class="card card-pad">
+    <div class="stu-section-head">
+      <div class="sd-section-title warn">${SD_ICON.alert} 违纪登记</div>
+      <p class="sd-section-sub">选择所在年级班级，填写违纪情况后提交，老师会在教师端看到。</p>
+    </div>
+    <div class="stu-form-grid">
+      <div class="field">
+        <label class="field-label" for="mc-grade">年级</label>
+        <select class="input" id="mc-grade">
+          <option value="">请选择年级</option>
+          ${gradeList.map((g) => `<option${g === curGrade ? ' selected' : ''}>${esc(g)}</option>`).join('')}
+          <option value="__other__"${otherGrade ? ' selected' : ''}>其他（手动填写）</option>
+        </select>
+        <input class="input" id="mc-grade-custom" placeholder="例如：高一" value="${otherGrade ? esc(curGrade) : ''}" style="display:none;margin-top:8px">
+      </div>
+      <div class="field">
+        <label class="field-label" for="mc-cls">班级</label>
+        <select class="input" id="mc-cls">
+          <option value="">请选择班级</option>
+          ${initialClasses.map((c) => `<option${c === curClass ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+          <option value="__other__"${otherClass ? ' selected' : ''}>其他（手动填写）</option>
+        </select>
+        <input class="input" id="mc-cls-custom" placeholder="例如：1 班" value="${otherClass ? esc(curClass) : ''}" style="display:none;margin-top:8px">
+      </div>
+    </div>
+    <div class="field sd-count">
+      <label class="field-label" for="mc-text">违纪情况</label>
+      <textarea class="input" id="mc-text" rows="4" maxlength="200" placeholder="写清楚时间、地点和具体情节"></textarea>
+      <span class="sd-counter" id="mc-count">0/200</span>
+    </div>
+    <div class="sd-submit-row">
+      <span class="tiny" id="mc-tip" style="color:var(--green)"></span>
+      <button class="btn primary" id="mc-send">提交</button>
+    </div>
+  </div>`;
+  /* 异步提交期间用户可能已经切到别的页签，paint() 会把 #mc-tip 连同整张卡换掉。
+     拿不到元素就直接返回——提交本身已经成功，没必要对着已销毁的 DOM 抛 TypeError。 */
+  const tip = (msg, bad) => { const t = $('#mc-tip'); if (!t) return; t.textContent = msg; t.style.color = bad ? 'var(--red)' : 'var(--green)'; };
+  const gradeSelect = $('#mc-grade');
+  const gradeCustom = $('#mc-grade-custom');
+  const clsSelect = $('#mc-cls');
+  const clsCustom = $('#mc-cls-custom');
+  const syncCustom = () => {
+    const customGrade = gradeSelect.value === '__other__';
+    gradeCustom.style.display = customGrade ? '' : 'none';
+    clsSelect.style.display = customGrade ? 'none' : '';
+    clsCustom.style.display = (customGrade || clsSelect.value === '__other__') ? '' : 'none';
+  };
+  const fillClasses = (grade) => {
+    clsSelect.innerHTML = '<option value="">请选择班级</option>'
+      + classesOf(grade).map((c) => `<option>${esc(c)}</option>`).join('')
+      + '<option value="__other__">其他（手动填写）</option>';
+  };
+  gradeSelect?.addEventListener('change', () => {
+    if (gradeSelect.value === '__other__') {
+      savePref('misconduct_grade', '');
+    } else {
+      fillClasses(gradeSelect.value);
+      savePref('misconduct_grade', gradeSelect.value.trim());
+      savePref('misconduct_cls', '');
+    }
+    syncCustom();
+  });
+  clsSelect?.addEventListener('change', () => {
+    syncCustom();
+    /* 手动填写的值没法拿去下次默认选中，只有选中具体班级时才记住偏好 */
+    if (clsSelect.value !== '__other__') savePref('misconduct_cls', clsSelect.value.trim());
+  });
+  syncCustom();
+  const mcText = $('#mc-text');
+  const mcCount = $('#mc-count');
+  if (mcText && mcCount) mcText.addEventListener('input', () => { mcCount.textContent = `${mcText.value.length}/200`; });
+  $('#mc-send')?.addEventListener('click', async () => {
+    const customGrade = gradeSelect.value === '__other__';
+    const grade = (customGrade ? gradeCustom.value : gradeSelect.value).trim();
+    const classText = (customGrade || clsSelect.value === '__other__' ? clsCustom.value : clsSelect.value).trim();
+    const content = $('#mc-text').value.trim();
+    if (!grade) return tip('请先选择年级', true);
+    if (!classText) return tip('请先选择班级', true);
+    if (!content) return tip('请填写违纪情况', true);
+    const hit = classPairs.find((r) => r.grade === grade && r.class_name === classText);
+    const class_name = hit ? hit.class_name : classText;
+    const btn = $('#mc-send');
+    btn.disabled = true; btn.textContent = '提交中…';
+    try {
+      await api(`/public/link/${code}/misconduct`, { grade, class_name, content });
+      $('#mc-text').value = '';
+      tip('已提交，老师那边可以看到了');
+    } catch (error) {
+      tip(error.message || '提交失败，请稍后再试', true);
+    } finally { btn.disabled = false; btn.textContent = '提交'; }
+  });
+}
+
+/* ---------- 留言板：学生填报，教师端查看与编辑 ---------- */
+function paintBulletin() {
+  /* 年级 / 班级同样取自课表（与违纪登记共用一份选项）；
+     没有匹配项时保留「其他（手动填写）」，避免课表还没排课时无法提交。 */
+  const { classPairs, gradeList, classesOf, splitCls } = classChoices();
+  const saved = prefs();
+  const pref = saved.bulletin_grade !== undefined
+    ? { grade: String(saved.bulletin_grade || '').trim(), class_name: String(saved.bulletin_cls || '').trim() }
+    : splitCls(saved.bulletin_cls);
+  const auto = splitCls(myClass());
+  /* 没存过偏好时默认带出课表里的第一个年级/班级：
+     设计稿里两个下拉一进来就是「高二 / 5班」，不让学生先做两次无谓选择。 */
+  const curGrade = pref.grade || auto.grade || gradeList[0] || '';
+  const curClass = pref.class_name || auto.class_name || (curGrade ? classesOf(curGrade)[0] : '') || '';
+  const otherGrade = !!curGrade && !gradeList.includes(curGrade);
+  const initialClasses = curGrade ? classesOf(curGrade) : [];
+  const otherClass = !!curClass && !initialClasses.includes(curClass);
+  $('#s-body').innerHTML = `<div class="card card-pad">
+    <div class="stu-section-head">
+      <div class="sd-section-title">${SD_ICON.chat} 留言板</div>
+      <p class="sd-section-sub">留言提交后，可在下方查看教师回复。</p>
+    </div>
+    <div class="stu-form-grid">
+      <div class="field" style="flex:1;min-width:140px">
+        <label class="field-label" for="bl-grade">年级</label>
+        <select class="input" id="bl-grade">
+          <option value="">请选择年级</option>
+          ${gradeList.map((g) => `<option${g === curGrade ? ' selected' : ''}>${esc(g)}</option>`).join('')}
+          <option value="__other__"${otherGrade ? ' selected' : ''}>其他（手动填写）</option>
+        </select>
+        <input class="input" id="bl-grade-custom" placeholder="例如：高一" value="${otherGrade ? esc(curGrade) : ''}" style="display:none;margin-top:8px">
+      </div>
+      <div class="field" style="flex:1;min-width:140px">
+        <label class="field-label" for="bl-class">班级</label>
+        <select class="input" id="bl-class">
+          <option value="">请选择班级</option>
+          ${initialClasses.map((c) => `<option${c === curClass ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+          <option value="__other__"${otherClass ? ' selected' : ''}>其他（手动填写）</option>
+        </select>
+        <input class="input" id="bl-class-custom" placeholder="例如：3 班" value="${otherClass ? esc(curClass) : ''}" style="display:none;margin-top:8px">
+      </div>
+    </div>
+    <div class="field sd-count">
+      <label class="field-label" for="bl-text">留言内容</label>
+      <textarea class="input" id="bl-text" rows="4" maxlength="500" placeholder="想对老师说的话"></textarea>
+      <span class="sd-counter" id="bl-count">0/500</span>
+    </div>
+    <div class="sd-submit-row">
+      <span class="tiny" id="bl-tip" style="color:var(--green)"></span>
+      <button class="btn primary" id="bl-send">提交</button>
+    </div>
+  </div><section class="card card-pad stu-replies">
+    <div class="row stu-section-head" style="justify-content:space-between;align-items:center;gap:8px">
+      <div class="sd-section-title" style="font-size:16px">教师回复</div>
+      <button type="button" class="btn" id="bl-refresh-replies">${SD_ICON.refresh} 刷新回复</button>
+    </div>
+    <div id="bl-replies" aria-live="polite"></div>
+  </section>`;
+  const status = $('#bl-tip');
+  /* 同违纪：提交是异步的，回来时用户可能已经切页，status 指向的旧节点已脱离文档。
+     每次现取并判空，既修竞态也不影响正常提示。 */
+  const tip = (msg, bad) => { const el = $('#bl-tip') || status; if (!el || !el.isConnected) return; el.textContent = msg; el.style.color = bad ? 'var(--red)' : 'var(--green)'; };
+  const repliesBox = $('#bl-replies');
+  const paintReplies = (entries) => {
+    const replies = recentReplies(entries);
+    repliesBox.innerHTML = replies.length ? replies.map((item) => `
+      <article class="stu-reply">
+        <div class="tiny muted">${esc(clsName(item.grade, item.class_name))} ${esc(item.replied_at ? new Date(item.replied_at).toLocaleString('zh-CN', { hour12: false }) : '')}</div>
+        <p>${esc(item.reply)}</p>
+      </article>`).join('') : '<div class="sd-reply-empty"><span>💌</span><span>暂无教师回复</span></div>';
+  };
+  paintReplies(data?.bulletin);
+  const refreshReplies = $('#bl-refresh-replies');
+  refreshReplies.onclick = async () => {
+    refreshReplies.disabled = true;
+    try {
+      const latest = await api(`/public/link/${code}`);
+      data.bulletin = latest.bulletin;
+      paintReplies(latest.bulletin);
+      tip('');
+    } catch (error) {
+      tip(error.message || '回复加载失败，请稍后再试', true);
+    } finally { refreshReplies.disabled = false; }
+  };
+  const gradeSelect = $('#bl-grade');
+  const gradeCustom = $('#bl-grade-custom');
+  const clsSelect = $('#bl-class');
+  const clsCustom = $('#bl-class-custom');
+  const syncCustom = () => {
+    const customGrade = gradeSelect.value === '__other__';
+    gradeCustom.style.display = customGrade ? '' : 'none';
+    clsSelect.style.display = customGrade ? 'none' : '';
+    clsCustom.style.display = (customGrade || clsSelect.value === '__other__') ? '' : 'none';
+  };
+  const fillClasses = (grade) => {
+    clsSelect.innerHTML = '<option value="">请选择班级</option>'
+      + classesOf(grade).map((c) => `<option>${esc(c)}</option>`).join('')
+      + '<option value="__other__">其他（手动填写）</option>';
+  };
+  gradeSelect?.addEventListener('change', () => {
+    if (gradeSelect.value === '__other__') {
+      savePref('bulletin_grade', '');
+    } else {
+      fillClasses(gradeSelect.value);
+      savePref('bulletin_grade', gradeSelect.value.trim());
+      savePref('bulletin_cls', '');
+    }
+    syncCustom();
+  });
+  clsSelect?.addEventListener('change', () => {
+    syncCustom();
+    if (clsSelect.value !== '__other__') savePref('bulletin_cls', clsSelect.value.trim());
+  });
+  syncCustom();
+  const blText = $('#bl-text');
+  const blCount = $('#bl-count');
+  if (blText && blCount) blText.addEventListener('input', () => { blCount.textContent = `${blText.value.length}/500`; });
+  $('#bl-send')?.addEventListener('click', async () => {
+    const customGrade = gradeSelect.value === '__other__';
+    const grade = (customGrade ? gradeCustom.value : gradeSelect.value).trim();
+    const class_name = (customGrade || clsSelect.value === '__other__' ? clsCustom.value : clsSelect.value).trim();
+    const content = $('#bl-text').value.trim();
+    if (!grade && !class_name) return tip('请选择年级或班级', true);
+    if (!content) return tip('请填写留言内容', true);
+    const hit = classPairs.find((r) => r.grade === grade && r.class_name === class_name);
+    const cls = hit ? hit.class_name : class_name;
+    const btn = $('#bl-send');
+    btn.disabled = true; btn.textContent = '提交中…';
+    try {
+      await api(`/public/link/${code}/bulletin`, { grade, class_name: cls, content });
+      $('#bl-text').value = '';
+      tip('已提交，老师那边可以看到了');
+    } catch (error) {
+      tip(error.message || '提交失败，请稍后再试', true);
+    } finally { btn.disabled = false; btn.textContent = '提交'; }
+  });
+}
+
+init();
+</script>
+<script>
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) return;
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(function () {});
+  navigator.serviceWorker.ready.then(function (reg) {
+    setInterval(function () {
+      reg.update().catch(function () {});
+    }, 10 * 60 * 1000);
+  }).catch(function () {});
+})();
+</script>
+</body>
+</html>
+

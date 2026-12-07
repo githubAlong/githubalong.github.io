@@ -1,0 +1,332 @@
+/* ============================================================================
+   attendance-org.css —— 考勤 · 组织管理（部门 / 年级 / 教师 / 科目 四个页签）
+
+   取色沿用教师工作台：底 #F4F7FE、主蓝 #2563EB、卡片白、12~14px 圆角。
+   这一页是「一行一张小卡片」的列表样式（不是表格），所以不复用 ahub-table。
+   ========================================================================== */
+:root {
+  --org-bg: #F4F7FE;
+  --org-card: #FFFFFF;
+  --org-line: #E8EEF9;
+  --org-blue: #2563EB;
+  --org-blue-dark: #1D4FD7;
+  --org-blue-soft: #EAF1FF;
+  --org-ink: #1B2B45;
+  --org-sub: #6B7C93;
+  --org-mute: #93A2B8;
+  --org-red: #E0524A;
+}
+
+.org {
+  display: flex; flex-direction: column; gap: 18px;
+  padding: 4px 0 42px;
+  /* v428：这一页要铺满内容区。原来限死 1120px 且没有 margin:auto，
+     宽屏下内容全挤在左边、右侧空一大片；宽度交给外层 .main 决定。 */
+  max-width: none;
+  color: var(--org-ink);
+  font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+
+/* ---------------- 页签条 ---------------- */
+.org-tabs {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+  background: var(--org-card);
+  border: 1px solid var(--org-line);
+  border-radius: 14px;
+  padding: 7px 8px;
+  box-shadow: 0 2px 10px rgba(23, 43, 77, .035);
+}
+.org-tab {
+  flex: 1 1 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 0; background: transparent; cursor: pointer;
+  font-family: inherit; font-size: 13.5px; color: var(--org-sub);
+  padding: 9px 18px; border-radius: 9px;
+  transition: background .15s, color .15s;
+}
+.org-tab:hover { background: #F3F7FF; color: var(--org-ink); }
+.org-tab.on {
+  background: var(--org-blue-soft);
+  color: var(--org-blue);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--org-blue);
+}
+.org-tab-ico { display: inline-flex; color: currentColor; opacity: .9; }
+
+/* ---------------- 标题行 ---------------- */
+.org-head {
+  display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap;
+  padding: 2px 2px 0;
+}
+.org-head-copy { min-width: 0; }
+.org-kicker {
+  color: var(--org-blue); font-size: 11px; font-weight: 700;
+  letter-spacing: .08em; text-transform: uppercase; margin-bottom: 4px;
+}
+.org-head-sub { margin: 6px 0 0; color: var(--org-sub); font-size: 13px; line-height: 1.6; }
+.org-title {
+  display: flex; align-items: center; gap: 10px;
+  margin: 2px 0 0; font-size: 20px; font-weight: 700; letter-spacing: .2px;
+}
+.org-badge {
+  font-size: 12px; font-weight: 600; color: #3C6BC4;
+  background: var(--org-blue-soft);
+  border-radius: 20px; padding: 4px 11px;
+}
+.org-head .org-btn { margin-left: auto; margin-top: 18px; min-width: 112px; }
+
+.org-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 36px; padding: 0 16px;
+  font-family: inherit; font-size: 13px; font-weight: 600;
+  color: var(--org-ink); background: #FFF;
+  border: 1px solid var(--org-line); border-radius: 9px;
+  cursor: pointer; white-space: nowrap;
+}
+.org-btn:hover { border-color: #CFDDF4; background: #FAFCFF; }
+.org-btn.primary {
+  color: #FFF; border-color: transparent;
+  background: linear-gradient(180deg, #3B7BF6, #2563EB);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, .22);
+}
+.org-btn.primary:hover { background: linear-gradient(180deg, #3573EE, #1D4FD7); }
+
+/* ---------------- 统计卡 ---------------- */
+/* 卡片定宽 + 左对齐：页面铺满后不再各自拉伸到半屏，多余空间留在右侧 */
+.org-stats { display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 12px; }
+@media (max-width: 1100px) { .org-stats { grid-template-columns: repeat(2, minmax(180px, 1fr)); } }
+@media (max-width: 620px) { .org-stats { grid-template-columns: 1fr 1fr; gap: 8px; } }
+.org-stat {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--org-card);
+  border: 1px solid var(--org-line); border-radius: 13px;
+  padding: 14px 18px;
+  box-shadow: 0 2px 10px rgba(23, 43, 77, .035);
+}
+.org-stat-ico {
+  flex: none; width: 40px; height: 40px; border-radius: 11px;
+  background: #E9F0FF; color: var(--org-blue);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.org-stat-lb { display: block; font-size: 12px; color: var(--org-sub); line-height: 1.6; }
+.org-stat-num { font-size: 21px; font-weight: 700; letter-spacing: .3px; }
+
+/* ---------------- 列表卡 ---------------- */
+.org-card {
+  background: var(--org-card);
+  border: 1px solid var(--org-line); border-radius: 14px;
+  padding: 14px 16px 16px;
+  box-shadow: 0 2px 12px rgba(23, 43, 77, .04);
+}
+.org-card-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 2px 4px 12px;
+}
+.org-card-title { font-size: 14.5px; font-weight: 700; }
+.org-card-hint { font-size: 12px; color: var(--org-mute); }
+.org-refresh { margin-left: auto; height: 30px; padding: 0 12px; font-size: 12px; }
+
+.org-list { display: flex; flex-direction: column; gap: 8px; }
+
+/* ---------------- 教师筛选 ---------------- */
+.org-teacher-filters {
+  display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+  padding: 14px; margin-bottom: 12px; border: 1px solid var(--org-line);
+  border-radius: 12px; background: #F8FAFF;
+}
+.org-teacher-filters label { display: grid; gap: 5px; min-width: 130px; }
+.org-teacher-filters label span { font-size: 11px; color: var(--org-sub); }
+.org-teacher-filters input, .org-teacher-filters select {
+  height: 34px; min-width: 128px; box-sizing: border-box; padding: 0 10px;
+  border: 1px solid #DCE5F3; border-radius: 8px; background: #FFF;
+  color: var(--org-ink); font: inherit; font-size: 12px;
+}
+.org-teacher-filters input:focus, .org-teacher-filters select:focus { outline: none; border-color: var(--org-blue); box-shadow: 0 0 0 3px rgba(37,99,235,.1); }
+.org-filter-search { flex: 1 1 220px; }
+.org-filter-search input { width: 100%; }
+
+/* 教师名单表格（v432）：字段多，卡片式「一行一卡」排不开，
+   改成表头 + 表格：序号 / 姓名 / 所属部门 / 所属年级 / 科目 / 在职状态 / 备注 / 操作。 */
+.org-table-wrap { border: 1px solid #E9EFF9; border-radius: 11px; overflow-x: auto; background: #FFF; }
+.org-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.org-table th {
+  padding: 10px 14px;
+  text-align: left; white-space: nowrap;
+  font-size: 12px; font-weight: 600; color: var(--org-mute);
+  background: #F6F9FE; border-bottom: 1px solid #E6EDF8;
+}
+.org-table td {
+  padding: 11px 14px;
+  border-bottom: 1px solid #EEF3FA;
+  color: var(--org-ink); vertical-align: middle;
+}
+.org-table tbody tr:last-child td { border-bottom: 0; }
+.org-table tbody tr:hover { background: #FBFDFF; }
+.org-table .c-no { width: 56px; }
+.org-table .c-ops { width: 100px; text-align: right; white-space: nowrap; }
+.org-table td.org-name { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.org-table .org-remark { max-width: 260px; color: #6A7A91; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.org-table .org-dash { color: #A9B6C8; }
+.org-table .org-link {
+  border: 0; background: transparent; padding: 2px 0;
+  font-family: inherit; font-size: 13px; font-weight: 600;
+  color: var(--org-blue); cursor: pointer;
+}
+.org-table .org-link + .org-link { margin-left: 14px; }
+.org-table .org-link.danger { color: var(--org-red); }
+.org-table .org-link:hover { text-decoration: underline; }
+
+/* 在职状态徽标 */
+.org-status { display: inline-block; padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+.org-status.on { background: #E8F7EE; color: #1E8E54; }
+.org-status.leave { background: #FFF5E3; color: #B4761B; }
+.org-status.off { background: #F1F4F9; color: #7A889C; }
+
+/* ---------------- 部门 / 年级 / 科目 表格（v433） ----------------
+   这三个页签原先是「一行一张小卡片」，字段和教师名单一样是
+   「名称 + 几个统计量 + 操作」，但版式不统一、数字也对不齐；
+   现在统一走 .org-table，这里只补它们额外用到的几个小零件。 */
+.org-table .c-subj-name { width: 160px; }
+.org-table .c-count { width: 110px; white-space: nowrap; text-align: center; }
+.org-table .c-sub { color: #5C718C; white-space: nowrap; }
+.org-table .c-teachers { min-width: 320px; color: #4C6280; }
+.org-teacher-chips {
+  display: grid; grid-template-columns: repeat(10, minmax(72px, 1fr)); align-items: center; gap: 6px; width: 100%;
+}
+.org-teacher-chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 0; padding: 4px 9px; border-radius: 6px;
+  font-size: 12.5px; font-weight: 500;
+  background: #F4F7FC; color: #334E68;
+  border: 1px solid #E4ECF7;
+  white-space: nowrap;
+}
+.org-num { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.org-unit { margin-left: 3px; font-size: 12px; font-weight: 500; color: var(--org-mute); }
+.org-more { font-size: 12px; color: var(--org-mute); }
+
+/* 名称列带彩色方块图标（科目行） */
+.org-cellname { display: inline-flex; align-items: center; gap: 9px; }
+.org-table .org-subj-ico { width: 26px; height: 26px; border-radius: 8px; }
+.org-table .org-subj-ico svg { width: 15px; height: 15px; }
+
+/* 标签列：年级 / 部门 / 科目分类共用 */
+.org-tags { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.org-tag {
+  display: inline-block; padding: 2px 8px; border-radius: 6px;
+  font-size: 12px; font-weight: 600;
+  background: var(--org-blue-soft); color: #3C6BC4;
+  white-space: nowrap;
+}
+.org-tag.warn { background: #FFF5E3; color: #B4761B; }
+.org-tag.more { background: #EEF3FA; color: #7086A3; }
+.org-teacher-more {
+  min-width: 0; border: 0; padding: 4px 8px; border-radius: 6px; cursor: pointer;
+  background: #EEF3FA; color: #50709A; font: inherit; font-size: 12px; font-weight: 700;
+}
+.org-teacher-more:hover { background: #E2ECFA; color: var(--org-blue); }
+.org-teacher-dialog { max-width: 680px; }
+.org-teacher-modal-list { display: flex; flex-wrap: wrap; gap: 10px; padding: 8px 0; }
+.org-teacher-modal-list .org-teacher-chip { padding: 7px 11px; background: #F7F9FD; }
+.org-teacher-modal-list .org-teacher-chip b { margin-right: 6px; color: var(--org-blue); font-size: 11px; }
+
+/* 名称列：表格里所有「名称」格共用（部门 / 年级 / 科目 / 教师姓名） */
+.org-name { font-size: 14.5px; font-weight: 700; white-space: nowrap; }
+
+/* 教师序号 */
+.org-no {
+  flex: none; width: 24px; text-align: left;
+  font-size: 13px; color: var(--org-sub); font-variant-numeric: tabular-nums;
+}
+
+/* 学科徽标（教师行） */
+.org-subj {
+  flex: none;
+  font-size: 11.5px; font-weight: 600;
+  border-radius: 6px; padding: 3px 9px;
+  background: #EEF3FA; color: #5C718C;
+}
+.org-subj[data-c="语文"] { background: #E8F0FF; color: #2B62D9; }
+.org-subj[data-c="数学"] { background: #E6F7EC; color: #1E8E54; }
+.org-subj[data-c="英语"] { background: #FFF1E6; color: #C9762B; }
+.org-subj[data-c="物理"] { background: #F2ECFF; color: #6B4FD8; }
+.org-subj[data-c="化学"] { background: #E9F6FB; color: #1D7E9C; }
+.org-subj[data-c="生物"] { background: #EFF8E6; color: #4C8A23; }
+.org-subj[data-c="历史"] { background: #FBF0E4; color: #A9762C; }
+.org-subj[data-c="地理"] { background: #E8F5F0; color: #26806A; }
+.org-subj[data-c="政治"] { background: #FDECEF; color: #C2455C; }
+.org-subj[data-c="音乐"] { background: #FFF0E9; color: #D0742F; }
+.org-subj[data-c="美术"] { background: #FCEBF3; color: #BE3F72; }
+.org-subj[data-c="体育"] { background: #EAF3FF; color: #2F6FB5; }
+.org-subj[data-c="日语"] { background: #F0EFFF; color: #5B57C8; }
+
+/* 科目行的彩色方块图标 */
+.org-subj-ico {
+  flex: none; width: 34px; height: 34px; border-radius: 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #EAF1FF; color: #2B62D9;
+}
+.org-subj-ico[data-c="语文"] { background: #E8F0FF; color: #2B62D9; }
+.org-subj-ico[data-c="数学"] { background: #E6F7EC; color: #1E8E54; }
+.org-subj-ico[data-c="英语"] { background: #FFF1E6; color: #C9762B; }
+.org-subj-ico[data-c="物理"] { background: #F2ECFF; color: #6B4FD8; }
+.org-subj-ico[data-c="化学"] { background: #E9F6FB; color: #1D7E9C; }
+.org-subj-ico[data-c="生物"] { background: #EFF8E6; color: #4C8A23; }
+.org-subj-ico[data-c="历史"] { background: #FBF0E4; color: #A9762C; }
+.org-subj-ico[data-c="地理"] { background: #E8F5F0; color: #26806A; }
+.org-subj-ico[data-c="政治"] { background: #FDECEF; color: #C2455C; }
+.org-subj-ico[data-c="音乐"] { background: #FFF0E9; color: #D0742F; }
+.org-subj-ico[data-c="美术"] { background: #FCEBF3; color: #BE3F72; }
+.org-subj-ico[data-c="体育"] { background: #EAF3FF; color: #2F6FB5; }
+.org-subj-ico[data-c="日语"] { background: #F0EFFF; color: #5B57C8; }
+
+/* ---------------- 教师名单分页器（列表卡右下角） ---------------- */
+.org-pager {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px 14px;
+  padding: 12px 4px 0; font-size: 12px; color: var(--org-sub);
+}
+.org-pager-total { white-space: nowrap; }
+.org-pager-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.org-pagesize { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.org-pagesize select {
+  font-family: inherit; font-size: 12px; color: var(--org-ink);
+  padding: 4px 6px; border: 1px solid var(--org-line); border-radius: 8px;
+  background: #FFF; cursor: pointer;
+}
+.org-pagesize select:focus { outline: none; border-color: var(--org-blue); }
+.org-btn.ghost {
+  height: 30px; padding: 0 12px; font-size: 12px;
+  color: var(--org-blue); background: #FFF;
+}
+.org-btn.ghost:hover:not(:disabled) { border-color: #CFDDF4; background: #F7FAFF; }
+.org-btn:disabled { color: var(--org-mute); opacity: .55; cursor: not-allowed; }
+
+/* ---------------- 底部虚线提示 ---------------- */
+.org-foot {
+  margin-top: 12px;
+  border: 1px dashed #D6E1F5; border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 12.5px; color: var(--org-sub); text-align: center;
+}
+.org-foot .org-foot-ico {
+  display: inline-flex; vertical-align: -2px; margin-right: 6px; color: #7FA3E8;
+}
+
+.org-empty {
+  padding: 26px 10px; text-align: center;
+  font-size: 13px; color: var(--org-mute);
+}
+
+/* ---------------- 窄屏 ---------------- */
+@media (max-width: 620px) {
+  .org-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .org-tabs { grid-template-columns: repeat(4, minmax(74px, 1fr)); gap: 2px; padding: 6px; overflow-x: auto; }
+  .org-tab { padding: 8px 6px; font-size: 12.5px; gap: 4px; min-width: 74px; }
+  .org-tab-ico { display: none; }
+  .org-head .org-btn { width: 100%; margin-top: 4px; }
+  .org-title { font-size: 18px; }
+  .org-table th, .org-table td { padding: 9px 10px; }
+  .org-pager { justify-content: center; }
+  .org-pager-right { margin-left: 0; flex-wrap: wrap; justify-content: center; }
+}

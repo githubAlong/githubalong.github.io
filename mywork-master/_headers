@@ -1,0 +1,31 @@
+# Cloudflare Pages 缓存策略
+# JS/CSS 必须每次回源校验（304 很便宜）。
+# 之前设了 max-age=86400，发布后浏览器最长一天还在用旧脚本：
+# 新页面的界面已经更新，但旧 localapi.js 不认新字段，表现为「开关点了没反应」。
+# 日常提速交给 Service Worker 的 cache-first（由 CACHE 版本号控制）。
+
+/js/*
+  Cache-Control: no-cache
+
+/css/*
+  Cache-Control: no-cache
+
+/assets/*
+  Cache-Control: public, max-age=86400
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=86400
+
+# Service Worker 文件不缓存，确保浏览器能及时检测更新
+/sw.js
+  Cache-Control: no-cache
+
+# HTML 不缓存，确保用户拿到最新版本
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/student.html
+  Cache-Control: no-cache
