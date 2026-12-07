@@ -88,7 +88,7 @@ async function chooseResearchAttendees(members, selected = members){
 
 export async function renderAttendancePRD(root, { grade: initialGrade = '', tab: initialTab = '' } = {}) {
   let grades = [], grade = initialGrade, rosterTeachers = [];
-  let allGrades = !initialGrade, department = '';
+  let allGrades = !initialGrade && (!initialTab || initialTab==='roster'), department = '';
   let date = TODAY(), period = 0, tab = TABS.some(([id]) => id === initialTab) ? initialTab : 'roster', search = '', subject = '';
   let orgDepartments = [], orgSubjects = [];
   let isComposingSearch = false;
@@ -107,7 +107,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
      汇总表例外：它的「按月」一直是可编辑可生成的月快照，只有「按年」退成只读累计。 */
   let viewPeriod = 'day', summaryMonth = date.slice(0,7), viewYear = date.slice(0,4);
   const viewPeriodFieldIds = {day:'aprd-date',month:'aprd-summary-month',year:'aprd-view-year'};
-  let monthly = null, rangeState = null;
+  let monthly = null, rangeState = null, allGradeView = null;
+  const allGradeCache = { cache:new Map(), allGradeView:true };
+  const isAllGradeSheet = () => allGrades && tab!=='roster';
   const summaryDrafts = new Map();
   const isMonthlySummary = type => type==='summary' && viewPeriod==='month';
   /* 只读累计视图：非汇总表切到月/年就是累计，汇总表只有年是累计。 */
@@ -226,7 +228,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       orgSubjects = (subjects?.list || []).map(item=>item.name).filter(Boolean);
       rosterTeachers = roster.list || [];
       grades = [...new Set([...(g.grades || []),...rosterTeachers.map(t=>t.grade).filter(Boolean)])];
-      if(!grades.includes(grade)){grade=grades[0] || '';allGrades=true;}
+      if(!grades.includes(grade))grade=grades[0] || '';
       allTeachers = rosterTeachers.filter(t=>t.grade===grade);
       teachers = allTeachers.filter(t => Number(t.active ?? 1) === 1);
       tables = grade ? await api.get('/attendance',{grade,sheet_date:date}) || [] : [];
@@ -252,7 +254,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         const t = tables.find(x => (x.sheet_type || x.kind) === type && !x.deleted_at);
         if (t) details[type] = await api.get('/attendance/'+t.id);
       }
-      if(isRangeView(tab))await loadRange();
+      allGradeCache.cache.clear();
+      allGradeView = null;
+      if(isAllGradeSheet())paint();
+      else if(isRangeView(tab))await loadRange();
       else if(isMonthlySummary(tab))await loadMonth();
       else paint();
     } catch(e) {
@@ -450,7 +455,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
      老数据没有 active 字段（v411 之前导入的名册），按「在职」算，所以默认全部在职。
      考勤四张表仍然只算在职的人，免得给已经走了的人排班。 */
   const isOnDuty = t => Number(t?.active ?? 1) !== 0;
-  const rosterScope = () => allGrades && viewPeriod==='day' ? rosterTeachers : allTeachers;
+  const rosterScope = () => allGrades ? rosterTeachers : allTeachers;
   const deptOf = t => prefs.teacherMeta?.[String(t.id)]?.department || t.department || orgDepartments.find(item=>item.grades?.some(entry=>entry.name===t.grade))?.name || '高中部';
   const visibleRoster = () => rosterScope().filter(matchesSheetFilter);
   const noteOf = (t) => prefs.teacherMeta?.[String(t.id)]?.remark || '';
@@ -749,7 +754,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const teacherSubjects = () => [...new Set([...subjectList(),...orgSubjects,
     ...[...teachers, ...(tab === 'leave' ? leaveRecords : [])].map(item => String(item.subject || '').trim())].filter(Boolean))].sort();
   const subjectFilterHtml = () => {
-    const scope = (tab==='roster' ? rosterScope() : teachers).filter(t=>!department || deptOf(t)===department);
+    const scope = (tab==='roster' ? rosterScope() : allGrades ? rosterTeachers.filter(isOnDuty) : teachers).filter(t=>!department || deptOf(t)===department);
     const counts = new Map();
     for(const t of scope){const name=t.subject || '未填学科';counts.set(name,(counts.get(name)||0)+1);}
     const subjects=[...new Set([...counts.keys(),...teacherSubjects(),subject].filter(Boolean))].sort();
@@ -1623,7 +1628,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     ['pdf','PDF 文档','打印 / 导出 PDF'], ['csv','CSV 文件','立即导出 CSV'],
   ];
   const exportDefaults = () => ({
-    type:tab, grade:tab==='roster' && allGrades ? '' : grade, department, subject, search,
+    type:tab, grade:allGrades ? '' : grade, department, subject, search,
     range:viewPeriod, date, month:summaryMonth, year:viewYear, period, format:'xlsx',
   });
   const exportDates = (selection) => {
@@ -1661,7 +1666,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     return session.cache.get(key);
   };
   const getExportDay = async (session, selectedGrade, selection) => {
-    if(selectedGrade===grade && selection.date===date)return details;
+    if(!session.allGradeView && selectedGrade===grade && selection.date===date)return details;
     const key=JSON.stringify(['detail',selectedGrade,selection.date]);
     if(!session.cache.has(key)){
       const request=(async()=>{
@@ -1690,6 +1695,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const buildExportSelection = async (session, selection) => {
     const {type,range}=selection;
     const {title,fileBase}=exportNames(selection);
+    const showSharedGrid = session.allGradeView && range==='day' && (type==='class'||type==='research');
     const people=rosterTeachers.filter(person=>(!selection.grade||(person.grade&&sameGrade(person.grade,selection.grade)))&&matchesExportPerson(person,selection));
     const watermark=session.watermarkOn ? session.watermarkText.trim()||title : '';
     if(type==='roster'){
@@ -1699,7 +1705,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
     const [start,end]=exportDates(selection);
     const selectedPeriod=type==='summary'||range!=='day' ? 0 : selection.period;
-    const selectedGrades=selection.grade?[selection.grade]:grades;
+    const selectedGrades=selection.grade?[selection.grade]:[...new Set(people.map(person=>person.grade).filter(Boolean))];
     const parts=[];
     const gradeOfLeave=(record)=>{
       if(record.grade)return record.grade;
@@ -1717,7 +1723,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         : matchesExportPerson({...record,name:record.name||record.teacher},selection);
     }).map(record=>{
       const recordGrade=gradeOfLeave(record);
-      return {...record,grade:recordGrade ? grades.find(item=>sameGrade(item,recordGrade))||recordGrade : ''};
+      return {...record,grade:recordGrade ? grades.find(item=>item===recordGrade)||grades.find(item=>sameGrade(item,recordGrade))||recordGrade : ''};
     });
     const periodRange=(selectedGrade,selectedDate)=>number=>resolvePeriodRange(number,selectedGrade,selectedDate);
     if(type==='leave'){
@@ -1728,8 +1734,14 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       return {fileBase,watermark,grid};
     }
     for(const selectedGrade of selectedGrades){
-      const list=people.filter(person=>person.grade&&sameGrade(person.grade,selectedGrade)&&Number(person.active??1)===1);
-      const gradeLeaves=scopedLeaves.filter(record=>record.grade&&sameGrade(record.grade,selectedGrade));
+      const list=people.filter(person=>person.grade&&(selection.grade ? sameGrade(person.grade,selectedGrade) : person.grade===selectedGrade)&&Number(person.active??1)===1);
+      const gradeLeaves = scopedLeaves.filter(record => {
+        if (!record.grade) return false;
+        if (selection.grade) return sameGrade(record.grade, selectedGrade);
+        const storedGrade = selectedGrades.includes(record.grade) ? record.grade
+          : selectedGrades.find(value => sameGrade(value, record.grade));
+        return storedGrade === selectedGrade;
+      });
       const options={grade:selectedGrade,date:start,period:selectedPeriod,teachers:list,leaveRecords:gradeLeaves,
         teacherMeta:prefs.teacherMeta,resolvePeriodRange:periodRange(selectedGrade,start)};
       if(range!=='day'){
@@ -1738,7 +1750,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         for(let index=0;index<months.length;index+=3){
           chunks.push(...await Promise.all(months.slice(index,index+3).map(async month=>{
             const tables=await exportQuery(session,selectedGrade,{range:'month',month});
-            if(type==='summary' && tab==='summary' && months.length===1 && selectedGrade===grade && month===summaryMonth && isMonthlySummary(tab) && !monthly?.loading && !monthly?.error){
+            if(!session.allGradeView && type==='summary' && tab==='summary' && months.length===1 && selectedGrade===grade && month===summaryMonth && isMonthlySummary(tab) && !monthly?.loading && !monthly?.error){
               return summaryRows().filter(row=>list.some(person=>row.teacherId!=null ? String(row.teacherId)===String(person.id)
                 : row.name===person.name && (!row.subject||row.subject===person.subject)));
             }
@@ -1759,7 +1771,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         continue;
       }
       const data=await getExportDay(session,selectedGrade,selection);
-      const current=selectedGrade===grade && start===date && (type==='summary'||selectedPeriod===period) && viewPeriod==='day';
+      const current=!session.allGradeView && selectedGrade===grade && start===date && (type==='summary'||selectedPeriod===period) && viewPeriod==='day';
       const stored=objectValue(data[TYPE[type]||'seat']?.meta).workspace_results?.[type==='summary'?'summary':type+':'+selectedPeriod];
       const result=current?(isEditing(type)?null:confirmedResult(type)):stored;
       const matchEntry=({teacher})=>list.some(person=>teacher?.id!=null ? String(person.id)===String(teacher.id)
@@ -1767,7 +1779,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const dayRows={seatRows:current?getDraftRows('seat'):data.seat?.rows||[],
         classRows:current?getDraftRows('class'):data.class?.rows||[],
         researchRows:current?getDraftRows('research'):data.research?.rows||[]};
-      if(type==='class'||type==='research'){
+      if(!showSharedGrid && (type==='class'||type==='research')){
         options.worksheetEntries=Array.isArray(result?.rows)?result.rows.filter(matchEntry)
           : current ? worksheetEntries(type,isEditing(type)).filter(matchEntry)
           : list.map(teacher=>({teacher,state:worksheetState(teacher,type,dayRows[type+'Rows'],false,{
@@ -1779,7 +1791,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         if(Array.isArray(source))options.summaryRows=source.filter(row=>list.some(person=>row.teacherId!=null
           ?String(row.teacherId)===String(person.id):row.name===person.name&&(!row.subject||row.subject===person.subject)));
       }
-      parts.push(buildAttendanceExportGrid({...options,...dayRows,type}));
+      parts.push(buildAttendanceExportGrid({...options,...dayRows,type:showSharedGrid?'seat':type}));
     }
     if(parts.length===1 && range==='day')return {fileBase,watermark,grid:parts[0]};
     const sections=parts.map(splitAttendanceExportGrid);
@@ -1798,13 +1810,13 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const choices=(values,all)=>[['',all],...[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN')).map(value=>[value,value])];
     return `<dialog class="attendance-prd aprd-export-dialog" aria-labelledby="aprd-export-title">
       <section class="aprd-editor">
-        <header><h3 id="aprd-export-title">导出报表</h3><div class="aprd-export-buttons"><button type="button" data-export-import>导入数据</button><button type="button" data-export-close aria-label="关闭">×</button></div></header>
+        <header><h3 id="aprd-export-title">导出报表</h3><div class="aprd-export-buttons"><button type="button" data-export-import${isAllGradeSheet()?' disabled':''}>导入数据</button><button type="button" data-export-close aria-label="关闭">×</button></div></header>
         <div class="aprd-export-controls">
           <div class="aprd-export-caption"><b>选择导出的表</b><span data-export-count role="status"></span></div>
           <div class="aprd-export-buttons">${TABS.map(([type,label])=>`<button type="button" data-export-type="${type}" aria-pressed="${type===current.type}">${label}</button>`).join('')}</div>
           <div class="aprd-export-fields">
             ${select('department','部门',choices([...orgDepartments.map(item=>item.name),...rosterTeachers.map(deptOf),current.department],'全部部门'))}
-            ${select('grade','年级',[['','全部年级'],...grades.map(value=>[value,value])])}
+            ${select('grade','年级',[['','全年级'],...grades.map(value=>[value,value])])}
             ${select('subject','学科',choices([...orgSubjects,...rosterTeachers.map(teacher=>teacher.subject||'未填学科'),current.subject],'全部学科'))}
             <button type="button" data-export-reset>重置筛选</button>
           </div>
@@ -1897,7 +1909,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     toggle.onchange=()=>{session.watermarkOn=toggle.checked;return refresh();};
     watermark.oninput=()=>{session.watermarkText=watermark.value;return refresh();};
     root.querySelectorAll('[data-export-close]').forEach(button=>button.onclick=close);
-    root.querySelector('[data-export-import]').onclick=()=>{close();const importer=root.querySelector('[data-roster-import],[data-summary-import]');if(importer)importer.click();else openRosterImport();};
+    root.querySelector('[data-export-import]').onclick=()=>{if(isAllGradeSheet())return;close();const importer=root.querySelector('[data-roster-import],[data-summary-import]');if(importer)importer.click();else openRosterImport();};
     dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
     dialog.addEventListener('click',event=>{if(event.target===dialog)close();});
     confirm.onclick=()=>{
@@ -2479,6 +2491,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
      切回按日得整页重载；月/年是累计视图，只要重取对应区间。 */
   const refreshView = async () => {
     if (viewPeriod==='day') await load();
+    else if (isAllGradeSheet()) paint();
     else if (isRangeView(tab)) await loadRange();
     else if (isMonthlySummary(tab)) await loadMonth();
     else paint();
@@ -2562,21 +2575,56 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       + '<div class="aprd-batch-side"><span class="aprd-batch-note">按'
       + (viewPeriod === 'year' ? '年' : '月') + '累计，只读回看；逐格登记与批量导入请切回「按日」</span></div></div>';
   };
+  const allGradeSelectionKey = () => JSON.stringify(exportDefaults());
+  const allGradeGridHtml = () => {
+    const key = allGradeSelectionKey();
+    if (allGradeView?.key !== key) {
+      const state = { key, data:null, error:'' };
+      allGradeView = state;
+      buildExportSelection(allGradeCache, exportDefaults()).then(({grid}) => {
+        state.data = splitAttendanceExportGrid(grid);
+      }).catch(error => {
+        state.error = attendanceErrorText(error);
+      }).finally(() => {
+        if (allGradeView === state && isAllGradeSheet() && allGradeSelectionKey() === key && root.isConnected) paint();
+      });
+    }
+    if (allGradeView.error) return '<div class="aprd-empty" role="alert">'+esc(allGradeView.error)
+      +' <button type="button" class="aprd-op" data-all-grade-retry>重新加载</button></div>';
+    if (!allGradeView.data) return '<div class="aprd-empty" role="status">正在加载全年级…</div>';
+    const {headers,rows} = allGradeView.data;
+    const metrics = [[tab==='leave'?'请假记录':'当前筛选教师',rows.length]];
+    if (viewPeriod==='day' && TYPE[tab]) {
+      for (const [column,label] of [['坐班','正在坐班'],['上课','正在上课'],['听课','听课教师'],['教研','教研教师'],['请假','请假教师']]) {
+        const index=headers.indexOf(column);
+        if (index!==-1) metrics.push([label,rows.filter(row=>column==='请假'?Boolean(row[index]):row[index]==='✓').length]);
+      }
+    }
+    return '<div class="aprd-kpis aprd-grid-summary">'+metrics.map(([label,value])=>
+      '<div class="aprd-kpi"><b>'+value+'</b><span>'+esc(label)+'</span></div>').join('')+'</div>'
+      +'<div class="aprd-table-wrap"><table aria-label="全年级考勤"><thead><tr>'
+      +headers.map(header=>'<th scope="col">'+esc(header)+'</th>').join('')+'</tr></thead><tbody>'
+      +(rows.length ? rows.map(row=>'<tr>'+headers.map((header,index)=>'<td'
+        +(header==='姓名'?' class="aprd-name"':header==='序号'?' class="aprd-serial"':'')+'>'
+        +esc(row[index]===0?0:row[index]||'—')+'</td>').join('')+'</tr>').join('')
+        : '<tr><td class="aprd-empty" colspan="'+headers.length+'">当前筛选下没有记录</td></tr>')
+      +'</tbody></table></div>';
+  };
   const renderPage = () => {
     const rangeView = isRangeView(tab);
-    const batch = rangeView ? rangeBatchHtml() : (TYPE[tab] ? batchBarHtml(tab) : '');
+    const allGradeSheet = isAllGradeSheet();
+    const batch = allGradeSheet ? '' : rangeView ? rangeBatchHtml() : (TYPE[tab] ? batchBarHtml(tab) : '');
     const periodItems = DEFAULT_PERIODS;
     /* 月汇总还在加载时 builder 会提前返回，不会交右上角的操作，所以每次重新渲染先清空。 */
     tabCorner = '';
     topToolbar = '';
     topMeta = '';
-    const content = isRangeView(tab) ? rangeHtml(tab)
+    const content = allGradeSheet ? allGradeGridHtml() : isRangeView(tab) ? rangeHtml(tab)
       : ['roster','seat','class','research'].includes(tab)?rosterHtml(tab):tab==='leave'?leaveHtml():summaryHtml();
     const periodRange = resolvePeriodRange(period);
     const byMonth = viewPeriod==='month', byYear = viewPeriod==='year';
     const isRoster=tab==='roster';
-    const canSeeAllGrades=isRoster&&viewPeriod==='day';
-    const locked=rangeView || (isMonthlySummary(tab) && (monthly?.key!==monthKey() || monthly.loading || monthly.error));
+    const locked=allGradeSheet || rangeView || (isMonthlySummary(tab) && (monthly?.key!==monthKey() || monthly.loading || monthly.error));
     const title=TABS.find(([id])=>id===tab)[1];
     const departments=[...new Set([...orgDepartments.map(item=>item.name),...rosterTeachers.map(deptOf),...Object.values(prefs.departments||{}).flat()].filter(Boolean))];
     const options=(values,selected)=>values.map(([value,label])=>'<option value="'+esc(value)+'"'
@@ -2615,7 +2663,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const timeRowHtml = timeRowInner ? '<div class="aprd-time-row">'+timeRowInner+'</div>' : '';
     const workHint = canWrite
       ? '<span class="aprd-work-hint is-edit">编辑模式已开启，完成后可点击「完成编辑」'+(isRoster?'':'或「确认生成」')+'</span>'
-      : rangeView
+      : allGradeSheet
+        ? '<span class="aprd-work-hint">全年级只读查看，选择具体年级后可登记与确认生成</span>'
+        : rangeView
         ? '<span class="aprd-work-hint">按'+(viewPeriod==='year'?'年':'月')+'为累计只读回看，切回「按日」并点击「编辑」可登记</span>'
         : '<span class="aprd-work-hint">当前为只读模式，点击右上角「编辑」后可'+(isRoster?'添加、修改或删除教师':'登记、修改与确认生成')+'</span>';
     const periodLabel = period === 0 ? '全天' : (periodItems.find(p=>p.no===period)?.label || ('第'+period+'节'));
@@ -2643,7 +2693,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'<div class="aprd-body"><section class="aprd-controls" aria-label="考勤操作与样例己戌">'
       +'<div class="aprd-ctrl-head">'
       +'<span class="aprd-ctrl-title">'+title+'</span>'+modeBadge
-      +(isRoster||rangeView?'':sheetStatusHtml(tab,locked))
+      +(isRoster||rangeView||allGradeSheet?'':sheetStatusHtml(tab,locked))
       +(topMeta?'<span class="aprd-ctrl-meta">'+topMeta+'</span>':'')
       +'<div class="aprd-top-actions">'+(tabCorner&&!rangeView?tabCorner:exportMenuHtml())+mainEditBtns+'</div></div>'
       +'<div class="aprd-ctrl-filters">'
@@ -2653,7 +2703,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'<input type="search" id="aprd-search" aria-label="搜索姓名、学科或部门" placeholder="搜索姓名 / 学科 / 部门" value="'+esc(search)+'">'
       +'</span></form>'
       +'<label>部门 <select id="aprd-department">'+options([['','全部部门'],...departments.map(d=>[d,d])],department)+'</select></label>'
-      +'<label>年级 <select id="aprd-grade">'+options([...(canSeeAllGrades?[['','全部年级']]:[]),...grades.map(g=>[g,g])],canSeeAllGrades&&allGrades?'':grade)+'</select></label>'
+      +'<label>年级 <select id="aprd-grade">'+options([['','全年级'],...grades.map(g=>[g,g])],allGrades?'':grade)+'</select></label>'
       +subjectFilterHtml()
       +'<button type="button" class="aprd-reset-link" data-reset-filters>↺ 重置筛选</button>'
       +'</div>'+timeRowHtml+'</div>'
@@ -2696,10 +2746,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const gradeSelect=root.querySelector('#aprd-grade');
     if(gradeSelect)gradeSelect.onchange=async e=>{
       const target=e.target.value;
-      e.target.value=canSeeAllGrades&&allGrades?'':grade;
+      e.target.value=allGrades?'':grade;
       if(busy||generating||!await flushBeforeSwitch())return;
-      allGrades=!target;subject='';leaveOnlyDate=date;
-      if(target&&target!==grade){grade=target;await load();}
+      allGrades=!target;leaveOnlyDate=date;
+      if(allGrades&&!isRoster){editingSheet='';topEditTab='';seatEditSnapshot=null;paint();}
+      else if(target&&target!==grade){grade=target;await load();}
+      else if(!isRoster && viewPeriod!=='day')await refreshView();
       else paint();
     };
     const resetFiltersBtn=root.querySelector('[data-reset-filters]');
@@ -2719,7 +2771,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if(isTopEditTab(tab)){
       const tabName=TABS.find(([id])=>id===tab)?.[1]||'';
       root.querySelector('[data-'+tab+'-edit-toggle]')?.addEventListener('click',async()=>{
-        if(generating || isRangeView(tab))return;
+        if(generating || isRangeView(tab) || isAllGradeSheet())return;
         if(!isTopEditOpen(tab)){
           if(TYPE[tab])seatEditSnapshot=JSON.parse(JSON.stringify(getDraftRows(tab)));
           if((tab==='leave'||tab==='summary') && confirmedResult(tab))editingSheet=editKey(tab);
@@ -2778,7 +2830,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if(viewYearInput)viewYearInput.onchange=async e=>{
       if(busy||generating||!/^[0-9]{4}$/.test(e.target.value)){e.target.value=viewYear;return;}
       viewYear=e.target.value;
-      await loadRange();
+      await refreshView();
     };
     const monthInput=root.querySelector('#aprd-summary-month');
     if(monthInput)monthInput.onchange=async e=>{
@@ -2788,6 +2840,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
     root.querySelector('[data-summary-retry]')?.addEventListener('click',loadMonth);
     root.querySelector('[data-range-retry]')?.addEventListener('click',loadRange);
+    root.querySelector('[data-all-grade-retry]')?.addEventListener('click',()=>{
+      allGradeCache.cache.clear();allGradeView=null;paint();
+    });
     const rememberPeriodTime = () => {
       /* 文本框要认手打的 8:00，也认手机数字键盘打不出冒号的 0800；认不了就退回原值，
          别让半截时间进筛选（用户 11-22 要求时段一律 24 小时）。 */
