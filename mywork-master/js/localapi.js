@@ -1386,86 +1386,6 @@ export function seedIfEmpty() {
   return true;
 }
 
-/* 教师名册：来自老师给的四张纸表（高一坐班表 / 高一教研签到表 /
-   高二坐班表 / 高二教研签到表）。数组顺序 = 纸表上的「序号」顺序，
-   这样新建表带出来的名单跟纸表一模一样，照着勾就行。
-
-   为什么放在代码里而不是让老师手打：一共 102 个人名，
-   手打一遍要半小时还容易错字；而这些人名本来就是固定的，
-   一学期最多调进调出一两个，用「名册」页面改就行。
-
-   【两张纸表打架时怎么取数，别再反复改】
-   高二坐班表 54 人。教研表条数更多，但：
-     · 样例戊子写了两遍（语文 1、4），样例甲丙写了两遍（语文 4、7）→ 重人，算 1 个；
-     · 样例乙癸在教研表语文 11，坐班表语文 9 已有 → 也是同一个人；
-     · 样例辛庚（地理 5）、样例辛亥（政治 4，挤在「政治/历史」格里最下面）只在教研表上有。
-   取并集去重 = 54 + 2 = 56。宁可多列两个人现场划掉，也不能漏人——
-   漏掉的人当天等于「没查」，这是查班最怕的事。
-
-   seedRoster 只在首次初始化时跑（看 db.meta.rosterSeeded）。
-   已经自己导入过名册的老师：同年级同名同科的跳过，不覆盖他改过的学科。 */
-const SEED_ROSTER = {
-  高一: [
-    ['样例丁午', '语文'], ['样例己寅', '数学'], ['样例辛未', '英语'], ['样例丁甲', '物理'],
-    ['样例辛乙', '生物'], ['样例戊辰', '化学'], ['样例庚巳', '政治'], ['样例甲己', '政治'],
-    ['样例乙丙', '政治'], ['样例丁春', '信息'], ['样例庚酉', '数学'], ['样例丙丑', '俄语'],
-    ['样例戊壬', '英语'], ['样例辛子', '英语'], ['样例己卯', '英语'], ['样例甲壬', '英语'],
-    ['样例戊癸', '英语'], ['样例己戊', '英语'], ['样例乙子', '英语'], ['样例甲夏', '日语'],
-    ['样例戊辛', '语文'], ['样例己辛', '语文'], ['样例甲丁', '语文'], ['样例丙亥', '语文'],
-    ['样例庚丙', '语文'], ['样例丙己', '语文'], ['样例辛巳', '历史'], ['样例戊庚', '历史'],
-    ['样例丁辰', '历史'], ['样例乙寅', '物理'], ['样例丙夏', '物理'], ['样例乙酉', '体育'],
-    ['样例庚辛', '体育'], ['样例丁丙', '数学'], ['样例丁辛', '数学'], ['样例己丙', '数学'],
-    ['样例庚卯', '数学'], ['样例己乙', '数学'], ['样例戊酉', '生物'], ['样例辛戊', '生物'],
-    ['样例戊甲', '化学'], ['样例庚丑', '化学'], ['样例辛寅', '地理'], ['样例辛午', '地理'],
-    ['样例戊午', '地理'], ['样例戊冬', '音乐'],
-  ],
-  高二: [
-    /* 高二语文 9 人，按「2026年高二老师坐班表」左栏 1~9。
-       教研表那张纸上语文列写成
-       样例戊子/样例己丑/样例乙未/样例戊子/样例甲丙/样例甲秋/样例甲丙/样例己壬/样例己未/样例戊春/样例乙癸,
-       第 4 个重复了样例戊子、第 7 个重复了样例甲丙，是排版重人，不是新人。 */
-    ['样例戊子', '语文'], ['样例己丑', '语文'], ['样例乙未', '语文'], ['样例甲丙', '语文'],
-    ['样例甲秋', '语文'], ['样例己壬', '语文'], ['样例己未', '语文'], ['样例戊春', '语文'],
-    ['样例乙癸', '语文'], ['样例甲庚', '数学'], ['样例乙午', '数学'], ['样例丙午', '数学'],
-    ['样例丙庚', '数学'], ['样例丁子', '数学'], ['样例甲辰', '数学'], ['样例甲卯', '数学'],
-    ['样例丙辛', '数学'], ['样例甲申', '数学'], ['样例辛戌', '英语'], ['样例戊亥', '英语'],
-    ['样例辛辛', '英语'], ['样例己巳', '英语'], ['样例乙春', '英语'], ['样例甲酉', '英语'],
-    ['样例己春', '英语'], ['样例戊戊', '英语'], ['样例己秋', '英语'], ['样例辛壬', '物理'],
-    ['样例己夏', '物理'], ['样例乙乙', '物理'], ['样例庚未', '物理'], ['样例甲巳', '化学'],
-    ['样例丁卯', '化学'], ['样例丁戊', '化学'], ['样例辛丑', '化学'], ['样例庚戊', '生物'],
-    ['样例甲午', '生物'], ['样例丙戊', '生物'], ['样例庚寅', '历史'], ['样例甲子', '历史'],
-    ['样例戊丑', '历史'], ['样例庚庚', '历史'], ['样例乙丁', '政治'], ['样例乙壬', '政治'],
-    /* 样例辛亥：只在教研表政治 4（那一格印在「政治/历史」框最下面，容易看漏）。 */
-    ['样例甲戊', '政治'], ['样例辛亥', '政治'],
-    /* 样例辛庚：只在教研表地理 5。 */
-    ['样例丙寅', '地理'], ['样例丙辰', '地理'], ['样例庚午', '地理'], ['样例乙秋', '地理'],
-    ['样例辛庚', '地理'],
-    ['样例乙夏', '体育'], ['样例甲辛', '体育'], ['样例甲戌', '美术'],
-    ['样例庚戌', '音乐'], ['样例丙乙', '日语'],
-  ],
-};
-
-function seedRoster(db, now) {
-  db.meta = db.meta || {};
-  if (db.meta.rosterSeeded) return;
-  db.teachers = db.teachers || [];
-  /* 已经有人名册了就不动（老用户升级上来的情况） */
-  if (db.teachers.some((t) => !t.deleted_at)) { db.meta.rosterSeeded = 1; return; }
-  let id = db.teachers.reduce((mx, t) => Math.max(mx, num(t.id)), 0);
-  for (const [grade, people] of Object.entries(SEED_ROSTER)) {
-    let sort = 0;
-    for (const [name, subject] of people) {
-      sort += 1;
-      id += 1;
-      db.teachers.push({
-        id, grade, name, subject, sort, active: 1,
-        created_at: now, updated_at: now, deleted_at: null,
-      });
-    }
-  }
-  db.meta.rosterSeeded = 1;
-}
-
 /* ============================ 路由表 ============================ */
 /* 每条：[方法, 正则, 处理函数]
    处理函数签名 (ctx) => 返回值，ctx = { params, query, body }
@@ -1706,73 +1626,6 @@ function renameGradeEverywhere(oldName, newName) {
   return { hub, teachers, tables };
 }
 
-/* ---------------- 花名册年级回填（一次性） ----------------
-   线上真实问题：v411 把旧名册迁移进 att_hub_roster 时，100 位老师的年级全落成了
-   「高一」，于是页签是「高一教师花名册 · 100 / 高二教师花名册 · 0」——
-   高二那 50 多位老师明明在库里，却全被算成高一。
-
-   年级的唯一真值就是老师最初给的那四张纸表（SEED_ROSTER：高一 46 / 高二 56，
-   姓名互不重复、也没有同名跨年级），所以按姓名回填一次：
-     · 新花名册（att_hub_roster）和旧名册（teachers，年级工作台用的那份）一起改，
-       两处口径一致，坐班表 / 上课表 / 教研表按年级取名单才对得上；
-     · 补进来的年级同时写进年级名单并挂到第一个部门下，页签立刻出现；
-     · 只跑一次；花名册里已经出现两个以上年级就说明用户自己分过了，直接跳过。 */
-const LEGACY_GRADE_BY_NAME = (() => {
-  const map = new Map();
-  for (const [grade, people] of Object.entries(SEED_ROSTER)) {
-    for (const [name] of people) {
-      const key = String(name || '').replace(/\s+/g, '');
-      if (key && !map.has(key)) map.set(key, grade);
-    }
-  }
-  return map;
-})();
-
-function syncRosterGrades(db, u) {
-  if (db.meta.rosterGradeSynced) return false;
-  const rows = rowsOf(HUB_SHEETS.roster.table);
-  /* 空库不动，也不打标记：新账号以后导入花名册时还要靠这次回填 */
-  if (!rows.length) return false;
-
-  const sameGrade = (a, b) => gradeKey(a) === gradeKey(b);
-  /* 已经有两个以上年级 = 用户自己分过了，不覆盖，只落标记 */
-  const kinds = new Set(rows.map((r) => gradeKey(r.grade)).filter(Boolean));
-  if (kinds.size > 1) { db.meta.rosterGradeSynced = 1; return true; }
-
-  /* 年级名可能写成「高一年级」，回填沿用名单里已有的写法，避免多出一张空分表 */
-  const list = [...new Set((u.settings.grades || []).map((g) => String(g).trim()).filter(Boolean))];
-  const canon = (g) => list.find((x) => sameGrade(x, g)) || g;
-
-  const legacy = new Map();
-  for (const t of rowsOf('teachers')) {
-    const key = String(t.name || '').replace(/\s+/g, '');
-    if (key && !legacy.has(key)) legacy.set(key, t);
-  }
-
-  const touched = new Set();
-  for (const r of rows) {
-    const key = String(r.name || '').replace(/\s+/g, '');
-    const grade = LEGACY_GRADE_BY_NAME.get(key);
-    if (!grade) continue;
-    const target = canon(grade);
-    touched.add(target);
-    if (!sameGrade(r.grade, target)) { r.grade = target; r.updated_at = nowISO(); }
-    /* 旧名册同步改：年级工作台的高一 / 高二名单也要跟着分开 */
-    const t = legacy.get(key);
-    if (t && !sameGrade(t.grade, target)) { t.grade = target; t.updated_at = nowISO(); }
-  }
-
-  for (const g of touched) if (!list.some((x) => sameGrade(x, g))) list.push(g);
-  u.settings.grades = list;
-
-  const map = gradeDeptMap();
-  const first = deptRows()[0];
-  if (first) for (const g of touched) if (!map[g]) map[g] = num(first.id);
-
-  db.meta.rosterGradeSynced = 1;
-  return true;
-}
-
 /* 一次性初始化 + 老数据清洗，幂等。GET /departments 与 GET /att-hub/roster 都会触发。 */
 function ensureHubV3() {
   const db = load();
@@ -1781,8 +1634,6 @@ function ensureHubV3() {
   const map = gradeDeptMap();
   let dirty = false;
 
-  /* 年级回填必须排在最前面：后面 seed 部门 / 年级名单时要按花名册里真实的年级来建页签 */
-  if (syncRosterGrades(db, u)) dirty = true;
 
   if (!db.meta.attHubDeptSeeded) {
     dirty = true;
