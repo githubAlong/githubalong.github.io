@@ -5,7 +5,7 @@ import {
   calcDurationMinutes,
   calcInvigAmount,
   parseSettlementMeta,
-  removePaymentPatch,
+  replacePaymentsPatch,
   settlementOf,
   undoLegacySettlementPatch,
 } from './invigilation-domain.mjs';
@@ -228,7 +228,6 @@ export async function renderInvigilation(box, profileName) {
     const actions = (state.remaining > 0 && state.status !== 'unpriced'
       ? '<button class="iv-action primary" data-pay="' + esc(row.id) + '">' + paymentActionLabel(row) + '</button>'
       : '')
-      + '<button class="iv-action" data-history="' + esc(row.id) + '">收付明细</button>'
       + '<button class="iv-action" data-edit="' + esc(row.id) + '">编辑</button>'
       + '<button class="iv-action danger" data-delete="' + esc(row.id) + '">删除</button>';
     return '<tr>'
@@ -278,7 +277,7 @@ export async function renderInvigilation(box, profileName) {
     const state = settlementOf(row);
     return '<tr><td>' + esc(dateLabel(row.date)) + '</td><td>' + esc(row.exam_name || row.subject || '监考') + '</td><td>' + esc(row.room || row.place || '—') + '</td><td>' + esc(timeLabel(row)) + '</td><td class="iv-num">¥' + money(state.total) + '</td><td class="iv-num">¥' + money(state.paid) + '</td><td class="iv-num">¥' + money(state.remaining) + '</td><td><span class="iv-status ' + statusClass(state) + '">' + esc(statusLabel(row, state)) + '</span></td><td>' + (state.remaining > 0 && state.status !== 'unpriced'
       ? '<button class="iv-action primary" data-pay="' + esc(row.id) + '">' + paymentActionLabel(row) + '</button>'
-      : '<button class="iv-action" data-history="' + esc(row.id) + '">查看明细</button>') + '</td></tr>';
+      : '') + '<button class="iv-action" data-edit="' + esc(row.id) + '">编辑</button></td></tr>';
   }
 
   function renderPersonGroup(person, index) {
@@ -295,7 +294,7 @@ export async function renderInvigilation(box, profileName) {
         const state = settlementOf(row);
         return '<tr><td>' + esc(dateLabel(row.date)) + '</td><td>' + esc(row.exam_name || row.subject || '监考') + (row.room ? '<small class="iv-cell-sub">' + esc(row.room) + '</small>' : '') + '</td><td>¥' + money(state.total) + '</td><td>¥' + money(state.paid) + '</td><td>¥' + money(state.remaining) + '</td><td><span class="iv-status ' + statusClass(state) + '">' + esc(statusLabel(row, state)) + '</span></td><td>' + (state.remaining > 0 && state.status !== 'unpriced'
           ? '<button class="iv-action primary" data-pay="' + esc(row.id) + '">' + paymentActionLabel(row) + '</button>'
-          : '<button class="iv-action" data-history="' + esc(row.id) + '">明细</button>') + '</td></tr>';
+          : '') + '<button class="iv-action" data-edit="' + esc(row.id) + '">编辑</button></td></tr>';
       }).join('')
       + '</tbody></table></div></article>';
   }
@@ -358,12 +357,6 @@ export async function renderInvigilation(box, profileName) {
         if (row) openPayment(row);
       };
     });
-    box.querySelectorAll('[data-history]').forEach((button) => {
-      button.onclick = () => {
-        const row = rowById(button.dataset.history);
-        if (row) openHistory(row);
-      };
-    });
     box.querySelectorAll('[data-edit]').forEach((button) => {
       button.onclick = () => {
         const row = rowById(button.dataset.edit);
@@ -409,7 +402,7 @@ export async function renderInvigilation(box, profileName) {
 
   async function openPayment(row) {
     const state = settlementOf(row);
-    if (state.remaining <= 0) return openHistory(row);
+    if (state.remaining <= 0) return openEditor(row);
     const title = paymentDirection(row);
     const now = new Date();
     const body = el('<div class="sheet-body iv-sheet-body">'
@@ -447,38 +440,46 @@ export async function renderInvigilation(box, profileName) {
     };
   }
 
-  async function openHistory(row) {
-    const state = settlementOf(row);
-    const meta = parseSettlementMeta(row.pay_note);
-    const items = meta.payments.length
-      ? meta.payments.map((payment) => '<div class="iv-payment-history-row"><div><b>¥' + money(payment.amount) + '</b><small>' + esc(payment.paid_at ? payment.paid_at.replace('T', ' ').slice(0, 16) : '未记录日期') + ' · ' + esc(payment.method || '未填写方式') + '</small>' + (payment.note ? '<em>' + esc(payment.note) + '</em>' : '') + '</div><button class="iv-action danger" data-remove-payment="' + esc(payment.id) + '">删除</button></div>').join('')
-      : state.legacy
-        ? '<div class="iv-legacy-note">这是旧版一键结清记录，原系统没有保存逐笔收付日期和金额。</div>'
-        : '<div class="iv-empty compact">暂时没有收付明细</div>';
-    const body = el('<div class="sheet-body iv-sheet-body"><div class="iv-pay-summary"><div><span>应结总额</span><b>¥' + money(state.total) + '</b></div><div><span>已收付</span><b class="green">¥' + money(state.paid) + '</b></div><div><span>剩余未结</span><b class="iv-due">¥' + money(state.remaining) + '</b></div></div><div class="iv-history-list">' + items + '</div>'
-      + (state.legacy ? '<div class="confirm-actions"><button class="btn ghost" id="iv-undo-legacy">撤销旧版结清标记</button></div>' : '')
-      + '<div class="confirm-actions"><button class="btn ghost" id="iv-history-close">关闭</button>' + (state.remaining > 0 && state.status !== 'unpriced' ? '<button class="btn primary" id="iv-history-add">' + paymentActionLabel(row) + '</button>' : '') + '</div></div>');
-    const modal = sheet({ title: '收付明细 · ' + (row.peer_name || row.exam_name || '监考记录'), body, wide: true });
-    body.querySelector('#iv-history-close').onclick = modal.close;
-    body.querySelector('#iv-history-add')?.addEventListener('click', () => { modal.close(); openPayment(row); });
-    body.querySelector('#iv-undo-legacy')?.addEventListener('click', async () => {
-      if (!(await confirmDialog('撤销旧版结清标记后，这笔记录会重新计入待结金额。确定继续吗？', { danger: true, okText: '撤销结清' }))) return;
-      try {
-        await api.patch('/invigilations/' + row.id, undoLegacySettlementPatch());
-        modal.close();
-        toast('已撤销旧版结清标记');
-        reload();
-      } catch (error) { toast(error.message || '撤销失败', 'err'); }
-    });
-    body.querySelectorAll('[data-remove-payment]').forEach((button) => {
-      button.onclick = async () => {
-        if (!(await confirmDialog('确定删除这笔收付明细？删除后剩余金额会重新计算。', { danger: true, okText: '删除明细' }))) return;
-        try {
-          await api.patch('/invigilations/' + row.id, removePaymentPatch(row, button.dataset.removePayment));
-          modal.close();
-          toast('已删除收付明细');
-          reload();
-        } catch (error) { toast(error.message || '删除失败', 'err'); }
+  function paymentDateFields(value) {
+    const date = new Date(value);
+    if (!value || !Number.isFinite(date.getTime())) return { date: '', time: '' };
+    const time = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+    return { date: ymd(date), time };
+  }
+
+  function renderPaymentEditor(payment, index) {
+    const { date, time } = paymentDateFields(payment.paid_at);
+    const methods = [...new Set(['工资卡', '转账', '微信', '支付宝', '现金', '其他', payment.method].filter(Boolean))];
+    return '<fieldset class="iv-form-section iv-payment-editor" data-payment-index="' + index + '">'
+      + '<legend class="iv-form-section-title">第 ' + (index + 1) + ' 笔收付</legend>'
+      + '<div class="form-grid">'
+      + '<label class="field">金额（元）<input class="input" data-payment-amount type="number" min="0.01" step="0.01" value="' + esc(payment.amount) + '"></label>'
+      + '<label class="field">收付方式<select class="input" data-payment-method>'
+      + '<option value="">未填写</option>' + methods.map(method => '<option value="' + esc(method) + '"'
+        + (method === payment.method ? ' selected' : '') + '>' + esc(method) + '</option>').join('') + '</select></label>'
+      + '<label class="field">收付日期<input class="input" data-payment-date type="date" value="' + esc(date) + '"></label>'
+      + '<label class="field">收付时间<input class="input" data-payment-time ' + CLOCK24 + ' value="' + esc(time) + '"></label>'
+      + '</div><label class="field">收付备注<input class="input" data-payment-note value="' + esc(payment.note) + '"></label>'
+      + '<button type="button" class="iv-action danger" data-drop-payment>移除这笔</button></fieldset>';
+  }
+
+  function readEditedPayments(body, oldPayments) {
+    return [...body.querySelectorAll('[data-payment-index]')].map(section => {
+      const old = oldPayments[Number(section.dataset.paymentIndex)];
+      const amount = section.querySelector('[data-payment-amount]');
+      if (!(Number(amount.value) > 0) || !amount.validity.valid) throw new Error('请检查每笔收付金额');
+      const date = section.querySelector('[data-payment-date]').value;
+      const time = section.querySelector('[data-payment-time]').value;
+      const before = paymentDateFields(old.paid_at);
+      if (time && !date) throw new Error('请填写该笔收付的日期');
+      const paidAt = date === before.date && time === before.time ? old.paid_at
+        : date ? new Date(date + 'T' + (time || '12:00')).toISOString() : '';
+      return {
+        id: old.id,
+        amount: Number(amount.value),
+        paid_at: paidAt,
+        method: section.querySelector('[data-payment-method]').value,
+        note: section.querySelector('[data-payment-note]').value,
       };
     });
   }
@@ -492,6 +493,13 @@ export async function renderInvigilation(box, profileName) {
     let peerName = initialType === 'school' ? '' : initialType === '替他人' ? teachers.original : teachers.actual;
     if (peerName === '本人') peerName = '';
     const paidState = row ? settlementOf(row) : { paid: 0, total: 0, remaining: 0, structured: false, legacy: false };
+    const oldPayNote = row?.pay_note || '';
+    const oldMeta = parseSettlementMeta(oldPayNote);
+    const paymentSection = row ? '<div class="iv-form-section"><div class="iv-form-section-title">06 · 收付明细</div>'
+      + '<div class="iv-edit-settlement">已收 / 已付 ¥' + money(paidState.paid) + '，剩余 ¥' + money(paidState.remaining) + '</div>'
+      + (oldMeta.payments.length ? oldMeta.payments.map(renderPaymentEditor).join('')
+        : paidState.legacy ? '<label class="iv-legacy-note"><input type="checkbox" id="iv-undo-legacy"> 撤销旧版结清标记（旧记录没有逐笔明细）</label>'
+          : '<div class="iv-empty compact">暂时没有收付明细</div>') + '</div>' : '';
     const body = el('<div class="sheet-body iv-sheet-body">'
       + '<div class="iv-form-section"><div class="iv-form-section-title">01 · 监考关系</div><div class="iv-type-options">'
       + '<button type="button" class="iv-type-option" data-kind="school">学校分配<small>学校统一安排，月底结算</small></button>'
@@ -520,15 +528,13 @@ export async function renderInvigilation(box, profileName) {
       + '<div class="field"><label class="field-label" for="iv-substitute">代监考人</label><input class="input" id="iv-substitute" list="iv-peer-list" placeholder="填写代监考人姓名"></div>'
       + '<datalist id="iv-peer-list"></datalist></div></div>'
       + '<div class="iv-form-section"><div class="iv-form-section-title">05 · 备注</div><div class="field"><textarea class="input" id="iv-remark" rows="3" placeholder="记录考场要求、试卷领取地点等">' + esc(row && row.remark || '') + '</textarea></div></div>'
-      + (row ? '<div class="iv-edit-settlement">当前收付：已收 / 已付 ¥' + money(paidState.paid) + '，剩余 ¥' + money(paidState.remaining) + '。<button type="button" class="iv-action" id="iv-edit-history">查看收付明细</button></div>' : '')
+      + paymentSection
       + '<div class="confirm-actions"><button class="btn ghost" id="iv-edit-cancel">取消</button><button class="btn primary" id="iv-edit-save">保存</button></div>'
       + '</div>');
     const modal = sheet({ title: isNew ? '新增监考记录' : '编辑监考记录', body, wide: true });
     const q = (id) => body.querySelector('#' + id);
     let dutyType = initialType;
     let schoolPriceChanged = isNew;
-    const oldPayNote = row && row.pay_note || '';
-    const oldMeta = parseSettlementMeta(oldPayNote);
     const savedPeerRate = row?.pay_rule === '代监按分钟' ? row.unit_price : null;
     const peerRate = Number(savedPeerRate ?? rules.peerPerMinute);
     const peerRules = { ...rules, peerPerMinute: peerRate };
@@ -594,7 +600,13 @@ export async function renderInvigilation(box, profileName) {
     if (dutyType !== 'school' && !paidState.paid && !paidState.legacy && Number(q('iv-minutes').value) > 0) recalc();
 
     q('iv-edit-cancel').onclick = modal.close;
-    q('iv-edit-history')?.addEventListener('click', () => { modal.close(); openHistory(row); });
+    body.querySelectorAll('[data-drop-payment]').forEach(button => {
+      button.onclick = async () => {
+        if (await confirmDialog('从本次编辑中移除这笔收付？保存后才生效。', { danger: true, okText: '移除明细' })) {
+          button.closest('[data-payment-index]').remove();
+        }
+      };
+    });
     q('iv-edit-save').onclick = async () => {
       if (!validateClock24Inputs(body)) return;
       const date = q('iv-date').value;
@@ -620,16 +632,9 @@ export async function renderInvigilation(box, profileName) {
       if (!exam && !room && !start && !duration) return toast('考试名称、考场、开始时间或监考时长至少填一项', 'warn');
       if (dutyType !== 'school' && duration <= 0 && (isNew || initialType !== dutyType)) return toast('请输入代监时长', 'warn');
       const amount = Number(q('iv-amount').value) || 0;
-      // 注意：oldState 必须在 if (row) 外面声明——后面拼 payload 时（第 621 行附近）
-      // 还要用它判断结构化收付，写在块内会变成 ReferenceError，编辑已有记录必挂。
-      const oldState = row ? settlementOf(row) : null;
-      if (row) {
-        if (oldState.legacy && Math.abs(amount - oldState.total) > 0.009) {
-          return toast('这条旧版记录已结清。请先在「收付明细」撤销旧版结清标记，再修改金额。', 'warn');
-        }
-        if (oldState.structured && amount + 0.009 < oldState.paid) {
-          return toast('本场金额不能低于已经实际收付的金额，请先调整收付明细。', 'warn');
-        }
+      const undoLegacy = q('iv-undo-legacy')?.checked === true;
+      if (paidState.legacy && !undoLegacy && Math.abs(amount - paidState.total) > 0.009) {
+        return toast('请先在下面勾选撤销旧版结清标记，再修改金额。', 'warn');
       }
       const keepLegacyPrice = dutyType !== 'school' && initialType === dutyType && row
         && row.pay_rule !== '代监按分钟' && amount === paidState.total
@@ -669,17 +674,11 @@ export async function renderInvigilation(box, profileName) {
         settle_key: row ? row.settle_key || '' : '',
         status: row && row.status ? row.status : 'done',
       };
-      if (row && oldState.structured) {
-        const newState = settlementOf({ ...row, pay_amount: amount, amount });
-        if (rowType(row) === 'school') {
-          payload.school_paid = newState.remaining <= 0.009 ? 1 : 0;
-          payload.paid = payload.school_paid;
-        } else if (newState.remaining > 0.009) {
-          payload.settled_at = null;
-          payload.settle_key = '';
-        }
-      }
       try {
+        if (row && oldMeta.structured) {
+          const edited = readEditedPayments(body, oldMeta.payments);
+          Object.assign(payload, replacePaymentsPatch(payload, oldMeta.note, edited));
+        } else if (undoLegacy) Object.assign(payload, undoLegacySettlementPatch());
         if (isNew) await api.post('/invigilations', payload);
         else await api.patch('/invigilations/' + row.id, payload);
         modal.close();

@@ -110,6 +110,25 @@ export function addPaymentPatch(row, payment) {
   return patch;
 }
 
+export function replacePaymentsPatch(row, note, payments) {
+  const list = cleanPayments(payments);
+  if (list.length !== payments.length) throw new Error('每笔收付金额必须大于 0');
+  const total = roundMoney(row.pay_amount ?? row.amount);
+  const paid = roundMoney(list.reduce((sum, item) => sum + item.amount, 0));
+  if (paid > total) throw new Error('收付明细合计不能超过本场应结金额');
+
+  const settled = total > 0 && paid === total;
+  const school = (row.duty_type || 'school') === 'school';
+  const settledAt = school || !settled ? null : latestPaymentDate(list) || row.settled_at || new Date().toISOString();
+  return {
+    pay_note: serializeSettlementMeta(note, list),
+    school_paid: school && settled ? 1 : 0,
+    paid: school && settled ? 1 : 0,
+    settled_at: settledAt,
+    settle_key: settledAt ? String(row.peer_name || row.person || '') + '|' + String(row.date || '').slice(0, 7) : '',
+  };
+}
+
 export function removePaymentPatch(row, paymentId) {
   const current = paymentListFor(row);
   if (!current.meta.structured) throw new Error('这条记录没有逐笔收付明细');
