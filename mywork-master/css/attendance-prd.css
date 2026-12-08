@@ -1064,3 +1064,44 @@
 .aprd-export-dialog .aprd-foot {align-items:center;flex-wrap:wrap;margin:0}
 .aprd-export-dialog [data-export-file] {margin-right:auto}
 .aprd-export-dialog button:disabled {opacity:.5;cursor:default}
+
+
+.aprd-unified .aprd-panel .aprd-table-wrap table {
+  table-layout: fixed;
+  min-width: 1120px;
+}
+.aprd-unified .aprd-panel .aprd-table-wrap :is(th, td) {
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  text-align: center;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.aprd-unified .aprd-panel .aprd-actions { justify-content: center; }
+.aprd-unified .aprd-panel .aprd-select {
+  display: inline-flex;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 0;
+  width: min(100%, 88px);
+  height: 28px;
+  padding: 0 5px;
+  text-align: center;
+  vertical-align: middle;
+}
+.aprd-unified .aprd-panel .aprd-cell-edit {
+  width: min(100%, 88px);
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.aprd-unified .aprd-panel button.aprd-cell-edit {
+  display: inline-block;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.aprd-unified .aprd-panel .aprd-cell-edit:focus-visible {
+  outline: 2px solid #165dff;
+  outline-offset: 1px;
+}
