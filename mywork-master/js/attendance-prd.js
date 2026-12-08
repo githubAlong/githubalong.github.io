@@ -87,7 +87,10 @@ async function chooseResearchAttendees(members, selected = members){
 }
 
 
+const attendanceResizeObservers = new WeakMap();
+
 export async function renderAttendancePRD(root, { grade: initialGrade = '', tab: initialTab = '' } = {}) {
+  attendanceResizeObservers.get(root)?.disconnect();
   let grades = [], grade = initialGrade, rosterTeachers = [];
   let allGrades = !initialGrade, department = '';
   let date = TODAY(), period = 0, tab = TABS.some(([id]) => id === initialTab) ? initialTab : 'roster', search = '', subject = '';
@@ -3590,18 +3593,53 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }));
     root.querySelector('[data-save-research]')?.addEventListener('click',async()=>{try{await persistDraft('research');toast('教研表修改已保存','ok');}catch(error){toast(attendanceErrorText(error),'err');}});
   };
-  /* 勾选/编辑后是整块重绘（root.innerHTML 全换），浏览器会把滚动位置归零：
-     勾第 12 行就跳回表格顶部，没法连续登记。这里在重绘前后记住窗口和表格的
-     滚动位置再还原，勾在哪里就还停在哪个位置。 */
-  const paint = () => {
-    const table = root.querySelector('.aprd-table-wrap');
-    const tableTop = table ? table.scrollTop : 0;
-    let winTop = 0;
-    if (typeof window !== 'undefined') winTop = window.scrollY || document.documentElement.scrollTop || 0;
-    renderPage();
-    const nextTable = root.querySelector('.aprd-table-wrap');
-    if (nextTable && tableTop) nextTable.scrollTop = tableTop;
-    if (winTop) window.scrollTo(0, winTop);
+  const tableViewport = () => root.querySelector('.aprd-panel .aprd-table-wrap');
+  const fitTable = () => {
+    const table=tableViewport();
+    if(!table?.getBoundingClientRect || typeof window==='undefined')return;
+    // Use the unscrolled table position so opening a date or editing a cell does not change its height.
+    let top=table.getBoundingClientRect().top+window.scrollY;
+    for(let parent=table.parentElement;parent && parent!==document.scrollingElement;parent=parent.parentElement){
+      top+=parent.scrollTop;
+    }
+    const page=table.closest('.aprd-unified');
+    if(!page)return;
+    const panel=table.closest('.aprd-panel');
+    const footer=page.querySelector('.aprd-maintenance');
+    const px=(element,property)=>parseFloat(getComputedStyle(element)[property])||0;
+    const reserve=px(panel,'paddingBottom')+px(page.querySelector('.aprd-body'),'paddingBottom')
+      +(footer ? footer.offsetHeight+px(footer,'marginTop') : 0)+24;
+    const offset=Math.ceil(Math.max(0,top)+reserve)+'px';
+    if(page.style.getPropertyValue('--aprd-table-offset')!==offset)page.style.setProperty('--aprd-table-offset',offset);
   };
+  // A full render replaces the scroll container, so restore its position after applying the new height.
+  const paint = () => {
+    const table=tableViewport();
+    const tableTop=table?.scrollTop||0, tableLeft=table?.scrollLeft||0;
+    const active=typeof document==='undefined' ? null : document.activeElement;
+    const focused=active?.dataset?.statusPerson && table?.contains(active) ? active.dataset : null;
+    const winTop=typeof window==='undefined' ? 0 : window.scrollY;
+    renderPage();
+    fitTable();
+    const nextTable=tableViewport();
+    if(nextTable){
+      nextTable.scrollTop=tableTop;
+      nextTable.scrollLeft=tableLeft;
+      if(focused){
+        const button=[...nextTable.querySelectorAll('[data-status-person]')].find(item=>
+          item.dataset.statusPerson===focused.statusPerson && item.dataset.statusKey===focused.statusKey);
+        button?.focus({preventScroll:true});
+      }
+    }
+    if(winTop && window.scrollY!==winTop)window.scrollTo(0,winTop);
+  };
+  if(typeof ResizeObserver!=='undefined' && root.isConnected){
+    const observer=new ResizeObserver(()=>{
+      if(!root.isConnected)observer.disconnect();
+      else fitTable();
+    });
+    attendanceResizeObservers.set(root,observer);
+    observer.observe(root);
+  }
   await load({matchPeriod:true});
 }

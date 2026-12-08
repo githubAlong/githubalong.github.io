@@ -1032,7 +1032,12 @@
 .aprd-export-dialog button:disabled {opacity:.5;cursor:default}
 
 
-.aprd-unified .aprd-panel .aprd-table-wrap {max-height:none}
+.aprd-unified .aprd-panel .aprd-table-wrap {
+  max-height: max(160px, calc(100vh - var(--aprd-table-offset, 300px)));
+  max-height: max(160px, calc(100dvh - var(--aprd-table-offset, 300px)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 .aprd-unified .aprd-panel .aprd-table-wrap table {
   table-layout: fixed;
   min-width: 1120px;
