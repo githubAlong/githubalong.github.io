@@ -11,7 +11,7 @@ import { ROSTER_SUBJECTS } from './roster-structure.mjs';
 import { keeperForDailySlot, normalizeTeacherName, normalizeSubject } from './attendance-domain.mjs';
 import {
   DEFAULT_PERIODS, LEAVE_TYPES, ATTENDANCE_COLUMNS, buildAttendanceExportGrid, calculateLeaveDuration, formatLeaveDuration,
-  nextTriState, activeLeavesFor, deriveRosterState, calculateDailySummary,
+  nextTriState, activeLeavesFor, deriveRosterState,
   matchesAttendancePeriod, deriveTableGridState, updateTeacherGrid, mergeTeacherGridRows, matchesGridTeacher, paginateExportGrid,
   splitAttendanceExportGrid, resolveSingleGridState, dailySummaryWithSnapshot, summaryCorrectionTime,
   SUMMARY_COUNT_FIELDS, attendanceSummaryTotals, attendanceSummaryMonthBounds, summarizeAttendanceMonth,
@@ -2452,11 +2452,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     return '<div class="aprd-kpis aprd-grid-summary">'+leaveKpis.map(([label,value])=>'<div class="aprd-kpi"><b>'+esc(value)+'</b><span>'+label+'</span></div>').join('')+'</div>'
       +'<div class="aprd-table-wrap"><table><thead><tr>'+leaveColumns.map(c=>'<th>'+c+'</th>').join('')+(leaveEditable?'<th>操作</th>':'')+'</tr></thead><tbody>'+(rows||'<tr><td class="aprd-empty" colspan="'+(leaveColumns.length+(leaveEditable?1:0))+'">'+emptyMessage+'</td></tr>')+'</tbody></table></div>';
   };
-  const calculateSummaryRows = () => calculateDailySummary({teachers,seatRows:details.seat?.rows||[],classRows:details.class?.rows||[],
-      researchRows:details.research?.rows||[],leaveRecords:activeLeavesFor(leaveRecords,date,grade),date}).rows;
-  const summaryBaseRows = () => isMonthlySummary('summary') ? monthly?.rows || [] : calculateSummaryRows();
   const summaryRows = () => summaryDrafts.get(summaryDraftKey()) ?? (isMonthlySummary('summary')
-    ? confirmedResult('summary')?.rows ?? summaryBaseRows()
+    ? confirmedResult('summary')?.rows ?? monthly?.rows ?? []
     : dailySummaryWithSnapshot({teachers, date, seatRows:details.seat?.rows||[], classRows:details.class?.rows||[],
         researchRows:details.research?.rows||[], leaveRecords:activeLeavesFor(leaveRecords,date,grade)}, details.seat));
   const summaryDuration = row => formatLeaveDuration({days:row.leaveDays,hours:row.leaveHours});
@@ -3067,7 +3064,6 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const topActions = '<button type="button" class="aprd-reset-link" data-reset-filters>↻ 重置筛选</button>'
       +'<button type="button" class="aprd-op aprd-add-btn" '+addAction+(generating?' disabled':'')+'>＋ '+esc(addLabel)+'</button>'
       +(isRoster?'':voiceButtonHtml(generating))
-      +(isSummary?'<button type="button" class="aprd-op" data-summary-recalculate'+(!canWrite?' disabled':'')+'>按考勤重新统计</button>':'')
       +(tabCorner&&!rangeView?tabCorner:exportMenuHtml())+mainEditBtns;
     const periodLabel = period === 0 ? '全天' : (periodItems.find(p=>p.no===period)?.label || ('第'+period+'节'));
     const panelTitle = isRoster ? '教师花名册明细'
@@ -3269,13 +3265,6 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     root.querySelector('[data-add-record]')?.addEventListener('click',()=>openQuickEntry('add',openAddRecord));
     root.querySelector('[data-add-summary]')?.addEventListener('click',()=>openQuickEntry('add',openAddSummary));
     root.querySelector('[data-summary-import]')?.addEventListener('click',()=>{if(!generating)openSummaryImport();});
-    root.querySelector('[data-summary-recalculate]')?.addEventListener('click',async()=>{
-      const scope=summaryDraftKey();
-      if(generating || !await confirmDialog('按所选'+(isMonthlySummary('summary')?'月份':'日期')+'的考勤重新统计并替换当前汇总草稿？'))return;
-      if(tab!=='summary' || scope!==summaryDraftKey())return;
-      summaryDrafts.set(scope,summaryBaseRows());
-      paint();
-    });
     const findTeacher = id => rosterTeachers.find(item=>String(item.id)===id);
     root.querySelectorAll('[data-cell-attendance],[data-cell-leave]').forEach(button=>button.onclick=()=>{
       if(busy || generating || !canEditDailyRows(tab) || !isTopEditOpen(tab))return;
