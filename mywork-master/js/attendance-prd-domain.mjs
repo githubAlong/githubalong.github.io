@@ -270,6 +270,27 @@ export function updateTeacherGrid(rows, teacher, type, period, key, value, conte
   return next;
 }
 
+export function summaryCorrectionTime(rows, period) {
+  let latest = 0;
+  for (const row of rows || []) {
+    if (rowData(row).__deleted) continue;
+    const records = period == null ? Object.values(rowData(row).__teacherGrid || {}) : [gridRecord(row, period)];
+    for (const record of records) latest = Math.max(latest, Number(record?.summaryCorrectedAt) || 0);
+  }
+  return latest;
+}
+
+export function dailySummaryWithSnapshot(context, seat) {
+  const live = calculateDailySummary(context).rows;
+  const snapshot = seat?.meta?.workspace_results?.summary;
+  if (!Array.isArray(snapshot?.rows) || summaryCorrectionTime(seat?.rows) > (Date.parse(snapshot.confirmed_at) || 0)) return live;
+  return snapshot.rows.map(row => {
+    const current = live.find(item => row.teacherId != null ? String(row.teacherId) === String(item.teacherId)
+      : row.name === item.name && row.subject === item.subject);
+    return current ? {...row, leaveDays: current.leaveDays, leaveHours: current.leaveHours} : row;
+  });
+}
+
 export function mergeTeacherGridRows(savedRows, draftRows, period) {
   const rows = savedRows.map(row => ({ ...row, data: { ...rowData(row) } }));
   for (const draft of draftRows) {
@@ -666,11 +687,10 @@ export function summarizeAttendanceMonth({ month, grade, teachers, tables, leave
     if (!list.length && !leaves.length) continue;
     const slot = type => keeperForDailySlot(list, date, grade, type);
     const seat = slot('seat');
-    const saved = seat?.meta?.workspace_results?.summary?.rows;
-    const rows = saved || calculateDailySummary({
+    const rows = dailySummaryWithSnapshot({
       teachers, date, leaveRecords: leaves, seatRows: seat?.rows || [],
       classRows: slot('class')?.rows || [], researchRows: slot('research')?.rows || [],
-    }).rows;
+    }, seat);
     for (const row of rows) {
       const key = keyOf(row);
       if (!totals.has(key)) totals.set(key, {

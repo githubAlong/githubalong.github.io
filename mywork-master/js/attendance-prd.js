@@ -13,7 +13,7 @@ import {
   DEFAULT_PERIODS, LEAVE_TYPES, ATTENDANCE_COLUMNS, buildAttendanceExportGrid, calculateLeaveDuration, formatLeaveDuration,
   nextTriState, activeLeavesFor, deriveRosterState, calculateDailySummary,
   matchesAttendancePeriod, deriveTableGridState, updateTeacherGrid, mergeTeacherGridRows, matchesGridTeacher, paginateExportGrid,
-  splitAttendanceExportGrid, resolveSingleGridState,
+  splitAttendanceExportGrid, resolveSingleGridState, dailySummaryWithSnapshot, summaryCorrectionTime,
   SUMMARY_COUNT_FIELDS, attendanceSummaryTotals, attendanceSummaryMonthBounds, summarizeAttendanceMonth,
   updateAttendanceSummaryRow, importAttendanceSummary, leaveDayParts, leaveDayPartLabel,
   LEAVE_TIME_UNITS, LEAVE_TIME_PARTS, normalizeLeaveTime, formatLeaveTime, leaveTimeFromRecord,
@@ -123,7 +123,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const resultTableType = type => TYPE[type] || 'seat';
   const confirmedResult = type => {
     const table=isMonthlySummary(type) ? (monthly?.key===monthKey()?monthly.table:null) : details[resultTableType(type)];
-    return objectValue(table?.meta).workspace_results?.[resultKey(type)];
+    const result = objectValue(table?.meta).workspace_results?.[resultKey(type)];
+    if (TYPE[type] && summaryCorrectionTime(details.seat?.rows, period) > (Date.parse(result?.confirmed_at) || 0)) return null;
+    return result;
   };
   const editKey = type => (type==='summary' ? summaryDraftKey() : grade+'|'+date)+'|'+resultKey(type);
   const isEditing = type => editingSheet===editKey(type);
@@ -1474,6 +1476,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         if(data.type){
           next.push({
             ...(record||{}),id:record?.id||Date.now(),grade:record?.grade||who?.grade||grade,
+            ...(fixedTeacher && who?.id != null ? {teacherId:who.id} : {}),
             name:teacherName,
             subject:(teacherName===recordName ? record?.subject : '')||who?.subject||record?.subject||'',
             type:data.type,start_date:data.start_date,end_date:data.end_date,
@@ -1486,6 +1489,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         await savePrefs({leaves:next});
         leaveRecords=next;
       });
+      if(tab==='summary' && who) summaryDrafts.delete(who.grade+'|'+date);
       editConfirmedSheet();
       await load();
     }, form=>{
@@ -1725,6 +1729,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const selectedGrades=selection.grade?[selection.grade]:[...new Set(people.map(person=>person.grade).filter(Boolean))];
     const parts=[];
     const missingStatusRows=[];
+    const summaryTeacherIds=[];
     const gradeOfLeave=(record)=>{
       if(record.grade)return record.grade;
       const candidates=rosterTeachers.filter(person=>person.name===(record.name||record.teacher) && (!record.subject||person.subject===record.subject));
@@ -1793,7 +1798,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const data=await getExportDay(session,selectedGrade,selection);
       const current=!session.allGradeView && selectedGrade===grade && start===date && (type==='summary'||selectedPeriod===period) && viewPeriod==='day';
       const stored=objectValue(data[TYPE[type]||'seat']?.meta).workspace_results?.[type==='summary'?'summary':type+':'+selectedPeriod];
-      const result=current?(isEditing(type)?null:confirmedResult(type)):stored;
+      const stale = TYPE[type] && summaryCorrectionTime(data.seat?.rows, selectedPeriod) > (Date.parse(stored?.confirmed_at) || 0);
+      const result=stale?null:current?(isEditing(type)?null:confirmedResult(type)):stored;
       const matchEntry=({teacher})=>list.some(person=>teacher?.id!=null ? String(person.id)===String(teacher.id)
         : person.name===teacher?.name && person.subject===teacher?.subject);
       const dayRows={seatRows:current?getDraftRows('seat'):data.seat?.rows||[],
@@ -1807,9 +1813,14 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
             })})).filter(({state})=>includedInWorksheet(state,type));
       }
       if(type==='summary'){
-        const source=current?summaryRows():result?.rows;
-        if(Array.isArray(source))options.summaryRows=source.filter(row=>list.some(person=>row.teacherId!=null
-          ?String(row.teacherId)===String(person.id):row.name===person.name&&(!row.subject||row.subject===person.subject)));
+        const source=current?summaryRows():dailySummaryWithSnapshot({...options,...dayRows},data.seat);
+        const matching = row => list.filter(person=>row.teacherId!=null
+          ? String(person.id)===String(row.teacherId) : person.name===row.name && (!row.subject || person.subject===row.subject));
+        options.summaryRows=source.filter(row=>matching(row).length);
+        summaryTeacherIds.push(...options.summaryRows.map(row=>{
+          const matches=matching(row);
+          return matches.length===1?matches[0].id:null;
+        }));
       }
       const grid=buildAttendanceExportGrid({...options,...dayRows,type,sharedGrid:showSharedGrid});
       parts.push(grid);
@@ -1819,12 +1830,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         missingStatusRows.push(...rows.map(row=>Boolean(stored) && statuses.every(index=>!row[index] || row[index]==='未登记')));
       }
     }
-    if(parts.length===1 && range==='day')return {fileBase,watermark,grid:parts[0],missingStatusRows};
+    if(parts.length===1 && range==='day')return {fileBase,watermark,grid:parts[0],missingStatusRows,summaryTeacherIds};
     const sections=parts.map(splitAttendanceExportGrid);
     const headers=sections.find(section=>section.rows.length)?.headers||sections[0]?.headers||['序号','姓名'];
     const rows=sections.flatMap(section=>section.rows.map(row=>headers.map(header=>row[section.headers.indexOf(header)]??'')));
     rows.forEach((row,index)=>{row[0]=index+1;});
-    return {fileBase,watermark,missingStatusRows,grid:[[title],[range==='day'?start:start+' 至 '+end],['共 '+rows.length+' 人'],headers,...rows]};
+    return {fileBase,watermark,missingStatusRows,summaryTeacherIds,grid:[[title],[range==='day'?start:start+' 至 '+end],['共 '+rows.length+' 人'],headers,...rows]};
   };
   const exportDialogHtml = () => {
     if(!exportSession)return '';
@@ -1952,8 +1963,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   };
   const worksheetState = (teacher,type,rows,useSeatDraft=isEditing(type), context={data:details,date,period,leaveRecords}) => {
     const published=objectValue(context.data.seat?.meta).workspace_confirmed?.[String(context.period)] || [];
+    const seatRows=context.data.seat?.rows || [];
+    const seatCorrection=seatRows.find(row=>!rowData(row).__deleted && matchesGridTeacher(row,teacher)
+      && rowData(row).__teacherGrid?.[String(context.period)]?.summaryCorrectedAt);
     const inherited=useSeatDraft
       ? deriveTableGridState(teacher,'seat',getDraftRows('seat'),context)
+      : seatCorrection ? deriveTableGridState(teacher,'seat',seatRows,context)
       : published.find(row=>row?.id===String(teacher.id)) || {};
     const own=deriveTableGridState(teacher,type,rows,context);
     const mark=rows.find(row=>!rowData(row).__deleted && matchesGridTeacher(row,teacher)
@@ -2401,8 +2416,103 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const calculateSummaryRows = () => calculateDailySummary({teachers,seatRows:details.seat?.rows||[],classRows:details.class?.rows||[],
       researchRows:details.research?.rows||[],leaveRecords:activeLeavesFor(leaveRecords,date,grade),date}).rows;
   const summaryBaseRows = () => isMonthlySummary('summary') ? monthly?.rows || [] : calculateSummaryRows();
-  const summaryRows = () => summaryDrafts.get(summaryDraftKey()) ?? confirmedResult('summary')?.rows ?? summaryBaseRows();
+  const summaryRows = () => summaryDrafts.get(summaryDraftKey()) ?? (isMonthlySummary('summary')
+    ? confirmedResult('summary')?.rows ?? summaryBaseRows()
+    : dailySummaryWithSnapshot({teachers, date, seatRows:details.seat?.rows||[], classRows:details.class?.rows||[],
+        researchRows:details.research?.rows||[], leaveRecords:activeLeavesFor(leaveRecords,date,grade)}, details.seat));
   const summaryDuration = row => formatLeaveDuration({days:row.leaveDays,hours:row.leaveHours});
+  const summaryDetailActions = id => id == null ? '' :
+    '<button type="button" class="aprd-op" data-summary-attendance="'+escAttr(id)+'">编辑考勤</button> '+
+    '<button type="button" class="aprd-op" data-summary-leave="'+escAttr(id)+'">编辑请假</button>';
+  const editSummaryAttendance = async teacher => {
+    const selectedDate = date;
+    const selection = {date:selectedDate, range:'day'};
+    const loadDay = () => getExportDay({cache:new Map(), allGradeView:true}, teacher.grade, selection);
+    const keys = GRID_STATE_PRIORITY;
+    const stateAt = (data, number) => deriveRosterState(teacher, {
+      date:selectedDate, period:number, leaveRecords:activeLeavesFor(leaveRecords,selectedDate,teacher.grade),
+      seatRows:data.seat?.rows||[], classRows:data.class?.rows||[], researchRows:data.research?.rows||[],
+    });
+    try {
+      const initial = await loadDay();
+      if (date !== selectedDate || tab !== 'summary' || !isTopEditOpen(tab)) return;
+      const periods = [{no:0,label:'全天'}, ...DEFAULT_PERIODS];
+      const options = [{value:'u',label:'清除状态'}, ...keys.flatMap(key=>[
+        {value:key+':y',label:GRID_STATE_LABELS[key]+' √'},
+        {value:key+':n',label:GRID_STATE_LABELS[key]+' ×'},
+      ])];
+      const valueAt = (data, number) => {
+        const state = stateAt(data,number);
+        const marks = [state.class,state.sit,state.listenStatus,state.researchStatus];
+        const index = marks.findIndex(value=>value==='y'||value==='n');
+        return index<0?'u':keys[index]+':'+marks[index];
+      };
+      openEditor('编辑考勤 · '+teacher.name+' · '+selectedDate,[
+        {key:'lesson',label:'节次',type:'select',options:periods.map(item=>({value:item.no,label:item.label}))},
+        {key:'mark',label:'考勤状态',type:'select',options},
+      ],{lesson:period,mark:valueAt(initial,period)}, async values=>{
+        const number=Number(values.lesson);
+        if (!periods.some(item=>item.no===number) || !options.some(item=>item.value===values.mark)) throw new Error('请选择有效的节次和状态');
+        const [selectedKey,value] = values.mark.split(':');
+        await queueSave(async()=>{
+          const data=await loadDay();
+          if (values.mark!=='u' && stateAt(data,number).leave) throw new Error('本节已请假，请先调整请假记录');
+          const owner = selectedKey==='research'?'research':['class','listen'].includes(selectedKey)?'class':'seat';
+          const correctedAt = Date.now();
+          // Write the source details first. The seat row records when older confirmed results become stale.
+          for (const type of ['class','research','seat']) {
+            let table=data[type];
+            if (!table && type!=='seat' && type!==owner) continue;
+            if (!table) {
+              const created=await createSlot({date:selectedDate,grade:teacher.grade,type,period:String(number)});
+              table=await api.get('/attendance/'+created.id);
+            }
+            const rows=(table.rows||[]).map(row=>({...row,data:{...rowData(row)}}));
+            const before=deriveTableGridState(teacher,type,rows,{date:selectedDate,period:number,leaveRecords:[]});
+            const mark=updateTeacherGrid(rows,teacher,type,number,'remark',before.remark,{date:selectedDate,leaveRecords:[]});
+            for (const key of keys) mark[key]=(type==='seat'||type===owner) && selectedKey===key ? value : 'u';
+            delete mark.listenStatus;
+            delete mark.researchStatus;
+            if (type==='seat') mark.summaryCorrectedAt=correctedAt;
+            else mark.workspaceFields=[...new Set([...(mark.workspaceFields||[]),...keys])];
+            const changed=rows.find(row=>!rowData(row).__deleted && rowData(row).__teacherGrid?.[String(number)]===mark);
+            await saveRows(null,table,[changed],{alignPeriod:false});
+          }
+        });
+        summaryDrafts.delete(teacher.grade+'|'+selectedDate);
+        draftCache.clear();
+        await load();
+        toast('考勤已保存并同步','ok');
+      },form=>{
+        const lesson=form.elements.namedItem('lesson');
+        const mark=form.elements.namedItem('mark');
+        const hint=document.createElement('output');
+        lesson.closest('label').after(hint);
+        const showPeriod=()=>{
+          const number=Number(lesson.value);
+          mark.value=valueAt(initial,number);
+          hint.textContent=resolvePeriodRange(number,teacher.grade,selectedDate).join('–');
+          if (stateAt(initial,number).leave) hint.textContent+=' · 已请假';
+        };
+        lesson.addEventListener('change',showPeriod);
+        showPeriod();
+      });
+    } catch(error) {toast(attendanceErrorText(error),'err');}
+  };
+  const editSummaryLeave = teacher => {
+    const records=activeLeavesFor(leaveRecords,date,teacher.grade).filter(record=>record.teacherId!=null
+      ? String(record.teacherId)===String(teacher.id)
+      : (record.name||record.teacher)===teacher.name && (!record.subject||record.subject===teacher.subject)
+        && (record.grade || rosterTeachers.filter(person=>person.name===teacher.name && (!record.subject||person.subject===record.subject)).length===1));
+    if (records.length<=1) {
+      editLeaveRecord(records[0]||null,teacher,{fixedTeacher:true});
+      return;
+    }
+    openEditor('选择请假记录 · '+teacher.name,[{
+      key:'record',label:'请假记录',type:'select',required:true,
+      options:records.map((record,index)=>({value:index,label:[record.type,record.start_date,record.end_date,formatLeaveDuration(record)].filter(Boolean).join(' · ')})),
+    }],{record:0},({record})=>editLeaveRecord(records[Number(record)],teacher,{fixedTeacher:true}));
+  };
   const summaryHtml = () => {
     const byMonth=isMonthlySummary('summary');
     if(byMonth && (monthly?.key!==monthKey() || monthly.loading || monthly.error)){
@@ -2418,14 +2528,18 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const s=attendanceSummaryTotals(visible.map(({row})=>row));
     const kpis=[['应到教师',s.expectedTeachers+'人'],['坐班次数',s.seatPresent],['上课次数',s.classes],['听课人次',s.listens],['请假人数',s.leavePeople+'人']];
     /* 汇总表补部门/年级：新行带 teacherId，历史确认结果里的行只有姓名，所以 id 优先、姓名兜底。 */
-    const rowTeacher = r => teachers.find(t=>String(t.id)===String(r.teacherId))
-      || teachers.find(t=>String(t.name||'').trim()===String(r.name||'').trim());
+    const rowTeacher = r => {
+      if (r.teacherId != null) return teachers.find(t=>String(t.id)===String(r.teacherId));
+      const matches=teachers.filter(t=>t.name===r.name && (!r.subject || t.subject===r.subject));
+      return matches.length===1?matches[0]:null;
+    };
     const rows=visible.map(({row:r,index})=>{const t=rowTeacher(r);
       return '<tr><td class="aprd-serial">'+r.serial+'</td><td>'+esc(t?deptOf(t):r.department||'高中部')+'</td><td>'+esc(t?.grade||r.grade||grade)+'</td>'
       +'<td>'+esc(r.name)+'</td><td>'+esc(r.subject)+'</td>'
       +SUMMARY_COUNT_FIELDS.map(([key])=>'<td>'+esc(r[key])+'</td>').join('')
       +'<td>'+esc(summaryDuration(r))+'</td>'
-      +(showActions?'<td><button type="button" class="aprd-op" data-summary-edit-row="'+index+'">编辑</button></td>':'')+'</tr>';
+      +(showActions?'<td>'+(byMonth?'<button type="button" class="aprd-op" data-summary-edit-row="'+index+'">编辑</button>'
+        :summaryDetailActions(t?.id))+'</td>':'')+'</tr>';
     }).join('');
     const range = byMonth ? attendanceSummaryMonthBounds(summaryMonth) : null;
     tabCorner = tabCornerHtml('data-summary-import', summaryRows().length);
@@ -2615,8 +2729,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if (allGradeView?.key !== key) {
       const state = { key, data:null, error:'' };
       allGradeView = state;
-      buildExportSelection(allGradeCache, exportDefaults()).then(({grid,recordIds,missingStatusRows}) => {
-        state.data = {...splitAttendanceExportGrid(grid),recordIds,missingStatusRows};
+      buildExportSelection(allGradeCache, exportDefaults()).then(({grid,recordIds,missingStatusRows,summaryTeacherIds}) => {
+        state.data = {...splitAttendanceExportGrid(grid),recordIds,missingStatusRows,summaryTeacherIds};
       }).catch(error => {
         state.error = attendanceErrorText(error);
       }).finally(() => {
@@ -2626,8 +2740,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if (allGradeView.error) return '<div class="aprd-empty" role="alert">'+esc(allGradeView.error)
       +' <button type="button" class="aprd-op" data-all-grade-retry>重新加载</button></div>';
     if (!allGradeView.data) return '<div class="aprd-empty" role="status">正在加载全年级…</div>';
-    const {headers,rows,recordIds,missingStatusRows} = allGradeView.data;
-    const editRows=tab==='leave' && isTopEditOpen('leave') && !isRangeView(tab);
+    const {headers,rows,recordIds,missingStatusRows,summaryTeacherIds} = allGradeView.data;
+    const editRows=['leave','summary'].includes(tab) && isTopEditOpen(tab) && viewPeriod==='day';
     const metrics = [[tab==='leave'?'请假记录':'当前筛选教师',rows.length]];
     if (viewPeriod==='day' && TYPE[tab]) {
       for (const [column,label] of [['坐班','正在坐班'],['上课','正在上课'],['听课','听课教师'],['教研','教研教师'],['请假','请假教师']]) {
@@ -2642,7 +2756,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +(rows.length ? rows.map((row,i)=>attendanceRowStart(missingStatusRows?.[i])+headers.map((header,index)=>'<td'
         +(header==='姓名'?' class="aprd-name"':header==='序号'?' class="aprd-serial"':'')+'>'
         +esc((header==='坐班' && row[index]==='未登记') || row[index]==='—' ? '' : row[index] ?? '')+'</td>').join('')
-        +(editRows?'<td><button type="button" class="aprd-op" data-edit-leave="'+escAttr(recordIds[i])+'">编辑</button></td>':'')+'</tr>').join('')
+        +(editRows?'<td>'+(tab==='summary' ? summaryDetailActions(summaryTeacherIds[i])
+          : '<button type="button" class="aprd-op" data-edit-leave="'+escAttr(recordIds[i])+'">编辑</button>')+'</td>':'')+'</tr>').join('')
         : '<tr><td class="aprd-empty" colspan="'+(headers.length+Number(editRows))+'">当前筛选下没有记录</td></tr>')
       +'</tbody></table></div>';
   };
@@ -2680,7 +2795,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       ? '<button type="button" class="primary aprd-edit-main" data-roster-edit-toggle>'+(rosterEditing?'✓ 完成编辑':'✎ 编辑')+'</button>'
       : isTabEditing
         ? '<button type="button" class="aprd-op" data-'+tab+'-cancel>取消</button><button type="button" class="primary aprd-edit-main" data-'+tab+'-confirm>✓ 完成编辑</button>'
-        : '<button type="button" class="primary aprd-edit-main" data-'+tab+'-edit-toggle'+(locked && !(allGradeSheet && tab==='leave' && !rangeView)?' disabled':'')+'>✎ 编辑</button>';
+        : '<button type="button" class="primary aprd-edit-main" data-'+tab+'-edit-toggle'+(locked && !(allGradeSheet && ['leave','summary'].includes(tab) && viewPeriod==='day')?' disabled':'')+'>✎ 编辑</button>';
     const isSummary = tab==='summary';
     const hasPanelPeriodPicker = ['seat','research','leave','summary'].includes(tab);
     const viewPeriodLabel = byMonth?'月份':byYear?'年份':'日期';
@@ -2698,6 +2813,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const inlineTimeFilters = isRoster || isSummary ? '' : lessonRangeHtml + (hasPanelPeriodPicker ? '' : periodFieldHtml);
     const workHint = canWrite
       ? '<span class="aprd-work-hint is-edit">编辑模式已开启，完成后可点击「完成编辑」'+(isRoster?'':'或「确认生成」')+'</span>'
+      : tab==='summary' && viewPeriod==='day'
+        ? '<span class="aprd-work-hint">进入编辑后，可在教师行修改节次考勤和请假明细。</span>'
       : allGradeSheet && tab==='leave' && !rangeView
         ? '<span class="aprd-work-hint">'+(isTabEditing?'点击记录右侧的「编辑」修改并保存':'点击右上角「编辑」可修改已有记录')+'。新增或确认生成请先选择具体年级。</span>'
       : allGradeSheet
@@ -2811,7 +2928,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if(isTopEditTab(tab)){
       const tabName=TABS.find(([id])=>id===tab)?.[1]||'';
       root.querySelector('[data-'+tab+'-edit-toggle]')?.addEventListener('click',async()=>{
-        if(generating || isRangeView(tab) || (isAllGradeSheet() && tab!=='leave'))return;
+        if(generating || isRangeView(tab) || (isAllGradeSheet() && !(viewPeriod==='day' && ['leave','summary'].includes(tab))))return;
         if(!isTopEditOpen(tab)){
           if(TYPE[tab])seatEditSnapshot=JSON.parse(JSON.stringify(getDraftRows(tab)));
           if((tab==='leave'||tab==='summary') && confirmedResult(tab))editingSheet=editKey(tab);
@@ -2929,6 +3046,14 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(tab!=='summary' || scope!==summaryDraftKey())return;
       summaryDrafts.set(scope,summaryBaseRows());
       paint();
+    });
+    root.querySelectorAll('[data-summary-attendance],[data-summary-leave]').forEach(button=>button.onclick=()=>{
+      if(busy || generating || !isTopEditOpen('summary'))return;
+      const id=button.dataset.summaryAttendance || button.dataset.summaryLeave;
+      const teacher=rosterTeachers.find(item=>String(item.id)===id);
+      if(!teacher)return;
+      if(button.dataset.summaryAttendance)void editSummaryAttendance(teacher);
+      else editSummaryLeave(teacher);
     });
     root.querySelectorAll('[data-summary-edit-row]').forEach(button=>button.onclick=()=>{
       if(generating)return;
