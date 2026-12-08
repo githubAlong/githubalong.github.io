@@ -3050,7 +3050,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         ? '<button type="button" class="aprd-op" data-'+tab+'-cancel>取消</button><button type="button" class="primary aprd-edit-main" data-'+tab+'-confirm'+(generating?' disabled>保存中…':'>✓ 完成编辑')+'</button>'
         : '<button type="button" class="primary aprd-edit-main" data-'+tab+'-edit-toggle'+(locked && !(allGradeSheet && canEditDailyRows(tab))?' disabled':'')+'>✎ 编辑</button>';
     const isSummary = tab==='summary';
-    const hasPanelPeriodPicker = ['seat','research','leave','summary'].includes(tab);
+    const hasPanelPeriodPicker = !isRoster;
     const viewPeriodLabel = byMonth?'月份':byYear?'年份':'日期';
     const viewPeriodValue = byMonth?summaryMonth:byYear?viewYear:date;
     const viewPeriodType = byMonth?'month':byYear?'number':'date';
@@ -3063,7 +3063,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'<span class="aprd-time-sep">—</span>'
       +'<input class="aprd-hhmm" type="text" id="aprd-end" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="18:35" title="24 小时制，如 18:35" value="'+periodRange[1]+'">'
       +'</span></label>';
-    const inlineTimeFilters = isRoster || isSummary ? '' : lessonRangeHtml + (hasPanelPeriodPicker ? '' : periodFieldHtml);
+    const inlineTimeFilters = isRoster || isSummary ? '' : lessonRangeHtml;
     const topActions = '<button type="button" class="aprd-reset-link" data-reset-filters>↻ 重置筛选</button>'
       +'<button type="button" class="aprd-op aprd-add-btn" '+addAction+(generating?' disabled':'')+'>＋ '+esc(addLabel)+'</button>'
       +(isRoster?'':voiceButtonHtml(generating))
@@ -3211,7 +3211,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(busy||generating)return;
       const target=btn.dataset.viewPeriod;
       if(target!==viewPeriod)await switchViewPeriod(target);
-      if(!['seat','research','leave','summary'].includes(tab) || viewPeriod!==target)return;
+      if(!hasPanelPeriodPicker || viewPeriod!==target)return;
       const field=root.querySelector('#'+viewPeriodFieldIds[target]);
       field?.focus();
       try { field?.showPicker?.(); }

@@ -1096,3 +1096,6 @@
   outline: 2px solid #165dff;
   outline-offset: 1px;
 }
+
+/* Keep modal choices above the editor and inside its overlay. */
+.aprd-dialog > .choice-panel {z-index:1}

@@ -5,8 +5,8 @@
    约定：
    - 焦点始终留在输入框上，面板只做「显示 + 用 ↑↓/Enter 选择」，
      这样展开面板时还能继续打字过滤。
-   - 面板挂在 body 上，用 position:fixed 定位，弹层内滚动时实时重算位置，
-     避免被 .sheet-body 的 overflow 裁掉。
+   - 面板用 position:fixed 定位。考勤弹窗内挂在遮罩容器中，避开表单的滚动裁剪；
+     其他入口挂在 body 上。
 */
 
 let state = null;
@@ -43,7 +43,8 @@ function panelElement() {
   const el = document.createElement('div');
   el.className = 'choice-panel';
   el.setAttribute('role', 'listbox');
-  document.body.append(el);
+  const host = state.anchor?.closest('.aprd-dialog') || document.body;
+  host.append(el);
   state.el = el;
   return el;
 }
