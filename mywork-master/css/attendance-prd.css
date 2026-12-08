@@ -609,13 +609,21 @@
 .attendance-prd tr.aprd-row-off td.aprd-name{color:#7a889c}
 
 
-/* 单页考勤工作区 */
+/* The six attendance tables use the full content area beside the sidebar. */
+#main:has(> #work-body > .attendance-prd.aprd-unified) {
+  max-width:none;
+  margin-block-start:0;
+  margin-inline:0;
+  padding-block-start:0;
+  padding-inline:0;
+  border-block-start:0;
+  border-inline:0;
+  border-radius:0;
+}
 .attendance-prd.aprd-unified {
   background:#eff4f9;
-  border:1px solid #dce5f1;
-  border-radius:12px;
 }
-.aprd-unified .aprd-body {padding:14px clamp(10px,2.4vw,28px)}
+.aprd-unified .aprd-body {padding:0}
 .aprd-unified .aprd-controls {
   margin-bottom:12px;
   padding:16px 18px;
@@ -1032,11 +1040,22 @@
 .aprd-export-dialog button:disabled {opacity:.5;cursor:default}
 
 
+.aprd-unified .aprd-body > :is(.aprd-controls,.aprd-panel) {
+  border-inline:0;
+  border-radius:0;
+}
+.aprd-unified .aprd-body > .aprd-panel {padding-inline:0}
+.aprd-unified .aprd-panel > :is(.aprd-panel-head,.aprd-kpis,.aprd-batch,.aprd-toolbar) {
+  margin-inline:clamp(12px,1.9vw,22px);
+}
+.aprd-unified .aprd-maintenance {padding-inline:12px}
 .aprd-unified .aprd-panel .aprd-table-wrap {
   max-height: max(160px, calc(100vh - var(--aprd-table-offset, 300px)));
   max-height: max(160px, calc(100dvh - var(--aprd-table-offset, 300px)));
   overflow: auto;
   overscroll-behavior: contain;
+  border-inline:0;
+  border-radius:0;
 }
 .aprd-unified .aprd-panel .aprd-table-wrap table {
   table-layout: fixed;
