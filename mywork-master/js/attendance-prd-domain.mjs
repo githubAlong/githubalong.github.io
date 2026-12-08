@@ -280,10 +280,16 @@ export function summaryCorrectionTime(rows, period) {
   return latest;
 }
 
+function currentDailySummarySnapshot(seat) {
+  const snapshot = seat?.meta?.workspace_results?.summary;
+  return Array.isArray(snapshot?.rows)
+    && summaryCorrectionTime(seat?.rows) <= (Date.parse(snapshot.confirmed_at) || 0) ? snapshot : null;
+}
+
 export function dailySummaryWithSnapshot(context, seat) {
   const live = calculateDailySummary(context).rows;
-  const snapshot = seat?.meta?.workspace_results?.summary;
-  if (!Array.isArray(snapshot?.rows) || summaryCorrectionTime(seat?.rows) > (Date.parse(snapshot.confirmed_at) || 0)) return live;
+  const snapshot = currentDailySummarySnapshot(seat);
+  if (!snapshot) return live;
   return snapshot.rows.map(row => {
     const current = live.find(item => row.teacherId != null ? String(row.teacherId) === String(item.teacherId)
       : row.name === item.name && row.subject === item.subject);
@@ -687,6 +693,7 @@ export function summarizeAttendanceMonth({ month, grade, teachers, tables, leave
     if (!list.length && !leaves.length) continue;
     const slot = type => keeperForDailySlot(list, date, grade, type);
     const seat = slot('seat');
+    const snapshot = currentDailySummarySnapshot(seat);
     const rows = dailySummaryWithSnapshot({
       teachers, date, leaveRecords: leaves, seatRows: seat?.rows || [],
       classRows: slot('class')?.rows || [], researchRows: slot('research')?.rows || [],
@@ -705,7 +712,7 @@ export function summarizeAttendanceMonth({ month, grade, teachers, tables, leave
         const full = ownLeaves.reduce((sum, leave) => sum + duration(leave, unit), 0);
         // The daily sheet displays the whole duration of overlapping leave records.
         // Count each recorded duration once across its calendar days, except a reviewed daily adjustment.
-        total[field] += saved && Math.abs(duration(row, field) - full) > 1e-8
+        total[field] += snapshot && Math.abs(duration(row, field) - full) > 1e-8
           ? duration(row, field)
           : ownLeaves.reduce((sum, leave) => {
             const first = leave.start_date || leave.from;
