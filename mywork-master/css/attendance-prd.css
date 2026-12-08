@@ -711,10 +711,11 @@
   padding:12px 18px;border-top:1px solid #e8eef6;
   display:flex;flex-direction:column;gap:10px;
 }
-.aprd-unified .aprd-filter-row,
-.aprd-unified .aprd-time-row {
+.aprd-unified .aprd-filter-row {
   display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;
 }
+.aprd-unified .aprd-table-wrap tr.aprd-missing-status > td {background:#fff1f0}
+.aprd-unified .aprd-table-wrap tr.aprd-missing-status > .aprd-name {color:#b42318;font-weight:700}
 .aprd-unified .aprd-ctrl-filters label,
 .aprd-unified .aprd-summary-period label {
   display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#60738d;white-space:nowrap;

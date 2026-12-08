@@ -914,7 +914,7 @@ export function buildAttendanceExportGrid({
     const activeLeaves = activeLeavesFor(scopedLeaveRecords, date);
     /* 导出表里同一人一次只能有一个状态（用户 11-15 裁决）：
        请假 > 上课 > 坐班 > 听课 > 教研，只给胜出的那一格打勾，其余留空。
-       四类都没登记时，只在「坐班」格写「未登记」，避免整行空白看不出是漏登。 */
+       没有状态且没有备注时，在「坐班」格写「未登记」。 */
     const STATUS_PRIORITY = ['class', 'sit', 'listen', 'research'];
     const entries = people.map((teacher, index) => {
       const states = periodNumbers.map(currentPeriod => deriveRosterState(teacher, {
@@ -960,7 +960,7 @@ export function buildAttendanceExportGrid({
         onLeave,
         row: [
           index + 1, departmentOf(teacher), gradeOf(teacher), name, teacher.subject || '',
-          winner || onLeave ? cell('sit') : '未登记',
+          winner || onLeave || String(remarkValue).trim() ? cell('sit') : '未登记',
           cell('class'), cell('listen'), cell('research'),
           leaveValue, ...(type === 'seat' ? [] : [leaveTimeValue]), remarkValue,
         ],
