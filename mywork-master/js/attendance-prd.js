@@ -42,7 +42,8 @@ const formatHireDate = (value) => {
   const m = String(value || '').trim().match(/^(\d{4})-0?(\d{1,2})-0?(\d{1,2})$/);
   return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : String(value || '');
 };
-const TODAY = () => new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'});
+const localDate = now => now.toLocaleDateString('en-CA');
+const TODAY = () => localDate(new Date());
 const rowData = (r) => r?.data && typeof r.data === 'object' ? r.data : {};
 const objectValue = (value) => {
   if (value && typeof value === 'object') return value;
@@ -88,8 +89,9 @@ async function chooseResearchAttendees(members, selected = members){
 
 export async function renderAttendancePRD(root, { grade: initialGrade = '', tab: initialTab = '' } = {}) {
   let grades = [], grade = initialGrade, rosterTeachers = [];
-  let allGrades = !initialGrade && (!initialTab || initialTab==='roster'), department = '';
+  let allGrades = !initialGrade, department = '';
   let date = TODAY(), period = 0, tab = TABS.some(([id]) => id === initialTab) ? initialTab : 'roster', search = '', subject = '';
+  let manualPeriod = false;
   let orgDepartments = [], orgSubjects = [];
   let isComposingSearch = false;
   let teachers = [], allTeachers = [], tables = [], details = {}, leaveRecords = [], prefs = {};
@@ -195,6 +197,15 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const edited = periodTimeEdits[[selectedDate,currentScheduleType(),selectedGrade,0].join('|')];
     return edited ? [edited.start || derived[0], edited.end || derived[1]] : derived;
   };
+  const syncCurrentPeriod = () => {
+    if (manualPeriod || viewPeriod !== 'day') return;
+    const now = new Date();
+    const clock = [now.getHours(), now.getMinutes()].map(n => String(n).padStart(2, '0')).join(':');
+    period = date === localDate(now) ? (DEFAULT_PERIODS.find(({no}) => {
+      const [start, end] = resolvePeriodRange(no);
+      return start <= clock && clock < end;
+    })?.no ?? 0) : 0;
+  };
   let busy = false;
   const loadMonth = async () => {
     const state = {key:monthKey(), loading:true};
@@ -215,7 +226,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(monthly===state && tab==='summary' && isMonthlySummary(tab) && state.key===monthKey())paint();
     }
   };
-  const load = async () => {
+  const load = async ({ matchPeriod = false } = {}) => {
     if (busy) return; busy = true;
     try {
       const [g, roster, me, courses, periods, departments, subjects] = await Promise.all([
@@ -236,6 +247,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       timetableSettings = objectValue(userSettings.timetable);
       timetableCourses = Array.isArray(courses) ? courses : [];
       timetablePeriods = Array.isArray(periods) ? periods : [];
+      if (matchPeriod) syncCurrentPeriod();
       prefs = objectValue(userSettings.attendanceWorkspace);
       if (!prefs.hireDateReset20250901) {
         const existingMeta = prefs.teacherMeta && typeof prefs.teacherMeta === 'object' ? prefs.teacherMeta : null;
@@ -2743,6 +2755,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(busy || generating || target===tab || !await flushBeforeSwitch())return;
       if(topEditTab && target!==topEditTab){topEditTab='';seatEditSnapshot=null;}
       tab=target;
+      syncCurrentPeriod();
       if(viewPeriod==='day')paint();
       else await refreshView();
     };
@@ -2762,7 +2775,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(busy||generating||!await flushBeforeSwitch())return;
       allGrades=!target;leaveOnlyDate=date;
       if(allGrades&&!isRoster){editingSheet='';topEditTab='';seatEditSnapshot=null;paint();}
-      else if(target&&target!==grade){grade=target;await load();}
+      else if(target&&target!==grade){grade=target;await load({matchPeriod:true});}
       else if(!isRoster && viewPeriod!=='day')await refreshView();
       else paint();
     };
@@ -2771,9 +2784,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(busy||generating||!await flushBeforeSwitch())return;
       const today=TODAY();
       delete periodTimeEdits[[date,currentScheduleType(),grade,period].join('|')];
-      search='';subject='';viewPeriod='day';period=0;summaryMonth=today.slice(0,7);viewYear=today.slice(0,4);leaveOnlyDate=today;
-      if(date!==today){date=today;await load();}
-      else paint();
+      search='';subject='';department='';allGrades=true;viewPeriod='day';manualPeriod=false;
+      summaryMonth=today.slice(0,7);viewYear=today.slice(0,4);leaveOnlyDate=today;
+      editingSheet='';topEditTab='';seatEditSnapshot=null;rosterEditing=false;
+      if(date!==today){date=today;await load({matchPeriod:true});}
+      else {syncCurrentPeriod();paint();}
     };
     root.querySelector('[data-roster-edit-toggle]')?.addEventListener('click',()=>{
       rosterEditing=!rosterEditing;
@@ -2809,16 +2824,17 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const dateInput=root.querySelector('#aprd-date');
     if(dateInput)dateInput.onchange=async e=>{
       if(busy||generating||!e.target.value||!await flushBeforeSwitch()){e.target.value=date;return;}
-      date=e.target.value;summaryMonth=date.slice(0,7);leaveOnlyDate=date;await load();
+      date=e.target.value;summaryMonth=date.slice(0,7);leaveOnlyDate=date;manualPeriod=false;await load({matchPeriod:true});
     };
     const periodInput=root.querySelector('#aprd-period');
-    if(periodInput)periodInput.onchange=async e=>{if(busy||generating||!await flushBeforeSwitch()){e.target.value=String(period);return;}period=Number(e.target.value);paint();};
+    if(periodInput)periodInput.onchange=async e=>{if(busy||generating||!await flushBeforeSwitch()){e.target.value=String(period);return;}period=Number(e.target.value);manualPeriod=true;paint();};
     const switchViewPeriod = async next => {
       if(busy||generating)return;
       const target=['day','month','year'].includes(next)?next:'day';
       if(target===viewPeriod)return;
       if(target==='day'&&!await flushBeforeSwitch())return;
       viewPeriod=target;
+      syncCurrentPeriod();
       if(viewPeriod!=='day'){editingSheet='';topEditTab='';seatEditSnapshot=null;}
       await refreshView();
     };
@@ -3309,5 +3325,5 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if (nextTable && tableTop) nextTable.scrollTop = tableTop;
     if (winTop) window.scrollTo(0, winTop);
   };
-  await load();
+  await load({matchPeriod:true});
 }
