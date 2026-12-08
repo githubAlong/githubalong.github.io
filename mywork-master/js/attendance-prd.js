@@ -2539,7 +2539,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
     if(confirmType) {
       const periods=[...new Set(changes.map(change=>change.number))]
-        .filter(number=>allGrades || number!==period);
+        .filter(number=>allGrades || firstTeacher.grade!==grade || number!==period);
       if(periods.length)await confirmEditedPeriods(firstTeacher,selectedDate,confirmType,periods);
     }
   });
@@ -2776,6 +2776,100 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       toast('已补一行统计，点击完成编辑保存', 'ok');
     });
   };
+  const openQuickEntry = (kind,action) => {
+    if (busy || generating) {
+      toast('表格正在更新，请稍候','warn');
+      return;
+    }
+    const source=tab;
+    const forVoice=kind==='voice';
+    const fields=[];
+    if (!forVoice && source!=='roster' && (allGrades || !grade)) {
+      if(!grades.length){toast('请先在花名册设置年级','warn');return;}
+      fields.push({key:'grade',label:'登记年级',type:'select',required:true,
+        options:[{value:'',label:'请选择年级'},...grades.map(value=>({value,label:value}))]});
+    }
+    if (source!=='roster' && viewPeriod!=='day' && (forVoice || !isMonthlySummary(source))) {
+      fields.push({key:'date',label:'登记日期',type:'date',required:true});
+    }
+    const enter=async values=>{
+      if (source!==tab || generating) return;
+      const nextGrade=values.grade||grade;
+      const nextDate=values.date||date;
+      const switchScope=Boolean(values.grade || values.date);
+      if(switchScope && !(values.grade && !values.date && allGrades && !pendingDrafts.size) && !maySwitch())return;
+      if(values.grade && !grades.includes(nextGrade))throw new Error('请选择登记年级');
+      if(values.date && !/^\d{4}-\d{2}-\d{2}$/.test(nextDate))throw new Error('请选择登记日期');
+      if (source==='roster') rosterEditing=true;
+      else {
+        if(values.grade){allGrades=false;grade=nextGrade;}
+        if(values.date){
+          date=nextDate;viewPeriod='day';leaveOnlyDate=date;manualPeriod=false;
+          summaryMonth=date.slice(0,7);viewYear=date.slice(0,4);
+        }
+        topEditTab=source;
+        if(confirmedResult(source))editingSheet=editKey(source);
+      }
+      if(switchScope)await load({matchPeriod:true});
+      else paint();
+      action();
+    };
+    if(fields.length){
+      const title=forVoice?'语音速记':ADD_ACTIONS[source][1];
+      const initialDate=viewPeriod==='month' && !date.startsWith(summaryMonth) ? summaryMonth+'-01'
+        : viewPeriod==='year' && !date.startsWith(viewYear) ? viewYear+'-01-01' : date;
+      openEditor(title,fields,{date:initialDate},enter,form=>{
+        form.querySelector('[type="submit"]').textContent='继续';
+      });
+    }else void enter({}).catch(error=>toast(attendanceErrorText(error),'err'));
+  };
+  const openAttendanceVoice = () => {
+    const selectedTab=tab, selectedPeriod=period, selectedDate=date, selectedGrade=grade, selectedAll=allGrades;
+    const people=allGrades ? rosterTeachers.filter(isOnDuty) : teachers;
+    const cols=[{key:'class',label:'上课',type:'check'},{key:'sit',label:'坐班',type:'check'},
+      {key:'listen',label:'听课',type:'check'},{key:'research',label:'教研',type:'check'}];
+    voiceSheet({rows:people.map(t=>({teacher:t.name,subject:t.subject})),cols,dayParts:leaveDayParts(),
+      onApply:async items=>{
+        if(tab!==selectedTab || period!==selectedPeriod || date!==selectedDate || grade!==selectedGrade
+          || allGrades!==selectedAll || !isTopEditOpen(tab) || generating){
+          toast('登记范围已变化，请重新打开语音速记','warn');return;
+        }
+        try {
+          const stagedLeaves=leaveRecords.slice();
+          let count=0, leaveCount=0;
+          for(const item of items){
+            const matches=people.filter(t=>t.name===item.name && (!item.subject || t.subject===item.subject));
+            if(matches.length!==1)continue;
+            const teacher=matches[0];
+            if(leaveRecordOf(teacher) || stagedLeaves.some(record=>record.teacherId===teacher.id && record.start_date===date && record.status==='已批'))continue;
+            if(item.leave){
+              const part=['上午','下午'].includes(item.period)?item.period:'';
+              const days=Number(item.duration) || (part?0.5:1);
+              const duration=calculateLeaveDuration({start_date:date,end_date:date,duration_unit:'day',day_part:part,days:String(days)});
+              const id='voice:'+date+':'+teacher.id;
+              stagedLeaves.push({id,teacherId:teacher.id,grade:teacher.grade,
+                name:teacher.name,subject:teacher.subject,type:item.leaveType||'事假',
+                start_date:date,end_date:date,...duration,duration_manual:true,status:'已批'});
+              const teacherId=String(teacher.id);
+              if(!pendingRowLeaves.has(teacherId))pendingRowLeaves.set(teacherId,new Map());
+              pendingRowLeaves.get(teacherId).set(id,undefined);
+              stageMark(teacher,period,{mark:'u'});
+              leaveCount++;
+            }else{
+              const key=item.absent ? ({seat:'sit',class:'class',research:'research'}[tab]||'sit') : item.statusKey;
+              if(!GRID_STATE_PRIORITY.includes(key))continue;
+              stageMark(teacher,period,{mark:key+':'+(item.absent?'n':'y')});
+            }
+            count++;
+          }
+          if(!count){toast('没有可登记的记录，请核对姓名和已有请假','warn');return;}
+          if(leaveCount){await savePrefs({leaves:stagedLeaves});leaveRecords=stagedLeaves;allGradeView=null;}
+          paint();
+          toast('已暂存 '+count+' 条语音记录，点击「完成编辑」保存'+(count<items.length?'。其余记录请核对姓名和已有请假。':''),'ok');
+        } catch(error){toast(attendanceErrorText(error),'err');}
+      },
+    });
+  };
   /* 切页签/切查看周期后该走哪条加载路径：日视图的格子来自当天主表，
      切回按日得整页重载；月/年是累计视图，只要重取对应区间。 */
   const refreshView = async () => {
@@ -2968,8 +3062,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'</span></label>';
     const inlineTimeFilters = isRoster || isSummary ? '' : lessonRangeHtml + (hasPanelPeriodPicker ? '' : periodFieldHtml);
     const topActions = '<button type="button" class="aprd-reset-link" data-reset-filters>↻ 重置筛选</button>'
-      +'<button type="button" class="aprd-op aprd-add-btn" '+addAction+(!canWrite?' disabled':'')+'>＋ '+esc(addLabel)+'</button>'
-      +(isRoster?'':voiceButtonHtml(!canWrite||!grade))
+      +'<button type="button" class="aprd-op aprd-add-btn" '+addAction+(generating?' disabled':'')+'>＋ '+esc(addLabel)+'</button>'
+      +(isRoster?'':voiceButtonHtml(generating))
       +(isSummary?'<button type="button" class="aprd-op" data-summary-recalculate'+(!canWrite?' disabled':'')+'>按考勤重新统计</button>':'')
       +(tabCorner&&!rangeView?tabCorner:exportMenuHtml())+mainEditBtns;
     const periodLabel = period === 0 ? '全天' : (periodItems.find(p=>p.no===period)?.label || ('第'+period+'节'));
@@ -3169,8 +3263,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
     root.querySelector('#aprd-start')?.addEventListener('change',rememberPeriodTime);
     root.querySelector('#aprd-end')?.addEventListener('change',rememberPeriodTime);
-    root.querySelector('[data-add-record]')?.addEventListener('click',()=>{if(!busy&&!generating)openAddRecord();});
-    root.querySelector('[data-add-summary]')?.addEventListener('click',()=>{if(!busy&&!generating)openAddSummary();});
+    root.querySelector('[data-add-record]')?.addEventListener('click',()=>openQuickEntry('add',openAddRecord));
+    root.querySelector('[data-add-summary]')?.addEventListener('click',()=>openQuickEntry('add',openAddSummary));
     root.querySelector('[data-summary-import]')?.addEventListener('click',()=>{if(!generating)openSummaryImport();});
     root.querySelector('[data-summary-recalculate]')?.addEventListener('click',async()=>{
       const scope=summaryDraftKey();
@@ -3227,33 +3321,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         paint();
       });
     });
-    const voiceBtn=root.querySelector('[data-workspace-voice]');
-    if(voiceBtn)voiceBtn.onclick=()=>{
-      if(!grade)return;
-      if(tab==='roster' && allGrades && grades.length>1){
-        toast('请先选择语音登记所属的年级','warn');
-        root.querySelector('#aprd-grade')?.focus();
-        return;
-      }
-      const type=TYPE[tab]?tab:'seat';
-      const selectedTab=tab;
-      const selectedPeriod=period,selectedDate=date,selectedGrade=grade;
-      const cols=[{key:'class',label:'上课',type:'check'},{key:'sit',label:'坐班',type:'check'},{key:'listen',label:'听课',type:'check'},{key:'research',label:'教研',type:'check'}];
-      voiceSheet({rows:teachers.map(t=>({teacher:t.name,subject:t.subject})),cols,dayParts:leaveDayParts(),onApply:items=>{
-        if(tab!==selectedTab||period!==selectedPeriod||date!==selectedDate||grade!==selectedGrade){toast('日期、年级或节次已切换，请重新语音登记','warn');return;}
-        let count=0;
-        for(const item of items){
-          const matches=teachers.filter(t=>t.name===item.name&&(!item.subject||t.subject===item.subject));
-          if(matches.length!==1)continue;
-          const teacher=matches[0],key=item.leave?'leave':item.absent?({seat:'sit',class:'class',research:'research'}[type]):item.statusKey;
-          if(!['leave','class','sit','listen','research'].includes(key))continue;
-          updateTeacherGrid(getDraftRows(type),teacher,type,period,key,item.leave?(item.leaveType||'事假'):item.absent?'n':'y',{leaveRecords,date});count++;
-        }
-        if(!count){toast('没有可登记的语音记录','warn');return;}
-        tab=type;editingSheet=editKey(type);paint();toast('已应用 '+count+' 条语音记录'+(count<items.length?'，未匹配或同名记录请核对':''),'ok',5000);
-        scheduleAutoSave(type);
-      }});
-    };
+    root.querySelector('[data-workspace-voice]')?.addEventListener('click',()=>
+      openQuickEntry('voice',openAttendanceVoice));
     const searchInput = root.querySelector('#aprd-search');
     root.querySelector('#aprd-search-form')?.addEventListener('submit',event=>{
       event.preventDefault();
@@ -3306,7 +3375,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const existing=activeLeavesFor(leaveRecords,date,grade).find(x=>String(x.name||x.teacher||'').trim()===teacher.name);
       editLeaveRecord(existing,teacher);
     });
-    root.querySelector('[data-add]')?.addEventListener('click',event=>openCreateDialog(event.currentTarget));
+    root.querySelector('.aprd-top-actions [data-add]')?.addEventListener('click',()=>
+      openQuickEntry('add',()=>openCreateDialog(root.querySelector('.aprd-top-actions [data-add]'))));
     const rosterImportButton=root.querySelector('[data-roster-import]');
     if(rosterImportButton){
       rosterImportButton.type='button';
@@ -3363,7 +3433,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         paint();
       }catch(error){toast(error.message||'删除失败','err');}
     });
-    root.querySelector('[data-add-leave]')?.addEventListener('click',()=>editLeaveRecord(null,teachers[0]));
+    root.querySelector('[data-add-leave]')?.addEventListener('click',()=>
+      openQuickEntry('add',()=>editLeaveRecord(null,teachers[0])));
     root.querySelectorAll('[data-register-leave]').forEach(button=>button.onclick=()=>{
       if(busy||generating||tab!=='leave'||!isTopEditOpen('leave')||isRangeView('leave'))return;
       const teacher=teachers.find(item=>String(item.id)===button.dataset.registerLeave);
