@@ -2258,19 +2258,15 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const shown = view.leave
         ? {...view, class:'u', sit:'u', listen:'u', research:'u', listenStatus:'u', researchStatus:'u'}
         : view;
-      /* 状态格做成下拉样式（设计稿）：点一下按 空→√→×→空 循环。
-         用户 12-01 要求：未登记格子不再显示「空白」二字，留空即可；功能不变。 */
       const mark = (key,value) => {
         value = value === 'y' || value === 'n' ? value : 'u';
         const label = value === 'y' ? '√' : value === 'n' ? '×' : '';
-        const stateText = value === 'y' ? '正常' : value === 'n' ? '异常' : '未登记';
-        const aria = 'aria-label="'+esc(teacher.name+' '+({class:'上课',sit:'坐班',listen:'听课',research:'教研'}[key])+'：'+stateText)+'"';
-        /* 点格子接着「屏幕上这一格」往下循环，不能按合并前的原始值走：
-           五列互斥后别的状态已经被压成空白，按原始值点会变成点一下就出 ×。 */
-        const shownAttr = ' data-grid-value="'+value+'"';
+        const aria = 'aria-label="'+escAttr(teacher.name+' '+GRID_STATE_LABELS[key])+'"';
         if (!editableKey(key)) return label ? '<span class="aprd-mark '+value+'" '+aria+'>'+label+'</span>' : '';
-        return '<button type="button" class="aprd-select '+value+'" data-grid-person="'+esc(teacher.id)+'" data-grid-key="'+key+'"'+shownAttr+' '+aria
-          +'><span>'+label+'</span><i class="aprd-caret"></i></button>';
+        const options = [['u',''],['y','√'],['n','×']].map(([status,text])=>
+          '<option value="'+status+'"'+(status===value?' selected':'')+(status==='u'?' aria-label="清除状态"':'')+'>'+text+'</option>').join('');
+        return '<select class="aprd-select '+value+'" data-grid-person="'+escAttr(teacher.id)+'" data-grid-key="'+key
+          +'" data-grid-value="'+value+'" '+aria+'>'+options+'</select>';
       };
       const listen = shown.listenStatus || (shown.listen === true ? 'y' : shown.listen);
       const research = shown.researchStatus || (shown.research === true ? 'y' : shown.research);
@@ -3162,16 +3158,21 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const key = control.dataset.gridKey;
       const update = value => { beginSheetEdit(tab); updateWorksheet(teacher,tab,key,value); };
       const saveShared = async changes => {
-        if(generating || busy || control.disabled)return;
+        if(generating || busy || control.disabled){
+          if (control.dataset.gridValue) control.value=control.dataset.gridValue;
+          return;
+        }
         control.disabled=true;
+        control.setAttribute('aria-busy','true');
         try{await saveSharedAttendance(teacher,date,period,changes);}
         catch(error){toast(attendanceErrorText(error),'err');paint();}
-        finally{control.disabled=false;}
+        finally{control.disabled=false;control.removeAttribute('aria-busy');}
       };
-      if (GRID_STATE_PRIORITY.includes(key)) control.onclick = () => {
-        const value=nextTriState(control.dataset.gridValue);
+      if (GRID_STATE_PRIORITY.includes(key)) control.addEventListener('change', () => {
+        const value=control.value;
+        if (value===control.dataset.gridValue) return;
         return saveShared({mark:value==='u'?'u':key+':'+value});
-      };
+      });
       else if (key === 'remark') control.addEventListener('change', () =>
         saveShared({remark:String(control.value??'').trim()}));
       else if (key === 'leave') control.addEventListener('change', async () => {
