@@ -97,7 +97,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   let manualPeriod = false;
   let orgDepartments = [], orgSubjects = [];
   let isComposingSearch = false;
-  let teachers = [], allTeachers = [], tables = [], details = {}, leaveRecords = [], prefs = {};
+  let teachers = [], allTeachers = [], details = {}, leaveRecords = [], prefs = {};
   let timetableSettings = {}, timetableCourses = [], timetablePeriods = [], periodTimeEdits = {};
   let generating = false, editingSheet = '', rosterEditing = false;
   /* 坐班/上课/教研/请假/汇总表默认只读、操作区全部上移；仅在编辑模式开放新建、修改、删除及确认生成。 */
@@ -123,7 +123,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
      汇总表例外：它的「按月」一直是可编辑可生成的月快照，只有「按年」退成只读累计。 */
   let viewPeriod = 'day', summaryMonth = date.slice(0,7), viewYear = date.slice(0,4);
   const viewPeriodFieldIds = {day:'aprd-date',month:'aprd-summary-month',year:'aprd-view-year'};
-  let monthly = null, rangeState = null, allGradeView = null;
+  let monthly = null, rangeState = null, allGradeView = null, dailyView = null;
   const allGradeCache = { cache:new Map(), allGradeView:true };
   const isAllGradeSheet = () => allGrades && tab!=='roster';
   const summaryDrafts = new Map();
@@ -230,7 +230,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     monthly=state;
     paint();
     try {
-      const tables = await api.get('/attendance',{grade:selectedGrade,month,include_rows:'1'});
+      const tables = await exportQuery(allGradeCache,selectedGrade,{range:'month',month});
       if(monthly!==state) return;
       const {start} = attendanceSummaryMonthBounds(month);
       state.table=keeperForDailySlot(tables,start,selectedGrade,'seat');
@@ -258,7 +258,6 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(!grades.includes(grade))grade=grades[0] || '';
       allTeachers = rosterTeachers.filter(t=>t.grade===grade);
       teachers = allTeachers.filter(t => Number(t.active ?? 1) === 1);
-      tables = grade ? await api.get('/attendance',{grade,sheet_date:date}) || [] : [];
       const userSettings = objectValue(me.user?.settings ?? me.settings);
       timetableSettings = objectValue(userSettings.timetable);
       timetableCourses = Array.isArray(courses) ? courses : [];
@@ -277,14 +276,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         }
       }
       leaveRecords = Array.isArray(prefs.leaves) ? prefs.leaves : [];
-      details = {};
-      for (const type of ['seat','class','research']) {
-        const t = tables.find(x => (x.sheet_type || x.kind) === type && !x.deleted_at);
-        if (t) details[type] = await api.get('/attendance/'+t.id);
-      }
       allGradeCache.cache.clear();
-      allGradeView = null;
-      if(isAllGradeSheet())paint();
+      allGradeView=null;rangeState=null;monthly=null;dailyView=null;
+      details={};
+      if(isAllGradeSheet() || tab==='roster')paint();
+      else if(viewPeriod==='day')await loadDailyView();
       else if(isRangeView(tab))await loadRange();
       else if(isMonthlySummary(tab))await loadMonth();
       else paint();
@@ -1795,7 +1791,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
     return [...merged.values()].map((row,index)=>({...row,serial:index+1}));
   };
-  const buildExportSelection = async (session, selection) => {
+  const buildExportSelection = async (session, selection, stillNeeded = () => true) => {
     const {type,range}=selection;
     const {title,fileBase}=exportNames(selection);
     const showSharedGrid = session.allGradeView && range==='day' && (type==='class'||type==='research');
@@ -1841,6 +1837,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       return {fileBase,watermark,grid,recordIds};
     }
     for(const selectedGrade of selectedGrades){
+      if(!stillNeeded())return null;
       const list=people.filter(person=>person.grade&&(selection.grade ? sameGrade(person.grade,selectedGrade) : person.grade===selectedGrade)&&Number(person.active??1)===1);
       const gradeLeaves = scopedLeaves.filter(record => {
         if (!record.grade) return false;
@@ -1855,8 +1852,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         const months=range==='month'?[selection.month] : Array.from({length:12},(_,index)=>selection.year+'-'+String(index+1).padStart(2,'0'));
         const chunks=[];
         for(let index=0;index<months.length;index+=3){
+          if(!stillNeeded())return null;
           chunks.push(...await Promise.all(months.slice(index,index+3).map(async month=>{
             const tables=await exportQuery(session,selectedGrade,{range:'month',month});
+            if(!stillNeeded())return [];
             if(!session.allGradeView && type==='summary' && tab==='summary' && months.length===1 && selectedGrade===grade && month===summaryMonth && isMonthlySummary(tab) && !monthly?.loading && !monthly?.error){
               return summaryRows().filter(row=>list.some(person=>row.teacherId!=null ? String(row.teacherId)===String(person.id)
                 : row.name===person.name && (!row.subject||row.subject===person.subject)));
@@ -1864,6 +1863,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
             return summarizeAttendanceMonth({month,grade:selectedGrade,teachers:list,tables,leaveRecords:gradeLeaves});
           })));
         }
+        if(!stillNeeded())return null;
         const summary=mergeExportMonths(chunks).filter(RANGE_FILTER[type]||(()=>true));
         const statusFields={seat:SUMMARY_COUNT_FIELDS,class:SUMMARY_COUNT_FIELDS.filter(([key])=>['classes','listens'].includes(key)),research:SUMMARY_COUNT_FIELDS.filter(([key])=>key==='research')};
         if(type==='summary'){
@@ -1878,6 +1878,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         continue;
       }
       const data=await getExportDay(session,selectedGrade,selection);
+      if(!stillNeeded())return null;
       const current=!session.allGradeView && selectedGrade===grade && start===date && (type==='summary'||selectedPeriod===period) && viewPeriod==='day';
       const stored=objectValue(data[TYPE[type]||'seat']?.meta).workspace_results?.[type==='summary'?'summary':type+':'+selectedPeriod];
       const stale = TYPE[type] && summaryCorrectionTime(data.seat?.rows, selectedPeriod) > (Date.parse(stored?.confirmed_at) || 0);
@@ -2777,7 +2778,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     });
   };
   const openQuickEntry = (kind,action) => {
-    if (busy || generating) {
+    if (busy || generating || dailyView?.loading && !allGrades && dailyView.key===dailyKey()) {
       toast('表格正在更新，请稍候','warn');
       return;
     }
@@ -2870,11 +2871,30 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       },
     });
   };
-  /* 切页签/切查看周期后该走哪条加载路径：日视图的格子来自当天主表，
-     切回按日得整页重载；月/年是累计视图，只要重取对应区间。 */
+  const dailyKey = () => grade+'|'+date;
+  const loadDailyView = async () => {
+    const key=dailyKey();
+    if(dailyView?.key===key){
+      paint();
+      return;
+    }
+    const state={key,loading:true,error:''};
+    dailyView=state;
+    details={};
+    paint();
+    try {
+      const next=grade ? await getExportDay(allGradeCache,grade,{range:'day',date}) : {};
+      if(dailyView===state && key===dailyKey())details=next;
+    }catch(error){
+      state.error=attendanceErrorText(error);
+    }finally{
+      state.loading=false;
+      if(dailyView===state && key===dailyKey() && viewPeriod==='day' && !isAllGradeSheet())paint();
+    }
+  };
   const refreshView = async () => {
-    if (viewPeriod==='day') await load();
-    else if (isAllGradeSheet()) paint();
+    if (isAllGradeSheet() || tab==='roster') paint();
+    else if (viewPeriod==='day') await loadDailyView();
     else if (isRangeView(tab)) await loadRange();
     else if (isMonthlySummary(tab)) await loadMonth();
     else paint();
@@ -2891,17 +2911,22 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const state = { key:rangeKey(), loading:true, error:'', rows:[] };
     rangeState = state;
     paint();
-    const selectedGrade = grade, roster = teachers, leaves = leaveRecords;
+    const selectedGrade = grade, roster = teachers, leaves = leaveRecords, months=rangeMonths();
+    const stillNeeded=()=>rangeState===state && !isAllGradeSheet() && isRangeView(tab) && rangeKey()===state.key;
     try {
-      const chunks = await Promise.all(rangeMonths().map(month =>
-        api.get('/attendance', { grade:selectedGrade, month, include_rows:'1' })));
-      if (rangeState !== state || grade !== selectedGrade) return;
-      state.rows=mergeExportMonths(rangeMonths().map((month,index)=>
+      const chunks=[];
+      for(let index=0;index<months.length;index+=3){
+        if(!stillNeeded())return;
+        chunks.push(...await Promise.all(months.slice(index,index+3).map(month=>
+          exportQuery(allGradeCache,selectedGrade,{range:'month',month}))));
+      }
+      if(!stillNeeded())return;
+      state.rows=mergeExportMonths(months.map((month,index)=>
         summarizeAttendanceMonth({month,grade:selectedGrade,teachers:roster,tables:chunks[index],leaveRecords:leaves})));
     } catch (error) {
       if (rangeState === state) state.error = attendanceErrorText(error);
     } finally {
-      if (rangeState === state) { state.loading = false; paint(); }
+      if (rangeState === state) { state.loading = false; if(stillNeeded())paint(); }
     }
   };
   /* 上课表和教研表只列有对应累计记录的人。 */
@@ -2965,8 +2990,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if (allGradeView?.key !== key) {
       const state = { key, data:null, error:'' };
       allGradeView = state;
-      buildExportSelection(allGradeCache, exportDefaults()).then(({grid,recordIds,missingStatusRows,editTeacherIds}) => {
-        state.data = {...splitAttendanceExportGrid(grid),recordIds,missingStatusRows,editTeacherIds};
+      const stillNeeded=()=>allGradeView===state && isAllGradeSheet() && allGradeSelectionKey()===key;
+      buildExportSelection(allGradeCache,exportDefaults(),stillNeeded).then(result=>{
+        if(!result || !stillNeeded())return;
+        const {grid,recordIds,missingStatusRows,editTeacherIds}=result;
+        state.data={...splitAttendanceExportGrid(grid),recordIds,missingStatusRows,editTeacherIds};
       }).catch(error => {
         state.error = attendanceErrorText(error);
       }).finally(() => {
@@ -3013,18 +3041,22 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const renderPage = () => {
     const rangeView = isRangeView(tab);
     const allGradeSheet = isAllGradeSheet();
-    const batch = allGradeSheet ? '' : rangeView ? rangeBatchHtml() : (TYPE[tab] ? batchBarHtml(tab) : '');
+    const dailyState=!allGradeSheet && tab!=='roster' && viewPeriod==='day' && dailyView?.key===dailyKey()?dailyView:null;
+    const batch = allGradeSheet || dailyState?.loading || dailyState?.error ? '' : rangeView ? rangeBatchHtml() : (TYPE[tab] ? batchBarHtml(tab) : '');
     const periodItems = DEFAULT_PERIODS;
     /* 月汇总还在加载时 builder 会提前返回，不会交右上角的操作，所以每次重新渲染先清空。 */
     tabCorner = '';
     topToolbar = '';
     topMeta = '';
-    const content = allGradeSheet ? allGradeGridHtml() : isRangeView(tab) ? rangeHtml(tab)
+    const content = dailyState?.loading ? '<div class="aprd-empty" role="status">正在加载当天考勤…</div>'
+      : dailyState?.error ? '<div class="aprd-empty" role="alert">'+esc(dailyState.error)
+        +' <button type="button" class="aprd-op" data-day-retry>重新加载</button></div>'
+      : allGradeSheet ? allGradeGridHtml() : isRangeView(tab) ? rangeHtml(tab)
       : ['roster','seat','class','research'].includes(tab)?rosterHtml(tab):tab==='leave'?leaveHtml():summaryHtml();
     const periodRange = resolvePeriodRange(period);
     const byMonth = viewPeriod==='month', byYear = viewPeriod==='year';
     const isRoster=tab==='roster';
-    const locked=allGradeSheet || rangeView || (isMonthlySummary(tab) && (monthly?.key!==monthKey() || monthly.loading || monthly.error));
+    const locked=dailyState?.loading || dailyState?.error || allGradeSheet || rangeView || (isMonthlySummary(tab) && (monthly?.key!==monthKey() || monthly.loading || monthly.error));
     const title=TABS.find(([id])=>id===tab)[1];
     const departments=[...new Set([...orgDepartments.map(item=>item.name),...rosterTeachers.map(deptOf),...Object.values(prefs.departments||{}).flat()].filter(Boolean))];
     const options=(values,selected)=>values.map(([value,label])=>'<option value="'+esc(value)+'"'
@@ -3119,8 +3151,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(target!=='roster')rosterEditing=false;
       tab=target;
       syncCurrentPeriod();
-      if(viewPeriod==='day')paint();
-      else await refreshView();
+      await refreshView();
     };
     root.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>switchTable(button.dataset.tab));
     const tableTypeSelect=root.querySelector('#aprd-table-type');
@@ -3138,9 +3169,14 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(busy||generating||!maySwitch()||!await flushBeforeSwitch())return;
       allGrades=!target;leaveOnlyDate=date;
       if(allGrades&&!isRoster){editingSheet='';topEditTab='';paint();}
-      else if(target&&target!==grade){grade=target;await load({matchPeriod:true});}
-      else if(!isRoster && viewPeriod!=='day')await refreshView();
-      else paint();
+      else if(target&&target!==grade){
+        grade=target;
+        allTeachers=rosterTeachers.filter(teacher=>teacher.grade===grade);
+        teachers=allTeachers.filter(teacher=>Number(teacher.active??1)===1);
+        syncCurrentPeriod();
+        await refreshView();
+      }
+      else await refreshView();
     };
     const resetFiltersBtn=root.querySelector('[data-reset-filters]');
     if(resetFiltersBtn)resetFiltersBtn.onclick=async()=>{
@@ -3150,7 +3186,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       search='';subject='';department='';allGrades=true;viewPeriod='day';manualPeriod=false;
       summaryMonth=today.slice(0,7);viewYear=today.slice(0,4);leaveOnlyDate=today;
       editingSheet='';topEditTab='';rosterEditing=false;
-      if(date!==today){date=today;await load({matchPeriod:true});}
+      if(date!==today){date=today;syncCurrentPeriod();await refreshView();}
       else {syncCurrentPeriod();paint();}
     };
     root.querySelector('[data-roster-edit-toggle]')?.addEventListener('click',()=>{
@@ -3167,7 +3203,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if(isTopEditTab(tab)){
       const tabName=TABS.find(([id])=>id===tab)?.[1]||'';
       root.querySelector('[data-'+tab+'-edit-toggle]')?.addEventListener('click',async()=>{
-        if(generating || isRangeView(tab) || (isAllGradeSheet() && !canEditDailyRows(tab)))return;
+        if(generating || dailyState?.loading || dailyState?.error || isRangeView(tab) || (isAllGradeSheet() && !canEditDailyRows(tab)))return;
         if(!isTopEditOpen(tab)){
           if((tab==='leave'||tab==='summary') && confirmedResult(tab))editingSheet=editKey(tab);
           topEditTab=tab;
@@ -3189,7 +3225,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const dateInput=root.querySelector('#aprd-date');
     if(dateInput)dateInput.onchange=async e=>{
       if(busy||generating||!e.target.value||!maySwitch()||!await flushBeforeSwitch()){e.target.value=date;return;}
-      date=e.target.value;summaryMonth=date.slice(0,7);leaveOnlyDate=date;manualPeriod=false;await load({matchPeriod:true});
+      date=e.target.value;summaryMonth=date.slice(0,7);leaveOnlyDate=date;manualPeriod=false;
+      syncCurrentPeriod();await refreshView();
     };
     const periodInput=root.querySelector('#aprd-period');
     if(periodInput)periodInput.onchange=async e=>{if(busy||generating||!maySwitch()||!await flushBeforeSwitch()){e.target.value=String(period);return;}period=Number(e.target.value);manualPeriod=true;paint();};
@@ -3197,6 +3234,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(busy||generating)return;
       const target=['day','month','year'].includes(next)?next:'day';
       if(target===viewPeriod || !maySwitch())return;
+      allGradeView=null;
       if(target==='day'&&!await flushBeforeSwitch())return;
       viewPeriod=target;
       syncCurrentPeriod();
@@ -3206,8 +3244,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     root.querySelectorAll('[data-view-period]').forEach(btn=>btn.onclick=async()=>{
       if(busy||generating)return;
       const target=btn.dataset.viewPeriod;
-      if(target!==viewPeriod)await switchViewPeriod(target);
-      if(!hasPanelPeriodPicker || viewPeriod!==target)return;
+      if(target!==viewPeriod){void switchViewPeriod(target);return;}
+      if(!hasPanelPeriodPicker)return;
       const field=root.querySelector('#'+viewPeriodFieldIds[target]);
       field?.focus();
       try { field?.showPicker?.(); }
@@ -3227,10 +3265,13 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
     const monthInput=root.querySelector('#aprd-summary-month');
     if(monthInput)monthInput.onchange=async e=>{
-      if(busy||generating||!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){e.target.value=summaryMonth;return;}
+      if(busy||generating||!maySwitch()||!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){e.target.value=summaryMonth;return;}
       summaryMonth=e.target.value;
       await refreshView();
     };
+    root.querySelector('[data-day-retry]')?.addEventListener('click',()=>{
+      dailyView=null;void loadDailyView();
+    });
     root.querySelector('[data-summary-retry]')?.addEventListener('click',loadMonth);
     root.querySelector('[data-range-retry]')?.addEventListener('click',loadRange);
     root.querySelector('[data-all-grade-retry]')?.addEventListener('click',()=>{
