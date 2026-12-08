@@ -109,6 +109,9 @@ const packRelatedPeople = (substitutePerson, originalTeacher = '', originalClass
   };
   return value.substitute_person || value.original_teacher || value.original_class ? JSON.stringify(value) : null;
 };
+const rowSubject = (row) => String(row.subject || '').trim();
+const rowGrade = (row) => normGrade(row.grade) || inferGrade(row.class_name);
+const rowClass = (row) => normClass(row.class_name, rowGrade(row));
 const rowMonth = (row) => row.class_month || parseMonth(row.class_time);
 const monthLabel = (key) => {
   const parts = String(key || '').split('-');
@@ -197,6 +200,10 @@ export async function renderClassRecords(root) {
         .cr-kpi-label{font-size:12px;color:var(--text-3,#86909c);font-weight:600}
         .cr-kpi-number{font-size:29px;line-height:1.25;font-weight:750;letter-spacing:-.03em;color:var(--text,#1d2129);margin-top:8px;font-variant-numeric:tabular-nums}
         .cr-kpi-foot{font-size:11px;color:var(--text-3,#86909c);margin-top:5px}
+        .cr-subject-summary{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+        .cr-subject-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}
+        .cr-subject-stat{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 14px;padding:11px 14px;border:1px solid var(--line,#e5e6eb);border-radius:9px;background:var(--card,#fff);font-size:13px}
+        .cr-subject-stat span{color:var(--text-2,#4e5969);font-variant-numeric:tabular-nums}
         .cr-records-section{display:flex;flex-direction:column;gap:12px;min-width:0}
         .cr-records-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:0}
         .cr-records-head h3{margin:0;font-size:18px;font-weight:750;color:var(--text,#1d2129)}
@@ -308,6 +315,10 @@ export async function renderClassRecords(root) {
           <div class="cr-kpi-card substituted"><div class="cr-kpi-label">别人代我上课</div><div class="cr-kpi-number" id="cr-month-subme">0</div><div class="cr-kpi-foot">请其他老师代的课</div></div>
           <div class="cr-kpi-card swap"><div class="cr-kpi-label">换课</div><div class="cr-kpi-number" id="cr-month-swap">0</div><div class="cr-kpi-foot">课程调整与换课记录</div></div>
         </div>
+        <div class="cr-subject-summary">
+          <div class="cr-section-title" id="cr-subject-title">月度学科统计</div>
+          <div class="cr-subject-grid" id="cr-subject-grid" role="list" aria-labelledby="cr-subject-title"></div>
+        </div>
       </section>
 
       <section class="cr-records-section">
@@ -317,7 +328,8 @@ export async function renderClassRecords(root) {
         </div>
         <div class="cr-filter-bar">
           <select id="cr-filter-subject" aria-label="按学科筛选"><option value="">全部学科</option></select>
-          <select id="cr-filter-class" aria-label="按年级班级筛选"><option value="">全部年级班级</option></select>
+          <select id="cr-filter-grade" aria-label="按年级筛选"><option value="">全部年级</option></select>
+          <select id="cr-filter-class" aria-label="按班级筛选"><option value="">全部班级</option></select>
           <select id="cr-filter-type" aria-label="按上课类型筛选">
             <option value="">全部上课类型</option>
             ${TYPES.map(([v, t]) => '<option value="' + esc(v) + '">' + esc(t) + '</option>').join('')}
@@ -375,23 +387,42 @@ export async function renderClassRecords(root) {
     q('#cr-month-fee').textContent = '课时费合计 ¥' + money(fee);
     q('#cr-export').textContent = '导出' + monthLabel(month) + '统计';
 
+    const subjectTotals = new Map(['信息', '特色课'].map(name => [name, { count: 0, amount: 0 }]));
+    for (const row of monthRows) {
+      const name = rowSubject(row) || '未填写学科';
+      const total = subjectTotals.get(name) || { count: 0, amount: 0 };
+      total.count += 1;
+      total.amount += Number(row.amount) || 0;
+      subjectTotals.set(name, total);
+    }
+    q('#cr-subject-grid').innerHTML = [...subjectTotals].map(([name, total]) =>
+      '<div class="cr-subject-stat" role="listitem"><strong>' + esc(name) + '</strong><span>'
+      + total.count + ' 次 · ¥' + money(total.amount) + '</span></div>').join('');
+
     const updateOptions = (selector, label, values) => {
       const select = q(selector);
       const current = select.value;
       select.innerHTML = '<option value="">' + esc(label) + '</option>' + values.map((value) => '<option value="' + esc(value) + '">' + esc(value) + '</option>').join('');
       if (values.includes(current)) select.value = current;
     };
-    updateOptions('#cr-filter-subject', '全部学科', [...new Set(rows.map((r) => String(r.subject || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')));
-    updateOptions('#cr-filter-class', '全部年级班级', [...new Set(rows.map((r) => normClass(r.class_name, r.grade)))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true })));
+    const distinct = (values) => [...new Set(values.filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true }));
+    updateOptions('#cr-filter-subject', '全部学科', distinct(rows.map(rowSubject)));
+    const grades = distinct(rows.map(rowGrade));
+    updateOptions('#cr-filter-grade', '全部年级', [...GRADE_OPTIONS.filter(g => grades.includes(g)),
+      ...grades.filter(g => !GRADE_OPTIONS.includes(g))]);
+    const grade = q('#cr-filter-grade').value;
+    const gradeRows = grade ? rows.filter(row => rowGrade(row) === grade) : rows;
+    updateOptions('#cr-filter-class', '全部班级', distinct(gradeRows.map(rowClass)));
 
     const subject = q('#cr-filter-subject').value;
     const className = q('#cr-filter-class').value;
     const type = q('#cr-filter-type').value;
     const keyword = q('#cr-search').value.trim().toLowerCase();
-    const filtered = rows.filter((r) => {
-      if (rowMonth(r) !== month) return false;
-      if (subject && r.subject !== subject) return false;
-      if (className && normClass(r.class_name, r.grade) !== className) return false;
+    const filtered = monthRows.filter((r) => {
+      if (subject && rowSubject(r) !== subject) return false;
+      if (grade && rowGrade(r) !== grade) return false;
+      if (className && rowClass(r) !== className) return false;
       if (type && normalizeTypeKey(r.class_type) !== normalizeTypeKey(type)) return false;
       if (keyword) {
         const people = parseRelatedPeople(r.related_person, r.class_type);
@@ -648,9 +679,10 @@ export async function renderClassRecords(root) {
   };
   q('#cr-month-input').onchange = (e) => setMonth(e.target.value);
   quick.onchange = () => { if (quick.value) setMonth(quick.value); };
-  ['#cr-filter-subject', '#cr-filter-class', '#cr-filter-type'].forEach((selector) => { q(selector).onchange = () => { page = 1; paint(); }; });
+  const filterSelectors = ['#cr-filter-subject', '#cr-filter-grade', '#cr-filter-class', '#cr-filter-type'];
+  filterSelectors.forEach((selector) => { q(selector).onchange = () => { page = 1; paint(); }; });
   q('#cr-search').oninput = () => { page = 1; paint(); };
-  q('#cr-filter-reset').onclick = () => { q('#cr-filter-subject').value = ''; q('#cr-filter-class').value = ''; q('#cr-filter-type').value = ''; q('#cr-search').value = ''; page = 1; paint(); };
+  q('#cr-filter-reset').onclick = () => { filterSelectors.forEach(selector => { q(selector).value = ''; }); q('#cr-search').value = ''; page = 1; paint(); };
   q('#cr-page-size').onchange = () => { pageSize = Number(q('#cr-page-size').value) || 10; page = 1; paint(); };
   q('#cr-page-prev').onclick = () => { page = Math.max(1, page - 1); paint(); };
   q('#cr-page-next').onclick = () => { page += 1; paint(); };
