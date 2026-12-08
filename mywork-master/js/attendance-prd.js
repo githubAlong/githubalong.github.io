@@ -103,8 +103,18 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const TOP_CONTROL_TABS = new Set([...TOP_EDIT_TABS, 'roster']);
   const isTopControlsTab = type => TOP_CONTROL_TABS.has(type);
   let topEditTab = '';
+  const pendingMarks = new Map();
+  const pendingDrafts = new Map();
+  const pendingActions = new Map();
+  let pendingPrefs = {};
+  const hasEdits = () => pendingMarks.size || pendingDrafts.size || pendingActions.size
+    || Object.keys(pendingPrefs).length || (topEditTab==='summary' && summaryDrafts.has(summaryDraftKey()));
+  const maySwitch = () => {
+    if (!hasEdits()) return true;
+    toast('请先完成编辑或取消当前修改','warn');
+    return false;
+  };
   const isTopEditOpen = type => topEditTab === type;
-  let seatEditSnapshot = null;
   /* 查看周期：日 = 当天逐节录入；月 / 年 = 每人一行累计、只读回看，六张表共用同一个开关。
      汇总表例外：它的「按月」一直是可编辑可生成的月快照，只有「按年」退成只读累计。 */
   let viewPeriod = 'day', summaryMonth = date.slice(0,7), viewYear = date.slice(0,4);
@@ -250,7 +260,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       timetableCourses = Array.isArray(courses) ? courses : [];
       timetablePeriods = Array.isArray(periods) ? periods : [];
       if (matchPeriod) syncCurrentPeriod();
-      prefs = objectValue(userSettings.attendanceWorkspace);
+      prefs = {...objectValue(userSettings.attendanceWorkspace),...pendingPrefs};
       if (!prefs.hireDateReset20250901) {
         const existingMeta = prefs.teacherMeta && typeof prefs.teacherMeta === 'object' ? prefs.teacherMeta : null;
         const needsUpdate = existingMeta && Object.values(existingMeta).some(item =>
@@ -308,6 +318,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   };
   const savePrefs = async (patch) => {
     const next = {...prefs,...patch};
+    if (!generating && (rosterEditing || isTopEditOpen(tab))) {
+      Object.assign(pendingPrefs,patch);
+      prefs=next;
+      return;
+    }
     const result = await api.patch('/me',{settings:{attendanceWorkspace:next}});
     prefs = result?.user?.settings?.attendanceWorkspace || next;
   };
@@ -652,7 +667,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
   };
   /* 在请假总表里改/删同步记录时，把表格格子一起改掉，避免下次回填又冒出来。 */
-  const setGridLeaveMark = (record, leaveType, leaveTime=null) => queueSave(async () => {
+  const setGridLeaveMark = (record, leaveType, leaveTime=null) => {
+    if (!generating && isTopEditOpen(tab)) {
+      if(record?.source==='grid')pendingActions.set('leave:'+record.id,()=>setGridLeaveMark(record,leaveType,leaveTime));
+      return Promise.resolve();
+    }
+    return queueSave(async () => {
     if(record?.source!=='grid')return;
     const type=['seat','class','research'].find(item=>String(details[item]?.id)===String(record.source_table));
     const atPeriod=String(record.source_period??'');
@@ -669,7 +689,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       details[type]={...table,rows};
       draftCache.delete([grade,date,atPeriod,type].join('|'));
     }
-  });
+    });
+  };
   const persistDraft = async (type,{reload=true,key:overrideKey=null}={}) => queueSave(async () => {
     /* overrideKey：自动保存可能在用户切了日期/节次之后才触发，必须写回点击时
        那张草稿，否则会把改动写进新节次的空草稿里、旧改动丢掉。 */
@@ -706,6 +727,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     catch(error){toast(attendanceErrorText(error),'err',4000);return false;}
   };
   const scheduleAutoSave = type => {
+    if (isTopEditOpen(tab)) {
+      pendingDrafts.set(draftKey(type),type);
+      return;
+    }
     clearTimeout(autoSaveTimer);
     pendingAutoSave={type,key:draftKey(type)};
     autoSaveTimer=setTimeout(()=>{void flushBeforeSwitch();},350);
@@ -763,6 +788,46 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     editingSheet='';
     paint();
     toast(SHEET_LABELS[type]+'已确认生成 · '+grade+' · '+(isMonthlySummary(type)?summaryMonth:date),'ok',4000);
+  };
+  const finishEditing = async type => {
+    if (generating || busy) return;
+    root.querySelector(':focus')?.blur?.();
+    generating=true;
+    paint();
+    try {
+      for (const [key,draftType] of pendingDrafts) {
+        await persistDraft(draftType,{reload:false,key});
+        pendingDrafts.delete(key);
+      }
+      if (Object.keys(pendingPrefs).length) {
+        await savePrefs(pendingPrefs);
+        pendingPrefs={};
+      }
+      for (const [key,action] of pendingActions) {
+        await action();
+        pendingActions.delete(key);
+      }
+      const groups=new Map();
+      for (const [key,entry] of pendingMarks) {
+        const scope=JSON.stringify([entry.teacher.grade,entry.selectedDate]);
+        if(!groups.has(scope))groups.set(scope,[]);
+        groups.get(scope).push([key,entry]);
+      }
+      for (const entries of groups.values()) {
+        await saveSharedAttendance(entries.map(([,entry])=>entry),TYPE[type]?type:null);
+        for (const [key] of entries) pendingMarks.delete(key);
+      }
+      draftCache.clear();
+      await load();
+      if(type!=='roster' && !allGrades) {
+        editingSheet=editKey(type);
+        await generateTable(type);
+      }
+      rosterEditing=false;topEditTab='';editingSheet='';
+      paint();
+      toast('修改已保存并同步','ok');
+    } catch(error){toast(attendanceErrorText(error),'err');}
+    finally {generating=false;paint();}
   };
   /* 学科清单独立存储（prefs.subjectLists[年级]），再并上名册里实际用到的学科：
      刚新增、还没挂老师的学科也要能在筛选和登记表单里选到。 */
@@ -846,6 +911,13 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
           savedName=normalizeSubject(values.name);
           if(!savedName)throw new Error('请输入有效的科目名称');
           await api.post('/org/subjects',{name:savedName});
+        }else if(rosterEditing){
+          const name=normalizeTeacherName(values.name),subject=normalizeSubject(values.subject);
+          if(!name || !subject || !values.grade)throw new Error('请填写有效的姓名、归属年级和学科');
+          pendingActions.set('new-teacher:'+JSON.stringify([values.grade,name,subject]),()=>saveTeacherFromDialog(values));
+          dialog.close();
+          toast('教师已暂存，点击「完成编辑」保存','ok');
+          return;
         }else savedName=await saveTeacherFromDialog(values);
         dialog.close();
         toast('已保存「'+savedName+'」','ok');
@@ -1491,7 +1563,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       });
       if(tab==='summary' && who) summaryDrafts.delete(who.grade+'|'+date);
       editConfirmedSheet();
-      await load();
+      if(isTopEditOpen(tab)) {allGradeView=null;paint();}
+      else await load();
     }, form=>{
       const {duration_unit:unit,start_date:start,end_date:end,start_time:from,end_time:to,day_part:part,days:manual}=form.elements;
       let inheritedAmount=manual.value!=='';
@@ -2028,6 +2101,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     return { cleared, owners };
   };
   const saveClearedGridOwners = async owners => {
+    if (isTopEditOpen(tab)) {
+      for (const owner of owners) scheduleAutoSave(owner);
+      return;
+    }
     try {
       for (const owner of owners) await persistDraft(owner, { reload: false });
     } catch (error) {
@@ -2041,7 +2118,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     await saveClearedGridOwners(owners);
     const names = cleared.map(item => SHEET_LABELS[item.type] + '的' + GRID_STATE_LABELS[item.key]);
     toast(teacher.name + '：已清掉' + names.join('、') + '，本时段只保留' + GRID_STATE_LABELS[key]
-      + '（' + [...owners].map(owner => SHEET_LABELS[owner]).join('、') + '有未确认变更，点确认生成后同步）', 'warn', 6000);
+      + '（' + [...owners].map(owner => SHEET_LABELS[owner]).join('、') + '有未确认变更，点完成编辑后同步）', 'warn', 6000);
   };
   /* 请假和四个勾选项也互斥：选了请假类型，本时段勾过的一律清掉，
      不然请假记录还在、勾也留着，导出会把两样都算上。
@@ -2109,15 +2186,13 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
     return '<button type="button" class="primary aprd-add-btn" '+action+(locked||addButtonLocked(type)?' disabled':'')+'>＋ '+esc(label)+'</button>';
   };
-  const generateButtonHtml = locked => '<button type="button" class="primary" data-generate'
-    +(locked||generating?' disabled':'')+'>'+(tab==='roster'?'✓ 确定':'确认生成')+'</button>';
   const editButtonHtml = () => '';
   const sheetStatusHtml = (type,locked,statusNote) => {
     /* 加载中的月度快照也要禁写，但它不是「只读累计」，状态别说成回看。 */
     if(locked)return '<span class="aprd-filter-count" role="status">'+esc(statusNote||rangeLabel()+'累计 · 只读回看')+'</span>';
     const confirmed=confirmedResult(type), editing=isEditing(type);
     const draft=type==='summary' && summaryDrafts.has(summaryDraftKey());
-    const status=editing?'编辑中 · 修改后点确认生成':draft||!confirmed?'待确认':'';
+    const status=editing?'编辑中 · 修改后点完成编辑':draft||!confirmed?'待确认':'';
     return status?'<span class="aprd-filter-count" role="status">'+status+'</span>':'';
   };
   const countOf = value => String(Number(value) || 0);
@@ -2263,10 +2338,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         const label = value === 'y' ? '√' : value === 'n' ? '×' : '';
         const aria = 'aria-label="'+escAttr(teacher.name+' '+GRID_STATE_LABELS[key])+'"';
         if (!editableKey(key)) return label ? '<span class="aprd-mark '+value+'" '+aria+'>'+label+'</span>' : '';
-        const options = [['u',''],['y','√'],['n','×']].map(([status,text])=>
-          '<option value="'+status+'"'+(status===value?' selected':'')+(status==='u'?' aria-label="清除状态"':'')+'>'+text+'</option>').join('');
-        return '<select class="aprd-select '+value+'" data-grid-person="'+escAttr(teacher.id)+'" data-grid-key="'+key
-          +'" data-grid-value="'+value+'" '+aria+'>'+options+'</select>';
+        return statusButton(teacher,key,value);
       };
       const listen = shown.listenStatus || (shown.listen === true ? 'y' : shown.listen);
       const research = shown.researchStatus || (shown.research === true ? 'y' : shown.research);
@@ -2299,7 +2371,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       })();
       /* 备注列直接用行内输入框，默认空白，点进去就能写（用户 11-15 要求）。 */
       const remark = editable
-        ? '<input type="text" class="aprd-note-input" data-grid-person="'+esc(teacher.id)+'" data-grid-key="remark" value="'+escAttr(state.remark||'')+'" placeholder="备注" aria-label="'+escAttr(teacher.name+' 备注')+'">'
+        ? '<input type="text" class="aprd-note-input" data-grid-person="'+esc(teacher.id)+'" data-grid-key="remark" value="'+escAttr(pendingMark(teacher)?.remark??state.remark??'')+'" placeholder="备注" aria-label="'+escAttr(teacher.name+' 备注')+'">'
         : '<span class="aprd-remark">'+esc(savedRemark||state.remark||'')+'</span>';
       const stateCells = activeStateKeys.map(key => {
         if (key === 'leave') return '<td>'+leave+'</td>'+(type==='seat'?'':'<td class="aprd-lt-cell">'+leaveTimeCell+'</td>');
@@ -2439,46 +2511,104 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
     return '';
   };
-  const saveSharedAttendance = async (teacher, selectedDate, number, {mark:selection,remark}) => {
-    if (selection===undefined && remark===undefined) return;
-    if (!await flushBeforeSwitch()) throw new Error('请先保存其他待处理的修改');
+  const pendingKey = (teacher,number) => JSON.stringify([teacher.grade,date,number,teacher.id]);
+  const pendingMark = (teacher,number=period) => pendingMarks.get(pendingKey(teacher,number));
+  const stageMark = (teacher,number,changes) => {
+    if (!Object.keys(changes).length) return;
+    const key=pendingKey(teacher,number);
+    pendingMarks.set(key,{...pendingMarks.get(key),teacher,selectedDate:date,number,...changes});
+  };
+  const statusButton = (teacher,key,value) => {
+    const draft=pendingMark(teacher);
+    if(draft?.mark!==undefined){
+      const [field,next]=draft.mark.split(':');
+      value=field===key?next:'u';
+    }
+    const label=value==='y'?'√':value==='n'?'×':'';
+    return '<button type="button" class="aprd-select '+value+'" data-status-person="'+escAttr(teacher.id)
+      +'" data-status-key="'+key+'" data-status-value="'+value+'" aria-label="'+escAttr(teacher.name+' '+GRID_STATE_LABELS[key])+'">'+label+'</button>';
+  };
+  const saveSharedAttendance = (entries, confirmType) => queueSave(async()=>{
+    const [{teacher:firstTeacher,selectedDate}]=entries;
+    const data=await readAttendanceDay(firstTeacher,selectedDate);
     const keys=GRID_STATE_PRIORITY;
-    const [selectedKey,value]=(selection||'').split(':');
-    await queueSave(async()=>{
-      const data=await readAttendanceDay(teacher,selectedDate);
-      if (selectedKey && selectedKey!=='u' && sharedAttendanceState(teacher,selectedDate,number,data).leave) {
-        throw new Error('本节已请假，请先调整请假记录');
+    const correctedAt=Date.now();
+    const changes=entries.map(({teacher,number,mark,remark})=>{
+      const [key,value]=(mark||'').split(':');
+      if(key && key!=='u' && sharedAttendanceState(teacher,selectedDate,number,data).leave) {
+        throw new Error(teacher.name+' 本节已请假，请先调整请假记录');
       }
-      const owner=selectedKey==='research'?'research':['class','listen'].includes(selectedKey)?'class':'seat';
-      const correctedAt=Date.now();
-      for (const type of ['class','research','seat']) {
-        let table=data[type];
-        if (!table && type!=='seat' && type!==owner) continue;
-        if (!table) {
-          const created=await createSlot({date:selectedDate,grade:teacher.grade,type,period:String(number)});
-          table=await api.get('/attendance/'+created.id);
-        }
-        const rows=(table.rows||[]).map(row=>({...row,data:{...rowData(row)}}));
-        const before=deriveTableGridState(teacher,type,rows,{date:selectedDate,period:number,leaveRecords:[]});
-        const mark=updateTeacherGrid(rows,teacher,type,number,'remark',remark??before.remark,{date:selectedDate,leaveRecords:[]});
-        if (selection!==undefined) {
-          for (const key of keys) mark[key]=(type==='seat'||type===owner) && selectedKey===key ? value : 'u';
-          delete mark.listenStatus;
-          delete mark.researchStatus;
-        }
-        if (type==='seat') mark.summaryCorrectedAt=correctedAt;
-        else {
-          const changedFields=[...(selection===undefined?[]:keys),...(remark===undefined?[]:['remark'])];
-          mark.workspaceFields=[...new Set([...(mark.workspaceFields||[]),...changedFields])];
-        }
-        const changed=rows.find(row=>!rowData(row).__deleted && rowData(row).__teacherGrid?.[String(number)]===mark);
-        await saveRows(null,table,[changed],{alignPeriod:false});
-      }
+      const owner=key==='research'?'research':['class','listen'].includes(key)?'class':'seat';
+      return {teacher,number,mark,remark,key,value,owner};
     });
-    summaryDrafts.delete(teacher.grade+'|'+selectedDate);
-    draftCache.clear();
-    await load();
-    toast('考勤已保存并同步','ok');
+    for(const type of ['class','research','seat']){
+      let table=data[type];
+      if(!table && type!=='seat' && !changes.some(change=>change.owner===type))continue;
+      if(!table){
+        const created=await createSlot({date:selectedDate,grade:firstTeacher.grade,type,period:String(changes[0].number)});
+        table=await api.get('/attendance/'+created.id);
+      }
+      const rows=(table.rows||[]).map(cloneAttendanceRow);
+      const changed=new Set();
+      for(const {teacher,number,mark,remark,key,value,owner} of changes){
+        const context={date:selectedDate,period:number,leaveRecords:[]};
+        const before=deriveTableGridState(teacher,type,rows,context);
+        const grid=updateTeacherGrid(rows,teacher,type,number,'remark',remark??before.remark,context);
+        if(mark!==undefined){
+          for(const field of keys)grid[field]=(type==='seat'||type===owner)&&key===field?value:'u';
+          delete grid.listenStatus;
+          delete grid.researchStatus;
+        }
+        if(type==='seat')grid.summaryCorrectedAt=correctedAt;
+        else{
+          const fields=[...(mark===undefined?[]:keys),...(remark===undefined?[]:['remark'])];
+          grid.workspaceFields=[...new Set([...(grid.workspaceFields||[]),...fields])];
+        }
+        changed.add(rows.find(row=>!rowData(row).__deleted && rowData(row).__teacherGrid?.[String(number)]===grid));
+      }
+      await saveRows(null,table,[...changed],{alignPeriod:false});
+    }
+    if(confirmType) {
+      const periods=[...new Set(changes.map(change=>change.number))]
+        .filter(number=>allGrades || number!==period);
+      if(periods.length)await confirmEditedPeriods(firstTeacher,selectedDate,confirmType,periods);
+    }
+  });
+  const confirmEditedPeriods = async (teacher, selectedDate, type, periods) => {
+    const data=await readAttendanceDay(teacher,selectedDate);
+    let table=data[type];
+    if(!table){
+      const created=await createSlot({date:selectedDate,grade:teacher.grade,type,period:String(periods[0])});
+      table=await api.get('/attendance/'+created.id);
+    }
+    const people=rosterTeachers.filter(person=>person.grade===teacher.grade && isOnDuty(person));
+    const scopedLeaves=activeLeavesFor(leaveRecords,selectedDate,teacher.grade);
+    for(const number of periods){
+      const context={data,date:selectedDate,period:number,leaveRecords:scopedLeaves};
+      const rows=people.map(person=>{
+        const state=type==='seat'
+          ? sharedAttendanceState(person,selectedDate,number,data)
+          : worksheetState(person,type,table.rows||[],false,context);
+        return {teacher:person,state,remark:state.remark||''};
+      });
+      const options={
+        type,grade:teacher.grade,date:selectedDate,period:number,teachers:people,leaveRecords:scopedLeaves,
+        seatRows:data.seat?.rows||[],classRows:data.class?.rows||[],researchRows:data.research?.rows||[],
+        teacherMeta:prefs.teacherMeta,resolvePeriodRange:no=>resolvePeriodRange(no,teacher.grade,selectedDate),
+        worksheetEntries:type==='seat'?null:rows.filter(({state})=>includedInWorksheet(state,type)),
+      };
+      const body={expected_updated_at:table.updated_at||'',
+        workspace_result:{key:type+':'+number,rows,grid:buildAttendanceExportGrid(options)}};
+      if(type==='seat'){
+        body.workspace_snapshot={period:number,rows:people.flatMap(person=>{
+          const state=deriveTableGridState(person,'seat',table.rows||[],context);
+          return state.leave || GRID_STATE_PRIORITY.some(key=>['y','n'].includes(state[key]))
+            ? [{id:String(person.id),class:state.class,listen:state.listen,research:state.research,leave:state.leave,remark:state.remark}]
+            : [];
+        })};
+      }
+      table={...table,...await api.post('/attendance/'+table.id+'/confirm',body)};
+    }
   };
   const editSharedAttendance = async teacher => {
     const selectedDate = date, sourceTab=tab;
@@ -2509,9 +2639,13 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         if (!periods.some(item=>item.no===number) || !options.some(item=>item.value===values.mark)) throw new Error('请选择有效的节次和状态');
         const remark=String(values.remark||'').trim();
         const changes={};
-        if (values.mark!==valueAt(initial,number)) changes.mark=values.mark;
-        if (remark!==remarkAt(initial,number)) changes.remark=remark;
-        await saveSharedAttendance(teacher,selectedDate,number,changes);
+        if (date!==selectedDate || tab!==sourceTab || generating) return;
+        if (values.mark!=='u' && stateAt(initial,number).leave) throw new Error('本节已请假，请先调整请假记录');
+        const draft=pendingMark(teacher,number);
+        if (values.mark!==(draft?.mark??valueAt(initial,number))) changes.mark=values.mark;
+        if (remark!==(draft?.remark??remarkAt(initial,number))) changes.remark=remark;
+        stageMark(teacher,number,changes);
+        paint();
       },form=>{
         const lesson=form.elements.namedItem('lesson');
         const mark=form.elements.namedItem('mark');
@@ -2519,8 +2653,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         lesson.closest('label').after(hint);
         const showPeriod=()=>{
           const number=Number(lesson.value);
-          mark.value=valueAt(initial,number);
-          form.elements.namedItem('remark').value=remarkAt(initial,number);
+          const draft=pendingMark(teacher,number);
+          mark.value=draft?.mark??valueAt(initial,number);
+          form.elements.namedItem('remark').value=draft?.remark??remarkAt(initial,number);
           hint.textContent=resolvePeriodRange(number,teacher.grade,selectedDate).join('–');
           if (stateAt(initial,number).leave) hint.textContent+=' · 已请假';
         };
@@ -2605,7 +2740,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         editingSheet=editKey('summary');
         dialog.remove();
         paint();
-        toast('已导入 '+imported.count+' 条统计记录，请核对后确认生成','ok');
+        toast('已导入 '+imported.count+' 条统计记录，请核对后点完成编辑','ok');
       }catch(error){toast(error.message||'导入失败','err');}
       finally{submit.disabled=false;}
     };
@@ -2636,7 +2771,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       scheduleAutoSave(type);
       await applyGridExclusiveStates(teacher, type, key, 'y');
       paint();
-      toast('已登记 ' + name + (subject ? '（' + subject + '）' : '') + ' 的' + ADD_ACTIONS[type][1] + '（不入花名册），确认后才会生成', 'ok');
+      toast('已登记 ' + name + (subject ? '（' + subject + '）' : '') + ' 的' + ADD_ACTIONS[type][1] + '（不入花名册），点击完成编辑保存', 'ok');
     });
   };
   const openAddSummary = () => {
@@ -2661,7 +2796,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         .map((item, index) => ({ ...item, serial: index + 1 })));
       editingSheet = editKey('summary');
       paint();
-      toast('已补一行统计，确认后才会生成', 'ok');
+      toast('已补一行统计，点击完成编辑保存', 'ok');
     });
   };
   /* 切页签/切查看周期后该走哪条加载路径：日视图的格子来自当天主表，
@@ -2783,11 +2918,19 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       '<div class="aprd-kpi"><b>'+value+'</b><span>'+esc(label)+'</span></div>').join('')+'</div>'
       +'<div class="aprd-table-wrap"><table aria-label="全年级考勤"><thead><tr>'
       +headers.map(header=>'<th scope="col">'+esc(header)+'</th>').join('')+(editRows?'<th>操作</th>':'')+'</tr></thead><tbody>'
-      +(rows.length ? rows.map((row,i)=>attendanceRowStart(missingStatusRows?.[i])+headers.map((header,index)=>'<td'
-        +(header==='姓名'?' class="aprd-name"':header==='序号'?' class="aprd-serial"':'')+'>'
-        +esc((header==='坐班' && row[index]==='未登记') || row[index]==='—' ? '' : row[index] ?? '')+'</td>').join('')
-        +(editRows?'<td>'+(tab!=='leave' ? attendanceDetailActions(editTeacherIds[i])
-          : '<button type="button" class="aprd-op" data-edit-leave="'+escAttr(recordIds[i])+'">编辑</button>')+'</td>':'')+'</tr>').join('')
+      +(rows.length ? rows.map((row,i)=>{
+        const teacher=editRows && TYPE[tab] ? rosterTeachers.find(item=>String(item.id)===String(editTeacherIds[i])) : null;
+        const cells=headers.map((header,index)=>{
+          const key=GRID_STATE_PRIORITY.find(item=>GRID_STATE_LABELS[item]===header);
+          const value=row[index];
+          const cell=teacher && key ? statusButton(teacher,key,value==='✓'?'y':value==='✗'?'n':'u')
+            : esc((header==='坐班' && value==='未登记') || value==='—' ? '' : value??'');
+          return '<td'+(header==='姓名'?' class="aprd-name"':header==='序号'?' class="aprd-serial"':'')+'>'+cell+'</td>';
+        }).join('');
+        const action=tab!=='leave' ? attendanceDetailActions(editTeacherIds[i])
+          : '<button type="button" class="aprd-op" data-edit-leave="'+escAttr(recordIds[i])+'">编辑</button>';
+        return attendanceRowStart(missingStatusRows?.[i])+cells+(editRows?'<td>'+action+'</td>':'')+'</tr>';
+      }).join('')
         : '<tr><td class="aprd-empty" colspan="'+(headers.length+Number(editRows))+'">当前筛选下没有记录</td></tr>')
       +'</tbody></table></div>';
   };
@@ -2822,9 +2965,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         ? '<span class="aprd-mode-badge is-edit">✎ 编辑中</span>'
         : '<span class="aprd-mode-badge">🔒 只读查看</span>';
     const mainEditBtns = isRoster
-      ? '<button type="button" class="primary aprd-edit-main" data-roster-edit-toggle>'+(rosterEditing?'✓ 完成编辑':'✎ 编辑')+'</button>'
+      ? (rosterEditing?'<button type="button" class="aprd-op" data-roster-cancel>取消</button>':'')
+        +'<button type="button" class="primary aprd-edit-main" data-roster-edit-toggle>'+(rosterEditing?'✓ 完成编辑':'✎ 编辑')+'</button>'
       : isTabEditing
-        ? '<button type="button" class="aprd-op" data-'+tab+'-cancel>取消</button><button type="button" class="primary aprd-edit-main" data-'+tab+'-confirm>✓ 完成编辑</button>'
+        ? '<button type="button" class="aprd-op" data-'+tab+'-cancel>取消</button><button type="button" class="primary aprd-edit-main" data-'+tab+'-confirm'+(generating?' disabled>保存中…':'>✓ 完成编辑')+'</button>'
         : '<button type="button" class="primary aprd-edit-main" data-'+tab+'-edit-toggle'+(locked && !(allGradeSheet && canEditDailyRows(tab))?' disabled':'')+'>✎ 编辑</button>';
     const isSummary = tab==='summary';
     const hasPanelPeriodPicker = ['seat','research','leave','summary'].includes(tab);
@@ -2842,18 +2986,18 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'</span></label>';
     const inlineTimeFilters = isRoster || isSummary ? '' : lessonRangeHtml + (hasPanelPeriodPicker ? '' : periodFieldHtml);
     const workHint = canWrite
-      ? '<span class="aprd-work-hint is-edit">编辑模式已开启，完成后可点击「完成编辑」'+(isRoster?'':'或「确认生成」')+'</span>'
+      ? '<span class="aprd-work-hint is-edit">编辑修改暂存，点击「完成编辑」统一保存</span>'
       : tab==='summary' && viewPeriod==='day'
         ? '<span class="aprd-work-hint">进入编辑后，可在教师行修改节次考勤和请假明细。</span>'
       : allGradeSheet && tab==='leave' && !rangeView
-        ? '<span class="aprd-work-hint">'+(isTabEditing?'点击记录右侧的「编辑」修改并保存':'点击右上角「编辑」可修改已有记录')+'。新增或确认生成请先选择具体年级。</span>'
+        ? '<span class="aprd-work-hint">'+(isTabEditing?'点击记录右侧的「编辑」修改并保存':'点击右上角「编辑」可修改已有记录')+'。新增请先选择具体年级。</span>'
       : allGradeSheet && TYPE[tab] && viewPeriod==='day'
-        ? '<span class="aprd-work-hint">'+(isTabEditing?'可在教师行编辑考勤和请假，保存后同步到其他表。':'点击右上角「编辑」可修改教师考勤。')+'</span>'
+        ? '<span class="aprd-work-hint">'+(isTabEditing?'可在教师行编辑考勤和请假，点击「完成编辑」后同步到其他表。':'点击右上角「编辑」可修改教师考勤。')+'</span>'
       : allGradeSheet
-        ? '<span class="aprd-work-hint">全年级只读查看，选择具体年级后可登记与确认生成</span>'
+        ? '<span class="aprd-work-hint">全年级只读查看，选择具体年级后可编辑</span>'
         : rangeView
         ? '<span class="aprd-work-hint">按'+(viewPeriod==='year'?'年':'月')+'为累计只读回看，切回「按日」并点击「编辑」可登记</span>'
-        : '<span class="aprd-work-hint">当前为只读模式，点击右上角「编辑」后可'+(isRoster?'添加、修改或删除教师':'登记、修改与确认生成')+'</span>';
+        : '<span class="aprd-work-hint">当前为只读模式，点击右上角「编辑」后可'+(isRoster?'添加、修改或删除教师':'登记、修改和保存')+'</span>';
     const periodLabel = period === 0 ? '全天' : (periodItems.find(p=>p.no===period)?.label || ('第'+period+'节'));
     const panelTitle = isRoster ? '教师花名册明细'
       : byMonth ? (summaryMonth + ' 累计汇总')
@@ -2899,7 +3043,6 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +(isRoster?'':voiceButtonHtml(!canWrite||!grade))
       +(tab==='summary'?'<button type="button" class="aprd-op" data-summary-recalculate'+(!canWrite?' disabled':'')+'>按考勤重新统计</button>':'')
       +workHint+'</div>'
-      +(isRoster?'':'<div class="aprd-work-right">'+generateButtonHtml(!canWrite||!grade)+'</div>')
       +'</div></section>'
       +'<section class="aprd-panel'+(isRoster?' aprd-roster-panel':' aprd-top-edit-panel')+(isTabEditing?' is-editing':' is-readonly')+'" aria-labelledby="aprd-table-title">'
       +'<div class="aprd-panel-head"><h3 id="aprd-table-title">'+esc(panelTitle)+'</h3>'+panelPeriodHtml+'</div>'
@@ -2914,8 +3057,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       setTimeout(()=>row.classList.remove('aprd-row-flash'),1400);
     });
     const switchTable = async target => {
-      if(busy || generating || target===tab || !await flushBeforeSwitch())return;
-      if(topEditTab && target!==topEditTab){topEditTab='';seatEditSnapshot=null;}
+      if(busy || generating || target===tab || !maySwitch() || !await flushBeforeSwitch())return;
+      if(topEditTab && target!==topEditTab){topEditTab='';}
+      if(target!=='roster')rosterEditing=false;
       tab=target;
       syncCurrentPeriod();
       if(viewPeriod==='day')paint();
@@ -2934,50 +3078,52 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if(gradeSelect)gradeSelect.onchange=async e=>{
       const target=e.target.value;
       e.target.value=allGrades?'':grade;
-      if(busy||generating||!await flushBeforeSwitch())return;
+      if(busy||generating||!maySwitch()||!await flushBeforeSwitch())return;
       allGrades=!target;leaveOnlyDate=date;
-      if(allGrades&&!isRoster){editingSheet='';topEditTab='';seatEditSnapshot=null;paint();}
+      if(allGrades&&!isRoster){editingSheet='';topEditTab='';paint();}
       else if(target&&target!==grade){grade=target;await load({matchPeriod:true});}
       else if(!isRoster && viewPeriod!=='day')await refreshView();
       else paint();
     };
     const resetFiltersBtn=root.querySelector('[data-reset-filters]');
     if(resetFiltersBtn)resetFiltersBtn.onclick=async()=>{
-      if(busy||generating||!await flushBeforeSwitch())return;
+      if(busy||generating||!maySwitch()||!await flushBeforeSwitch())return;
       const today=TODAY();
       delete periodTimeEdits[[date,currentScheduleType(),grade,period].join('|')];
       search='';subject='';department='';allGrades=true;viewPeriod='day';manualPeriod=false;
       summaryMonth=today.slice(0,7);viewYear=today.slice(0,4);leaveOnlyDate=today;
-      editingSheet='';topEditTab='';seatEditSnapshot=null;rosterEditing=false;
+      editingSheet='';topEditTab='';rosterEditing=false;
       if(date!==today){date=today;await load({matchPeriod:true});}
       else {syncCurrentPeriod();paint();}
     };
     root.querySelector('[data-roster-edit-toggle]')?.addEventListener('click',()=>{
-      rosterEditing=!rosterEditing;
+      if(rosterEditing){void finishEditing('roster');return;}
+      rosterEditing=true;
       paint();
       toast(rosterEditing?'已进入编辑模式，可添加、修改或删除教师':'已退出编辑模式，恢复只读查看','ok');
+    });
+    root.querySelector('[data-roster-cancel]')?.addEventListener('click',async()=>{
+      if(generating)return;
+      pendingActions.clear();pendingPrefs={};rosterEditing=false;
+      await load();
     });
     if(isTopEditTab(tab)){
       const tabName=TABS.find(([id])=>id===tab)?.[1]||'';
       root.querySelector('[data-'+tab+'-edit-toggle]')?.addEventListener('click',async()=>{
         if(generating || isRangeView(tab) || (isAllGradeSheet() && !canEditDailyRows(tab)))return;
         if(!isTopEditOpen(tab)){
-          if(TYPE[tab] && !isAllGradeSheet())seatEditSnapshot=JSON.parse(JSON.stringify(getDraftRows(tab)));
           if((tab==='leave'||tab==='summary') && confirmedResult(tab))editingSheet=editKey(tab);
           topEditTab=tab;
           paint();
           toast('已进入'+tabName+'编辑模式','ok');
         }
       });
-      root.querySelector('[data-'+tab+'-confirm]')?.addEventListener('click',async()=>{
-        if(generating||!isTopEditOpen(tab))return;
-        if(!await flushBeforeSwitch())return;
-        seatEditSnapshot=null;topEditTab='';paint();toast(tabName+'修改已确认','ok');
-      });
+      root.querySelector('[data-'+tab+'-confirm]')?.addEventListener('click',()=>finishEditing(tab));
       root.querySelector('[data-'+tab+'-cancel]')?.addEventListener('click',async()=>{
         if(generating||!isTopEditOpen(tab))return;
-        clearTimeout(autoSaveTimer);pendingAutoSave=null;
-        seatEditSnapshot=null;topEditTab='';
+        pendingMarks.clear();pendingDrafts.clear();pendingActions.clear();pendingPrefs={};
+        summaryDrafts.delete(summaryDraftKey());draftCache.clear();
+        topEditTab='';editingSheet='';
         await load();
         toast('已取消'+tabName+'修改','ok');
       });
@@ -2985,19 +3131,19 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     root.querySelector('[data-leave-show-all]')?.addEventListener('click',()=>{leaveOnlyDate='';paint();});
     const dateInput=root.querySelector('#aprd-date');
     if(dateInput)dateInput.onchange=async e=>{
-      if(busy||generating||!e.target.value||!await flushBeforeSwitch()){e.target.value=date;return;}
+      if(busy||generating||!e.target.value||!maySwitch()||!await flushBeforeSwitch()){e.target.value=date;return;}
       date=e.target.value;summaryMonth=date.slice(0,7);leaveOnlyDate=date;manualPeriod=false;await load({matchPeriod:true});
     };
     const periodInput=root.querySelector('#aprd-period');
-    if(periodInput)periodInput.onchange=async e=>{if(busy||generating||!await flushBeforeSwitch()){e.target.value=String(period);return;}period=Number(e.target.value);manualPeriod=true;paint();};
+    if(periodInput)periodInput.onchange=async e=>{if(busy||generating||!maySwitch()||!await flushBeforeSwitch()){e.target.value=String(period);return;}period=Number(e.target.value);manualPeriod=true;paint();};
     const switchViewPeriod = async next => {
       if(busy||generating)return;
       const target=['day','month','year'].includes(next)?next:'day';
-      if(target===viewPeriod)return;
+      if(target===viewPeriod || !maySwitch())return;
       if(target==='day'&&!await flushBeforeSwitch())return;
       viewPeriod=target;
       syncCurrentPeriod();
-      if(viewPeriod!=='day'){editingSheet='';topEditTab='';seatEditSnapshot=null;}
+      if(viewPeriod!=='day'){editingSheet='';topEditTab='';}
       await refreshView();
     };
     root.querySelectorAll('[data-view-period]').forEach(btn=>btn.onclick=async()=>{
@@ -3018,7 +3164,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
     const viewYearInput=root.querySelector('#aprd-view-year');
     if(viewYearInput)viewYearInput.onchange=async e=>{
-      if(busy||generating||!/^[0-9]{4}$/.test(e.target.value)){e.target.value=viewYear;return;}
+      if(busy||generating||!maySwitch()||!/^[0-9]{4}$/.test(e.target.value)){e.target.value=viewYear;return;}
       viewYear=e.target.value;
       await refreshView();
     };
@@ -3059,16 +3205,6 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
     root.querySelector('#aprd-start')?.addEventListener('change',rememberPeriodTime);
     root.querySelector('#aprd-end')?.addEventListener('change',rememberPeriodTime);
-    const confirmButton=root.querySelector('[data-generate]');
-    if(confirmButton)confirmButton.onclick=async()=>{
-      if(generating)return;
-      const type=tab;
-      const label=confirmButton.textContent;
-      generating=true;confirmButton.disabled=true;confirmButton.textContent='生成中…';
-      try{await generateTable(type);}
-      catch(e){toast(attendanceErrorText(e),'err');}
-      finally{generating=false;if(confirmButton.isConnected){confirmButton.disabled=false;confirmButton.textContent=label;}}
-    };
     root.querySelector('[data-add-record]')?.addEventListener('click',()=>{if(!busy&&!generating)openAddRecord();});
     root.querySelector('[data-add-summary]')?.addEventListener('click',()=>{if(!busy&&!generating)openAddSummary();});
     root.querySelector('[data-summary-import]')?.addEventListener('click',()=>{if(!generating)openSummaryImport();});
@@ -3152,35 +3288,36 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       restoreSearchFocus(event.target);
     });
     root.querySelector('#aprd-subject')?.addEventListener('change',e=>{subject=e.target.value;paint();});
+    root.querySelectorAll('[data-status-person]').forEach(button=>button.onclick=()=>{
+      if (generating || !isTopEditOpen(tab)) return;
+      const teacher=rosterTeachers.find(item=>String(item.id)===button.dataset.statusPerson);
+      if (!teacher) return;
+      const key=button.dataset.statusKey;
+      const value=nextTriState(button.dataset.statusValue);
+      const row=button.closest('tr');
+      if(value!=='u' && (allGrades ? row.cells[9]?.textContent.trim() : rowLeaveOf(teacher))) {
+        toast('本节已请假，请先调整请假记录','warn');return;
+      }
+      stageMark(teacher,period,{mark:value==='u'?'u':key+':'+value});
+      paint();
+    });
     root.querySelectorAll('[data-grid-person]').forEach(control => {
       const teacher = teachers.find(item => String(item.id) === control.dataset.gridPerson);
       if (!teacher || !TYPE[tab]) return;
       const key = control.dataset.gridKey;
       const update = value => { beginSheetEdit(tab); updateWorksheet(teacher,tab,key,value); };
-      const saveShared = async changes => {
-        if(generating || busy || control.disabled){
-          if (control.dataset.gridValue) control.value=control.dataset.gridValue;
-          return;
-        }
-        control.disabled=true;
-        control.setAttribute('aria-busy','true');
-        try{await saveSharedAttendance(teacher,date,period,changes);}
-        catch(error){toast(attendanceErrorText(error),'err');paint();}
-        finally{control.disabled=false;control.removeAttribute('aria-busy');}
-      };
-      if (GRID_STATE_PRIORITY.includes(key)) control.addEventListener('change', () => {
-        const value=control.value;
-        if (value===control.dataset.gridValue) return;
-        return saveShared({mark:value==='u'?'u':key+':'+value});
+      if (key === 'remark') control.addEventListener('change', () => {
+        if(!generating)stageMark(teacher,period,{remark:String(control.value??'').trim()});
       });
-      else if (key === 'remark') control.addEventListener('change', () =>
-        saveShared({remark:String(control.value??'').trim()}));
       else if (key === 'leave') control.addEventListener('change', async () => {
         if(generating)return;
         const value=String(control.value??'');
         update(value);
         /* 请假和勾是同一件事的两种说法：登记了请假，这一节就不能再算上课/坐班/听课/教研。 */
-        if (value) await clearGridStatesForLeave(teacher, tab);
+        if (value) {
+          stageMark(teacher,period,{mark:'u'});
+          await clearGridStatesForLeave(teacher, tab);
+        }
         scheduleAutoSave(tab);paint();
       });
       else control.addEventListener('change',() => {update(control.value);scheduleAutoSave(tab);});
@@ -3275,12 +3412,15 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const gradeOptions=[...new Set([...grades,String(t.grade||grade).trim()].filter(Boolean))];
       openEditor('编辑教师',[{key:'name',label:'姓名',required:true},{key:'subject',label:'学科',type:'select',required:true,options:subjectOptions.map(value=>({value,label:value}))},{key:'grade',label:'归属年级',type:'select',required:true,options:gradeOptions.map(value=>({value,label:value}))},{key:'department',label:'归属部门'},{key:'duty',label:'在职状态',type:'select',required:true,options:[{value:'1',label:'在职'},{value:'rest',label:'休假'},{value:'left',label:'离职'},{value:'0',label:'停用'}]},{key:'hireDate',label:'入职时间',type:'date'},{key:'phone',label:'手机号'},{key:'remark',label:'备注'}],{name:t.name,subject:t.subject,grade:t.grade||grade,department:deptOf(t),duty:isOnDuty(t)?(prefs.teacherMeta?.[String(t.id)]?.employmentStatus==='休假'?'rest':'1'):(prefs.teacherMeta?.[String(t.id)]?.employmentStatus==='离职'?'left':'0'),hireDate:hireDateOf(t),phone:phoneOf(t),remark:noteOf(t)},async d=>{
         const target=String(d.grade||'').trim();if(!target||target.length>12)throw new Error('归属年级必须为1至12字');
-        await api.patch('/teachers/'+t.id,{name:d.name,subject:d.subject,grade:target,active:['1','rest'].includes(String(d.duty))});
-        if(!grades.includes(target))await api.post('/grades',{name:target});
-        await setTeacherMeta(t,{department:d.department,hireDate:String(d.hireDate||'').trim(),phone:String(d.phone||'').trim(),remark:d.remark,employmentStatus:d.duty==='rest'?'休假':d.duty==='left'?'离职':''});
-        grade=target;
-        editConfirmedSheet();
-        await load();
+        const patch={name:d.name,subject:d.subject,grade:target,active:['1','rest'].includes(String(d.duty))};
+        pendingActions.set('teacher:'+t.id,async()=>{
+          if(!grades.includes(target))await api.post('/grades',{name:target});
+          await api.patch('/teachers/'+t.id,patch);
+        });
+        Object.assign(t,patch);
+        await setTeacherMeta(t,{department:d.department,hireDate:String(d.hireDate||'').trim(),
+          phone:String(d.phone||'').trim(),remark:d.remark,employmentStatus:d.duty==='rest'?'休假':d.duty==='left'?'离职':''});
+        paint();
       });
     });
     /* 在职状态一键切换：花名册里点一下就改，不用先进编辑弹窗。 */
@@ -3288,19 +3428,25 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const t=rosterScope().find(x=>String(x.id)===b.dataset.toggleDuty);if(!t)return;
       const next=!isOnDuty(t);
       try{
-        await api.patch('/teachers/'+t.id,{active:next});
+        const previous=pendingActions.get('teacher:'+t.id);
+        pendingActions.set('teacher:'+t.id,async()=>{
+          if(previous)await previous();
+          await api.patch('/teachers/'+t.id,{active:next});
+        });
+        t.active=next;
         if(prefs.teacherMeta?.[String(t.id)]?.employmentStatus)await setTeacherMeta(t,{employmentStatus:''});
-        toast(next?'已改为在职':'已改为停用，考勤表不再排这个人','ok');
-        editConfirmedSheet();
-        await load();
+        paint();
       }catch(error){toast(error.message||'修改失败','err');}
     });
     root.querySelectorAll('[data-disable]').forEach(b=>b.onclick=async()=>{
       if(generating || !await confirmDialog('删除该教师？历史考勤记录将保留，教师可从回收站恢复。'))return;
       try{
-        await api.del('/teachers/'+b.dataset.disable);
-        editConfirmedSheet();
-        await load();
+        const id=b.dataset.disable;
+        pendingActions.set('teacher:'+id,()=>api.del('/teachers/'+id));
+        rosterTeachers=rosterTeachers.filter(t=>String(t.id)!==id);
+        allTeachers=allTeachers.filter(t=>String(t.id)!==id);
+        teachers=teachers.filter(t=>String(t.id)!==id);
+        paint();
       }catch(error){toast(error.message||'删除失败','err');}
     });
     root.querySelector('[data-add-leave]')?.addEventListener('click',()=>editLeaveRecord(null,teachers[0]));
@@ -3317,7 +3463,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         leaveRecords=leaveRecords.filter(x=>String(x.id)!==b.dataset.deleteLeave);
         await savePrefs({leaves:leaveRecords});
         editConfirmedSheet();
-        await load();
+        if(isTopEditOpen(tab)){allGradeView=null;paint();}
+        else await load();
       }catch(error){toast(error.message||'删除失败','err');}
     });
     root.querySelectorAll('[data-edit-leave]').forEach(b=>b.onclick=()=>{
