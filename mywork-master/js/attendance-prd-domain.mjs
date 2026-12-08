@@ -19,7 +19,7 @@ export const LEAVE_TYPES = ['事假', '病假', '婚假', '丧假', '产假', '�
 const TEACHER_COLUMNS = Object.freeze(['序号', '归属部门', '归属年级', '姓名', '学科', '坐班', '上课', '听课', '教研', '请假', '请假时间', '备注', '操作']);
 export const ATTENDANCE_COLUMNS = {
   roster: TEACHER_COLUMNS,
-  seat: TEACHER_COLUMNS,
+  seat: Object.freeze(TEACHER_COLUMNS.filter(column => column !== '请假时间')),
   class: TEACHER_COLUMNS,
   research: TEACHER_COLUMNS,
   /* 2026-11-22：请假表与汇总表补上归属部门/归属年级，和花名册四表口径一致。
@@ -788,7 +788,7 @@ export function paginateExportGrid(grid, rowsPerPage = 18) {
 
 const EXPORT_HEADERS = Object.freeze({
   roster: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','请假时间','备注'],
-  seat: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','请假时间','备注'],
+  seat: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','备注'],
   class: ['序号','归属部门','归属年级','姓名','学科','班级','节次','上课时间','上课状态','听课教师','备注'],
   research: ['序号','归属部门','归属年级','姓名','学科','教研时间','地点','主持人','签到状态','备注'],
   leave: ['序号','归属部门','归属年级','姓名','学科','请假类型','开始日期','结束日期','时段','请假时长','备注'],
@@ -822,7 +822,7 @@ export function buildAttendanceExportGrid({
   type = 'seat', grade = '', date = '', endDate = date, period = 1, teachers = [],
   seatRows = [], classRows = [], researchRows = [], leaveRecords = [],
   teacherMeta = {}, resolvePeriodRange = () => [], includeUnlisted = true, worksheetEntries = null, summaryRows = null,
-  summaryMonth = '',
+  summaryMonth = '', onLeaveRows = null, sharedGrid = false,
 } = {}) {
   const people = (Array.isArray(teachers) ? teachers : [])
     .filter(teacher => teacher && Number(teacher.active ?? 1) !== 0);
@@ -895,7 +895,7 @@ export function buildAttendanceExportGrid({
     : datedTitle + ' · ' + periodLabel(period) + '（' + rangeText(period) + '）';
   const heading = statsLine => [[titleHead], [subtitle], [statsLine]];
 
-  if (worksheetEntries && (type === 'class' || type === 'research')) {
+  if (!sharedGrid && worksheetEntries && (type === 'class' || type === 'research')) {
     const isClass = type === 'class';
     const count = key => worksheetEntries.filter(({ state }) => state[key] === 'y').length;
     const stats = isClass ? '上课 ' + count('class') + ' 人 · 听课 ' + count('listen') + ' 人'
@@ -910,7 +910,7 @@ export function buildAttendanceExportGrid({
     return [...heading(stats),headers,...rows];
   }
 
-  if (type === 'seat' || type === 'roster') {
+  if (type === 'seat' || type === 'roster' || sharedGrid) {
     const activeLeaves = activeLeavesFor(scopedLeaveRecords, date);
     /* 导出表里同一人一次只能有一个状态（用户 11-15 裁决）：
        请假 > 上课 > 坐班 > 听课 > 教研，只给胜出的那一格打勾，其余留空。
@@ -934,7 +934,7 @@ export function buildAttendanceExportGrid({
         const recordGrade = String(item.grade || teacher.grade || grade);
         return !grade || recordGrade === String(grade);
       });
-      const leaveText = leaves.map(item => [
+      const leaveText = leaves.map(item => type === 'seat' ? (item.type || '请假') : [
         item.type || '请假', exportLeavePeriod(item), exportLeaveDuration(item),
       ].filter(Boolean).join(' ')).join('；');
       const gridLeave = gridCell(teacher, 'leave');
@@ -962,7 +962,7 @@ export function buildAttendanceExportGrid({
           index + 1, departmentOf(teacher), gradeOf(teacher), name, teacher.subject || '',
           winner || onLeave ? cell('sit') : '未登记',
           cell('class'), cell('listen'), cell('research'),
-          leaveValue, leaveTimeValue, remarkValue,
+          leaveValue, ...(type === 'seat' ? [] : [leaveTimeValue]), remarkValue,
         ],
       };
     });
@@ -973,7 +973,7 @@ export function buildAttendanceExportGrid({
     const statsLine = '坐班 ' + count('sit') + ' 人 · 上课 ' + count('class')
       + ' 人 · 听课 ' + count('listen') + ' 人 · 教研 ' + count('research') + ' 人'
       + ' · 请假 ' + leaveCount + ' 人';
-    return [...heading(statsLine), EXPORT_HEADERS[type], ...rows];
+    return [...heading(statsLine), EXPORT_HEADERS[sharedGrid && type !== 'seat' ? 'roster' : type], ...rows];
   }
 
   if (type === 'class' || type === 'research') {
@@ -1067,6 +1067,7 @@ export function buildAttendanceExportGrid({
         && exportName(record) && (!grade || recordGrade === String(grade));
     }).sort((a, b) => String(a.start_date || '').localeCompare(String(b.start_date || ''))
       || exportName(a).localeCompare(exportName(b), 'zh-CN'));
+    onLeaveRows?.(entries);
     const rows = entries.map((record, index) => {
       const name = exportName(record);
       const teacher = teacherFor(record);
