@@ -2967,19 +2967,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'<input class="aprd-hhmm" type="text" id="aprd-end" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="18:35" title="24 小时制，如 18:35" value="'+periodRange[1]+'">'
       +'</span></label>';
     const inlineTimeFilters = isRoster || isSummary ? '' : lessonRangeHtml + (hasPanelPeriodPicker ? '' : periodFieldHtml);
-    const workHint = canWrite
-      ? '<span class="aprd-work-hint is-edit">编辑修改暂存，点击「完成编辑」统一保存</span>'
-      : tab==='summary' && viewPeriod==='day'
-        ? '<span class="aprd-work-hint">进入编辑后，可在教师行修改节次考勤和请假明细。</span>'
-      : allGradeSheet && tab==='leave' && !rangeView
-        ? '<span class="aprd-work-hint">'+(isTabEditing?'点击记录右侧的「编辑」修改并保存':'点击右上角「编辑」可修改已有记录')+'。新增请先选择具体年级。</span>'
-      : allGradeSheet && TYPE[tab] && viewPeriod==='day'
-        ? '<span class="aprd-work-hint">'+(isTabEditing?'可在教师行编辑考勤和请假，点击「完成编辑」后同步到其他表。':'点击右上角「编辑」可修改教师考勤。')+'</span>'
-      : allGradeSheet
-        ? '<span class="aprd-work-hint">全年级只读查看，选择具体年级后可编辑</span>'
-        : rangeView
-        ? '<span class="aprd-work-hint">按'+(viewPeriod==='year'?'年':'月')+'为累计只读回看，切回「按日」并点击「编辑」可登记</span>'
-        : '<span class="aprd-work-hint">当前为只读模式，点击右上角「编辑」后可'+(isRoster?'添加、修改或删除教师':'登记、修改和保存')+'</span>';
+    const topActions = '<button type="button" class="aprd-reset-link" data-reset-filters>↻ 重置筛选</button>'
+      +'<button type="button" class="aprd-op aprd-add-btn" '+addAction+(!canWrite?' disabled':'')+'>＋ '+esc(addLabel)+'</button>'
+      +(isRoster?'':voiceButtonHtml(!canWrite||!grade))
+      +(isSummary?'<button type="button" class="aprd-op" data-summary-recalculate'+(!canWrite?' disabled':'')+'>按考勤重新统计</button>':'')
+      +(tabCorner&&!rangeView?tabCorner:exportMenuHtml())+mainEditBtns;
     const periodLabel = period === 0 ? '全天' : (periodItems.find(p=>p.no===period)?.label || ('第'+period+'节'));
     const panelTitle = isRoster ? '教师花名册明细'
       : byMonth ? (summaryMonth + ' 累计汇总')
@@ -3000,14 +2992,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       ? '<div class="aprd-summary-period">'+periodSegHtml+summaryPeriodFieldHtml+'</div>'
       : periodSegHtml;
     root.innerHTML='<div class="attendance-prd aprd-unified">'
-      +'<header class="aprd-head"><div class="aprd-head-title"><h2>'+(isRoster?'教师花名册':'考勤管理')+'</h2><p>'+(isRoster?'默认只读查看，点击「编辑」即可添加、修改或删除教师':'各类考勤表共用一份教师花名册')+'</p></div>'
-      +'<span class="aprd-live"><i></i>'+(isTabEditing?'编辑模式':'只读查看')+'</span></header>'
-      +'<div class="aprd-body"><section class="aprd-controls" aria-label="考勤操作与样例己戌">'
+      +'<div class="aprd-body"><section class="aprd-controls" aria-label="考勤操作与筛选">'
       +'<div class="aprd-ctrl-head">'
-      +'<span class="aprd-ctrl-title">'+title+'</span>'+modeBadge
+      +'<h2 class="aprd-ctrl-title">'+title+'</h2>'+modeBadge
       +(isRoster||rangeView||allGradeSheet?'':sheetStatusHtml(tab,locked))
       +(topMeta?'<span class="aprd-ctrl-meta">'+topMeta+'</span>':'')
-      +'<div class="aprd-top-actions">'+(tabCorner&&!rangeView?tabCorner:exportMenuHtml())+mainEditBtns+'</div></div>'
+      +'<div class="aprd-top-actions" role="group" aria-label="表格操作">'+topActions+'</div></div>'
       +'<div class="aprd-ctrl-filters">'
       +'<div class="aprd-filter-row">'
       +'<form class="aprd-search-form" id="aprd-search-form"><span class="aprd-search-box">'
@@ -3017,15 +3007,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'<label>部门 <select id="aprd-department">'+options([['','全部部门'],...departments.map(d=>[d,d])],department)+'</select></label>'
       +'<label>年级 <select id="aprd-grade">'+options([['','全年级'],...grades.map(g=>[g,g])],allGrades?'':grade)+'</select></label>'
       +subjectFilterHtml()+inlineTimeFilters
-      +'<button type="button" class="aprd-reset-link" data-reset-filters>↺ 重置筛选</button>'
-      +'</div></div>'
-      +'<div class="aprd-ctrl-work'+(canWrite?' is-editing':' is-readonly')+'">'
-      +'<div class="aprd-work-left">'
-      +'<button type="button" class="aprd-op aprd-add-btn" '+addAction+(!canWrite?' disabled':'')+'>＋ '+esc(addLabel)+'</button>'
-      +(isRoster?'':voiceButtonHtml(!canWrite||!grade))
-      +(tab==='summary'?'<button type="button" class="aprd-op" data-summary-recalculate'+(!canWrite?' disabled':'')+'>按考勤重新统计</button>':'')
-      +workHint+'</div>'
-      +'</div></section>'
+      +'</div></div></section>'
       +'<section class="aprd-panel'+(isRoster?' aprd-roster-panel':' aprd-top-edit-panel')+(isTabEditing?' is-editing':' is-readonly')+'" aria-labelledby="aprd-table-title">'
       +'<div class="aprd-panel-head"><h3 id="aprd-table-title">'+esc(panelTitle)+'</h3>'+panelPeriodHtml+'</div>'
       +'<nav class="aprd-tabs aprd-tabs-hidden" hidden aria-hidden="true">'+TABS.map(([id,label])=>'<button data-tab="'+id+'" class="'+(tab===id?'on':'')+'">'+label+'</button>').join('')+'</nav>'

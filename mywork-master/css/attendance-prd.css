@@ -615,18 +615,9 @@
   border:1px solid #dce5f1;
   border-radius:12px;
 }
-.aprd-unified .aprd-head {
-  margin:0;
-  padding:17px 27px;
-  border-bottom:1px solid #dce5f1;
-  border-radius:12px 12px 0 0;
-  background:#fff;
-}
-.aprd-unified .aprd-live {background:#eafbf3;color:#087c54}
-.aprd-unified .aprd-live i {background:#0abc7c;box-shadow:none}
-.aprd-unified .aprd-body {padding:20px clamp(12px,2.4vw,28px)}
+.aprd-unified .aprd-body {padding:14px clamp(10px,2.4vw,28px)}
 .aprd-unified .aprd-controls {
-  margin-bottom:16px;
+  margin-bottom:12px;
   padding:16px 18px;
   border:1px solid #dce5f1;
   border-radius:12px;
@@ -639,7 +630,7 @@
   gap:8px;
   min-width:0;
 }
-.aprd-unified .aprd-top-actions {margin-left:auto;flex-wrap:wrap}
+.aprd-unified .aprd-top-actions {margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
 .aprd-unified .aprd-topbar input[type=search] {width:min(289px,36vw);min-width:0;height:37px}
 .aprd-unified .aprd-topbar > button,
 .aprd-unified .aprd-search-form > button,
@@ -683,7 +674,7 @@
   display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;
   padding:15px 18px 13px;
 }
-.aprd-unified .aprd-ctrl-title {font-size:17px;font-weight:700;color:#172744;line-height:1.2}
+.aprd-unified h2.aprd-ctrl-title {margin:0;font-size:17px;font-weight:700;color:#172744;line-height:1.2}
 .aprd-unified .aprd-mode-badge {
   display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;
   border-radius:999px;font-size:12px;background:#f1f4f9;color:#60738d;white-space:nowrap;
@@ -738,31 +729,8 @@
 .aprd-unified .aprd-search-box input[type=search] {
   width:min(230px,42vw);min-width:160px;height:34px;padding:0 10px 0 32px;
 }
-.aprd-unified .aprd-reset-link {
-  margin-left:auto;border:0;background:transparent;color:#60738d;font-size:12px;
-  cursor:pointer;padding:4px 6px;border-radius:6px;white-space:nowrap;
-}
-.aprd-unified .aprd-reset-link:hover {color:#165dff;background:#f4f8ff}
-.aprd-unified .aprd-ctrl-work {
-  display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;
-  padding:11px 18px;border-top:1px solid #e8eef6;border-radius:0 0 12px 12px;
-  background:#fafbfd;
-}
-.aprd-unified .aprd-ctrl-work.is-editing {background:#fff}
-.aprd-unified .aprd-work-left {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.aprd-unified .aprd-work-right {margin-left:auto;display:flex;align-items:center;gap:8px}
-.aprd-unified .aprd-ctrl-work button {
-  height:34px;padding:0 14px;border:1px solid #dce5f1;border-radius:8px;
-  background:#fff;color:#354965;font-size:12px;cursor:pointer;
-  display:inline-flex;align-items:center;gap:5px;white-space:nowrap;transition:all .15s;
-}
-.aprd-unified .aprd-ctrl-work button:hover:not(:disabled) {border-color:#b9d2ff;color:#165dff;background:#f7faff}
-.aprd-unified .aprd-ctrl-work button.primary {background:#165dff;border-color:#165dff;color:#fff;font-weight:600}
-.aprd-unified .aprd-ctrl-work button.primary:hover:not(:disabled) {background:#0e4fe0}
-.aprd-unified .aprd-ctrl-work button:disabled,
-.aprd-unified .aprd-top-actions button:disabled {opacity:.45;cursor:not-allowed}
-.aprd-unified .aprd-work-hint {font-size:12px;color:#9aa8bb;margin-left:4px}
-.aprd-unified .aprd-work-hint.is-edit {color:#165dff}
+.aprd-unified .aprd-top-actions .aprd-reset-link {background:#f8faff}
+.aprd-unified .aprd-top-actions button:not(.primary):hover:not(:disabled) {border-color:#b9d2ff;color:#165dff;background:#f7faff}
 .aprd-unified .aprd-panel-head {
   display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
   gap:10px 14px;margin-bottom:14px;
@@ -798,11 +766,9 @@
 .aprd-unified .aprd-employment[data-employment="休假"] {color:#245bce;background:#eaf0ff}
 .aprd-unified .aprd-employment[data-employment="离职"] {color:#5d6e85;background:#edf1f6}
 @media(max-width:640px){
-  .aprd-unified .aprd-head {padding:15px 12px}
-  .aprd-unified .aprd-controls {padding:12px}
   .aprd-unified .aprd-search-form {width:100%}
   .aprd-unified .aprd-topbar input[type=search] {width:auto;flex:1}
-  .aprd-unified .aprd-top-actions {margin-left:0}
+  .aprd-unified .aprd-top-actions {flex-basis:100%}
   .aprd-unified .aprd-scope select {min-width:104px}
   .aprd-unified .aprd-filter-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .aprd-unified .aprd-filter-fields select,
