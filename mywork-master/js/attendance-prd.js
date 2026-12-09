@@ -613,6 +613,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     });
     return scoped.find(record => record.source === 'grid') || scoped[0] || null;
   };
+  const shownLeaveType = (teacher, state, record = leaveRecordOf(teacher)) =>
+    record?.type || (pendingRowLeaves.has(String(teacher.id)) ? '' : state.leave) || '';
   const leavesForSelection = (selectedDate = date) => activeLeavesFor(leaveRecords,selectedDate,grade).filter(record=>
     period===0 || record.source!=='grid' || Number(record.source_period)===0 || Number(record.source_period)===period);
   const syncGridLeaves = async (types) => {
@@ -1888,6 +1890,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const dayRows={seatRows:current?getDraftRows('seat'):data.seat?.rows||[],
         classRows:current?getDraftRows('class'):data.class?.rows||[],
         researchRows:current?getDraftRows('research'):data.research?.rows||[]};
+      if(current && type==='seat'){
+        options.seatLeaveByTeacher = new Map(worksheetEntries('seat',isEditing('seat'),true)
+          .map(({teacher,state})=>[String(teacher.id),shownLeaveType(teacher,state)]));
+      }
       if(!showSharedGrid && (type==='class'||type==='research')){
         options.worksheetEntries=Array.isArray(result?.rows)?result.rows.filter(matchEntry)
           : current ? worksheetEntries(type,isEditing(type)).filter(matchEntry)
@@ -2335,7 +2341,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const listen = shown.listenStatus || (shown.listen === true ? 'y' : shown.listen);
       const research = shown.researchStatus || (shown.research === true ? 'y' : shown.research);
       const leaveRecord=leaveRecordOf(teacher);
-      const leaveType=leaveRecord?.type || (pendingRowLeaves.has(String(teacher.id)) ? '' : view.leave) || '';
+      const leaveType=shownLeaveType(teacher,view,leaveRecord);
       const leaveTime=leaveType ? formatLeaveTime(leaveRecord ? leaveTimeFromRecord(leaveRecord) : state.leave_time) : '';
       const leave = editable ? leaveField(teacher,leaveType) : esc(leaveType);
       const leaveTimeCell = editable ? leaveField(teacher,leaveTime) : esc(leaveTime);

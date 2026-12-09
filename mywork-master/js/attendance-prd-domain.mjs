@@ -849,7 +849,7 @@ export function buildAttendanceExportGrid({
   type = 'seat', grade = '', date = '', endDate = date, period = 1, teachers = [],
   seatRows = [], classRows = [], researchRows = [], leaveRecords = [],
   teacherMeta = {}, resolvePeriodRange = () => [], includeUnlisted = true, worksheetEntries = null, summaryRows = null,
-  summaryMonth = '', onLeaveRows = null, sharedGrid = false,
+  summaryMonth = '', onLeaveRows = null, sharedGrid = false, seatLeaveByTeacher = null,
 } = {}) {
   const people = (Array.isArray(teachers) ? teachers : [])
     .filter(teacher => teacher && Number(teacher.active ?? 1) !== 0);
@@ -970,7 +970,8 @@ export function buildAttendanceExportGrid({
       const meta = teacherMeta?.[String(teacher.id)] || {};
       /* 行内填写的请假类型优先；没填过才回退到请假页记录。
          没填就留空，不再写「无」（用户 11-15 裁决：空白代表没有请假）。 */
-      const leaveValue = gridLeave.value || (gridLeave.touched ? '' : leaveText);
+      const leaveValue = seatLeaveByTeacher?.get(String(teacher.id))
+        ?? (gridLeave.value || (gridLeave.touched ? '' : leaveText));
       /* 请假时间：行内填的优先，没填过再用请假记录里的时长 */
       const leaveTimeText = leaves.map(item => formatLeaveTime(leaveTimeFromRecord(item))).filter(Boolean).join('；');
       const leaveTimeValue = formatLeaveTime(gridLeaveTime.value) || (gridLeaveTime.touched ? '' : leaveTimeText);
