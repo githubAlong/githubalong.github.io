@@ -961,7 +961,7 @@ export function buildAttendanceExportGrid({
         const recordGrade = String(item.grade || teacher.grade || grade);
         return !grade || recordGrade === String(grade);
       });
-      const leaveText = leaves.map(item => type === 'seat' ? (item.type || '请假') : [
+      const leaveText = leaves.map(item => type === 'seat' || (sharedGrid && type === 'class') ? (item.type || '请假') : [
         item.type || '请假', exportLeavePeriod(item), exportLeaveDuration(item),
       ].filter(Boolean).join(' ')).join('；');
       const gridLeave = gridCell(teacher, 'leave');
