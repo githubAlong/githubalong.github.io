@@ -826,10 +826,18 @@ export function paginateExportGrid(grid, rowsPerPage = 18) {
   }));
 }
 
+export const CLASS_SHEET_COLUMNS = Object.freeze(['上课','听课','请假']);
+export function classSheetCounts(headers, rows) {
+  return CLASS_SHEET_COLUMNS.map(column => {
+    const index = headers.indexOf(column);
+    return rows.filter(row => column === '请假' ? Boolean(row[index]) : row[index] === '✓' || Number(row[index]) > 0).length;
+  });
+}
+
 const EXPORT_HEADERS = Object.freeze({
   roster: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','备注'],
   seat: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','备注'],
-  class: ['序号','归属部门','归属年级','姓名','学科','班级','节次','上课时间','上课状态','听课教师','备注'],
+  class: ['序号','归属部门','归属年级','姓名','学科',...CLASS_SHEET_COLUMNS,'备注'],
   research: ['序号','归属部门','归属年级','姓名','学科','教研时间','地点','主持人','签到状态','备注'],
   leave: ['序号','归属部门','归属年级','姓名','学科','请假类型','请假时间','备注'],
 });
@@ -924,27 +932,22 @@ export function buildAttendanceExportGrid({
     : datedTitle + ' · ' + periodLabel(period) + '（' + rangeText(period) + '）';
   const heading = statsLine => [[titleHead], [subtitle], [statsLine]];
 
-  if (!sharedGrid && worksheetEntries && (type === 'class' || type === 'research')) {
-    const isClass = type === 'class';
-    const count = key => worksheetEntries.filter(({ state }) => state[key] === 'y').length;
-    const stats = isClass ? '上课 ' + count('class') + ' 人 · 听课 ' + count('listen') + ' 人'
-      : '教研 ' + count('research') + ' 人';
-    const headers = ['序号','归属部门','归属年级','姓名','学科',...(isClass?['上课','听课人']:['教研']),'备注'];
-    const mark = value => value === 'y' || value === 'n' ? exportStatusLabel(value) : '';
+  if (!sharedGrid && worksheetEntries && type === 'research') {
+    const stats = '教研 ' + worksheetEntries.filter(({state}) => state.research === 'y').length + ' 人';
+    const headers = ['序号','归属部门','归属年级','姓名','学科','教研','备注'];
     const rows = worksheetEntries.map(({teacher,state},index) => [
       index+1,departmentOf(teacher),gradeOf(teacher),teacher.name,teacher.subject||'',
-      ...(isClass ? [mark(state.class),[mark(state.listen),...state.listeners].filter(Boolean).join(' ')]
-        : [mark(state.research)]),state.remark,
+      state.research === 'y' || state.research === 'n' ? exportStatusLabel(state.research) : '',state.remark,
     ]);
     return [...heading(stats),headers,...rows];
   }
 
-  if (type === 'seat' || type === 'roster' || sharedGrid) {
+  if (type === 'seat' || type === 'roster' || type === 'class' || sharedGrid) {
     const activeLeaves = activeLeavesFor(scopedLeaveRecords, date);
     /* 导出表里同一人一次只能有一个状态（用户 11-15 裁决）：
        请假 > 上课 > 坐班 > 听课 > 教研，只给胜出的那一格打勾，其余留空。
        没有状态且没有备注时，在「坐班」格写「未登记」。 */
-    const STATUS_PRIORITY = ['class', 'sit', 'listen', 'research'];
+    const STATUS_PRIORITY = type === 'class' ? ['class', 'listen'] : ['class', 'sit', 'listen', 'research'];
     const entries = people.map((teacher, index) => {
       const states = periodNumbers.map(currentPeriod => deriveRosterState(teacher, {
         seatRows, classRows, researchRows, leaveRecords, date, period: currentPeriod,
@@ -969,7 +972,7 @@ export function buildAttendanceExportGrid({
       const meta = teacherMeta?.[String(teacher.id)] || {};
       /* 行内填写的请假类型优先；没填过才回退到请假页记录。
          没填就留空，不再写「无」（用户 11-15 裁决：空白代表没有请假）。 */
-      const recordedLeave = type === 'research' ? recordedResearchLeave(teacher, activeLeaves) : '';
+      const recordedLeave = ['class','research'].includes(type) ? recordedResearchLeave(teacher, activeLeaves) : '';
       const leaveValue = seatLeaveByTeacher?.get(String(teacher.id))
         ?? (recordedLeave || gridLeave.value || (gridLeave.touched ? '' : leaveText));
       const remarkValue = gridRemark.value || meta.remark || teacher.remark || teacher.note || '';
@@ -985,13 +988,21 @@ export function buildAttendanceExportGrid({
         onLeave,
         row: [
           index + 1, departmentOf(teacher), gradeOf(teacher), name, teacher.subject || '',
-          winner || onLeave || String(remarkValue).trim() ? cell('sit') : '未登记',
-          cell('class'), cell('listen'), cell('research'),
+          ...(type === 'class' ? [cell('class'),cell('listen')] : [
+            winner || onLeave || String(remarkValue).trim() ? cell('sit') : '未登记',
+            cell('class'),cell('listen'),cell('research'),
+          ]),
           leaveValue, remarkValue,
         ],
       };
     });
     const rows = entries.map(entry => entry.row);
+    if (type === 'class') {
+      const headers = EXPORT_HEADERS.class;
+      const counts = classSheetCounts(headers, rows);
+      const stats = CLASS_SHEET_COLUMNS.map((column,index) => column+' '+counts[index]+' 人').join(' · ');
+      return [...heading(stats),headers,...rows];
+    }
     const count = key => entries.filter(entry => entry.winner === key && entry.row[{ class: 6, sit: 5, listen: 7, research: 8 }[key]] === '✓').length;
     const leaveCount = rows.filter(row => row[9] !== '').length;
     /* 用户 11-19 需求：统计行不再展示「未登记 N 人」 */
@@ -1006,7 +1017,7 @@ export function buildAttendanceExportGrid({
        只导出本表显示的状态列，勾选取页面的跨表合并状态，以录入的为准。 */
     const activeLeaves = activeLeavesFor(scopedLeaveRecords, date);
     const ownRows = type === 'class' ? classRows : researchRows;
-    const STATUS_PRIORITY = ['class', 'sit', 'listen', 'research'];
+    const STATUS_PRIORITY = type === 'class' ? ['class', 'listen'] : ['class', 'sit', 'listen', 'research'];
     const entries = people.map((teacher, index) => {
       const states = periodNumbers.map(currentPeriod => deriveRosterState(teacher, {
         seatRows, classRows, researchRows, leaveRecords, date, period: currentPeriod,
@@ -1026,7 +1037,7 @@ export function buildAttendanceExportGrid({
         return !grade || recordGrade === String(grade);
       });
       const gridLeave = gridCell(teacher, 'leave');
-      const recordedLeave = type === 'research' ? recordedResearchLeave(teacher, activeLeaves) : '';
+      const recordedLeave = ['class','research'].includes(type) ? recordedResearchLeave(teacher, activeLeaves) : '';
       const leaveValue = recordedLeave || gridLeave.value || (gridLeave.touched ? ''
         : leaves.map(item => item.type || '请假').join('；'));
       const onLeave = !!leaveValue;
