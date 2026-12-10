@@ -2814,11 +2814,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const range = byMonth ? attendanceSummaryMonthBounds(summaryMonth) : null;
     tabCorner = tabCornerHtml('data-summary-import', summaryRows().length);
     topMeta = (range?range.start+' 至 '+range.end:date)+' · '+visible.length+' 位教师';
-    /* 列宽分层（用户 12-10 定）：数字列窄、文字列宽，备注留够一行写一句话。
+    /* 列宽分层（用户 12-10 定）：序号列和数字列窄、文字列宽，备注留够一行写一句话。
        表头顺序：序号 部门 年级 姓名 学科 坐班 上课 听课 教研 请假 请假时长 备注 [操作] */
     const summaryColWidths = showActions
-      ? ['8%', '9.5%', '8%', '9.5%', '8%', '6%', '6%', '6%', '6%', '6%', '8%', '12%', '7%']
-      : ['8.5%', '10%', '8.5%', '10%', '8.5%', '6.5%', '6.5%', '6.5%', '6.5%', '6.5%', '8.5%', '13.5%'];
+      ? ['4.5%', '8.5%', '8%', '8.5%', '6.5%', '6.5%', '6.5%', '6.5%', '6.5%', '6.5%', '7.5%', '17%', '7%']
+      : ['4.5%', '9.5%', '9%', '9.5%', '7%', '7%', '7%', '7%', '7%', '7%', '8.5%', '17%'];
     const summaryColGroup = '<colgroup>'
       + summaryColWidths.map(width=>'<col style="width:'+width+'">').join('') + '</colgroup>';
     return '<div class="aprd-kpis">'+kpis.map(([label,value])=>'<div class="aprd-kpi"><span>'+label+'</span><b>'+value+'</b></div>').join('')+'</div>'
