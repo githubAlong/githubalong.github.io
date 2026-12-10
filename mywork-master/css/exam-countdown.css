@@ -130,6 +130,30 @@
 .ecd-palette button[aria-pressed="true"] { border: 2px solid var(--ecd-accent); }
 .ecd-palette span { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--swatch); border: 1px solid #38255220; }
 
+/* 课堂端「铃声播报」：跟随教师端 / 本机微调 */
+.ecd-bell-settings { margin-top: 18px; padding-top: 14px; border-top: 1px solid #ece6f3; }
+.ecd-bell-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.ecd-bell-head h4 { margin: 0; }
+.ecd-bell-badge {
+  padding: 2px 10px; border-radius: 999px; background: #f1eafc; color: #5635a7;
+  font-size: 12px; font-weight: 650; line-height: 1.7; max-width: 100%; overflow-wrap: anywhere;
+}
+.ecd-bell-badge[data-state="off"] { background: #f4f1f7; color: #776d86; }
+.ecd-bell-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ecd-bell-row .ecd-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--ecd-muted); font-size: 13px; font-weight: 650; }
+.ecd-bell-row .ecd-inline input { accent-color: var(--ecd-accent); }
+/* 白底卡里的按钮要换成浅紫实底，否则沿用大屏的透明白字几乎看不见 */
+.ecd-bell-test {
+  margin-left: auto; padding: 9px 16px; font-size: 13px; font-weight: 650;
+  color: #513498; background: #eee6fb; border: 1px solid #d8c9f2;
+}
+.ecd-bell-test:hover:not(:disabled) { background: #e3d7f9; }
+.ecd-bell-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin-top: 10px; }
+.ecd-bell-fields .ecd-field { gap: 5px; font-size: 12px; }
+.ecd-bell-fields .ecd-input { height: 38px; padding: 6px 9px; font-size: 13px; }
+.ecd-bell-hint { margin: 10px 0 0; color: var(--ecd-muted); font-size: 12px; line-height: 1.55; }
+@container (max-width: 460px) { .ecd-bell-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
 .ecd-exam-toast {
   position: fixed; top: 16px; left: 50%; z-index: 10020; transform: translate(-50%, -150%);
   display: inline-flex; align-items: center; gap: 12px;

@@ -1,4 +1,4 @@
-import { defaultMidRuleText, normalizeCountdownPolicy } from './exam-countdown-policy.mjs';
+import { COUNTDOWN_BELL_NAMES, MAX_BELL_REPEATS, defaultMidRuleText, normalizeCountdownPolicy } from './exam-countdown-policy.mjs';
 import { enableCountdownBell, playCountdownBroadcast, stopCountdownBell } from './countdown-bell.mjs';
 
 const STORAGE_KEY = 'wb_exam_countdown_v1';
@@ -51,6 +51,8 @@ export function mountExamCountdown(container, { policy } = {}) {
   let activePolicy = normalizeCountdownPolicy(policy);
   let localSlogan = saved.slogan ?? DEFAULT_SLOGAN;
   let localColor = COLORS.find(color => color.id === saved.digitColor)?.id;
+  /* 课堂端本机铃声覆盖：{} 表示全按教师端下发；只写本机 localStorage，不动云端 */
+  let localBell = saved.bellLocal && typeof saved.bellLocal === 'object' ? { ...saved.bellLocal } : {};
   let quickMinutes = activePolicy.presets[0];
   let mode = 'quick';
   let reminderSeconds = [];
@@ -145,6 +147,32 @@ export function mountExamCountdown(container, { policy } = {}) {
               ${COLORS.map(color => `<button type="button" data-color="${color.id}" aria-label="${color.name}" title="${color.name}" aria-pressed="false"><span style="--swatch:${color.grad || color.value}"></span></button>`).join('')}
             </div>
           </section>
+          <section class="ecd-bell-settings" aria-labelledby="ecd-bell-title">
+            <div class="ecd-bell-head">
+              <h4 id="ecd-bell-title">铃声播报</h4>
+              <span class="ecd-bell-badge" id="ecd-bell-badge">跟随教师端</span>
+            </div>
+            <div class="ecd-bell-row">
+              <label class="ecd-inline"><input type="checkbox" id="ecd-bell-sound">开启声音播报</label>
+              <button type="button" class="ecd-btn ecd-bell-test" id="ecd-bell-test">试听整套</button>
+            </div>
+            <div class="ecd-bell-fields">
+              <label class="ecd-field">铃声
+                <select class="ecd-input" id="ecd-bell-select"></select>
+              </label>
+              <label class="ecd-field">次数（铃 + 播报）
+                <select class="ecd-input" id="ecd-bell-count"></select>
+              </label>
+              <label class="ecd-field">读提示语
+                <select class="ecd-input" id="ecd-bell-speak">
+                  <option value="">跟随教师端</option>
+                  <option value="on">朗读提示语</option>
+                  <option value="off">只响铃</option>
+                </select>
+              </label>
+            </div>
+            <p class="ecd-bell-hint" id="ecd-bell-hint">这里改的即时生效、只影响本机课堂播放，不用点「确定」；播报词和各班默认铃声在教师端「倒计时 → 考试提醒与铃声」里统一设置。</p>
+          </section>
           <p class="ecd-feedback" id="ecd-feedback" role="alert"></p>
           <div class="ecd-exam-foot"><button type="button" class="ecd-apply-btn" id="ecd-confirm-btn">确定</button></div>
         </section>
@@ -213,10 +241,22 @@ export function mountExamCountdown(container, { policy } = {}) {
   const fsStatus = fs('#ecd-fs-status');
   const fsSlogan = fs('#ecd-fs-slogan');
   const doneBanner = $('#ecd-done-banner');
+  const bellSound = $('#ecd-bell-sound');
+  const bellSelect = $('#ecd-bell-select');
+  const bellCount = $('#ecd-bell-count');
+  const bellSpeak = $('#ecd-bell-speak');
+  const bellBadge = $('#ecd-bell-badge');
+  const bellTest = $('#ecd-bell-test');
 
   manualSubject.value = saved.manualSubject ?? saved.subject ?? '';
   manualStart.value = saved.startTime || '';
   manualEnd.value = saved.endTime || '';
+
+  bellSelect.append(new Option('跟随教师端', ''));
+  for (const [id, name] of Object.entries(COUNTDOWN_BELL_NAMES)) bellSelect.append(new Option(name, id));
+  bellSelect.append(new Option('不响铃（只播报/文字）', 'none'));
+  bellCount.append(new Option('跟随教师端', ''));
+  for (let i = 1; i <= MAX_BELL_REPEATS; i++) bellCount.append(new Option(`共${i}次`, String(i)));
 
   function draft() {
     if (mode === 'quick') return { subject: '', seconds: quickMinutes * 60 };
@@ -295,6 +335,49 @@ export function mountExamCountdown(container, { policy } = {}) {
     for (const button of colors) button.setAttribute('aria-pressed', button.dataset.color === color.id);
   }
 
+  function startRuleOf() {
+    return (activePolicy.rules || []).find(rule => rule.kind === 'start') || null;
+  }
+
+  function soundEnabled() {
+    return localBell.sound === undefined ? activePolicy.sound !== false : localBell.sound !== false;
+  }
+
+  function effectiveBell() {
+    const rule = startRuleOf();
+    return localBell.bell || rule?.bell || activePolicy.bell;
+  }
+
+  function effectiveCount() {
+    const rule = startRuleOf();
+    return Number(localBell.count) || rule?.count || activePolicy.bellCount || 1;
+  }
+
+  function effectiveSpeak() {
+    const rule = startRuleOf();
+    return localBell.speak ? localBell.speak === 'on' : rule?.speak !== false;
+  }
+
+  function bellSummary() {
+    if (!soundEnabled()) return '已关闭';
+    const id = effectiveBell();
+    const name = id === 'none' ? '不响铃' : (COUNTDOWN_BELL_NAMES[id] || '自定义铃声');
+    const touched = Object.keys(localBell).length > 0;
+    return `${touched ? '本机调整 · ' : ''}${name} · 共${effectiveCount()}次`;
+  }
+
+  function syncBellPanel() {
+    const on = soundEnabled();
+    bellSound.checked = on;
+    bellSelect.value = localBell.bell || '';
+    bellCount.value = localBell.count ? String(localBell.count) : '';
+    bellSpeak.value = localBell.speak || '';
+    for (const field of [bellSelect, bellCount, bellSpeak]) field.disabled = !on;
+    bellTest.disabled = false;
+    bellBadge.textContent = bellSummary();
+    bellBadge.dataset.state = on ? 'on' : 'off';
+  }
+
   function updateSlogan() {
     const managed = activePolicy.slogan;
     if (managed || slogan.readOnly || document.activeElement !== slogan) slogan.value = managed || localSlogan;
@@ -317,13 +400,13 @@ export function mountExamCountdown(container, { policy } = {}) {
   function broadcastRule(rule, fallbackText) {
     const message = (rule?.text || fallbackText || '').trim();
     if (message) showReminder(message);
-    if (!activePolicy.sound || !rule) return;
+    if (!soundEnabled() || !rule) return;
     void playCountdownBroadcast({
-      bell: rule.bell,
-      count: rule.count,
-      speak: rule.speak,
+      bell: localBell.bell || rule.bell,
+      count: Number(localBell.count) || rule.count,
+      speak: localBell.speak ? localBell.speak === 'on' : rule.speak,
       text: message,
-      sound: activePolicy.sound,
+      sound: true,
       voiceURI: activePolicy.voiceURI,
       voiceRate: activePolicy.voiceRate,
       customBellData: activePolicy.customBell?.dataUrl || '',
@@ -359,6 +442,7 @@ export function mountExamCountdown(container, { policy } = {}) {
     presetSubject.disabled = !names.length;
     updateSlogan();
     applyColor();
+    syncBellPanel();
     renderDraft(false);
   }
 
@@ -535,6 +619,53 @@ export function mountExamCountdown(container, { policy } = {}) {
     localColor = button.dataset.color;
     savePrefs({ digitColor: localColor });
     applyColor();
+  };
+
+  /* 课堂端铃声播报：只写本机 localStorage，不改教师端下发策略 */
+  const persistBell = () => { savePrefs({ bellLocal: localBell }); syncBellPanel(); };
+  bellSound.onchange = () => {
+    if (bellSound.checked) localBell.sound = true;
+    else { localBell.sound = false; stopCountdownBell(); }
+    persistBell();
+  };
+  bellSelect.onchange = () => {
+    if (bellSelect.value) localBell.bell = bellSelect.value;
+    else delete localBell.bell;
+    persistBell();
+  };
+  bellCount.onchange = () => {
+    if (bellCount.value) localBell.count = Number(bellCount.value);
+    else delete localBell.count;
+    persistBell();
+  };
+  bellSpeak.onchange = () => {
+    if (bellSpeak.value) localBell.speak = bellSpeak.value;
+    else delete localBell.speak;
+    persistBell();
+  };
+  bellTest.onclick = async () => {
+    void enableCountdownBell();
+    if (bellTest.disabled) return;
+    bellTest.disabled = true;
+    const label = bellTest.textContent;
+    bellTest.textContent = '试听中…';
+    try {
+      const rule = startRuleOf();
+      const text = (rule?.text || activePolicy.startText || DEFAULT_START_TEXT).trim();
+      await playCountdownBroadcast({
+        bell: effectiveBell(),
+        count: effectiveCount(),
+        speak: effectiveSpeak(),
+        text,
+        sound: true,
+        voiceURI: activePolicy.voiceURI,
+        voiceRate: activePolicy.voiceRate,
+        customBellData: activePolicy.customBell?.dataUrl || '',
+      });
+    } finally {
+      bellTest.textContent = label;
+      bellTest.disabled = false;
+    }
   };
   $('#ecd-confirm-btn').onclick = confirmSettings;
   $('#ecd-start').onclick = start;
