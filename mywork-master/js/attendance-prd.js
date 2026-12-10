@@ -608,7 +608,6 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if (record.teacherId!=null && String(record.teacherId)!==String(teacher.id)) return false;
       if (record.subject && record.subject!==teacher.subject) return false;
       if (String(record.name || record.teacher || '').trim() !== name) return false;
-      if (record.source !== 'grid') return true;
       const at = Number(record.source_period ?? 0);
       return at === 0 || at === Number(period);
     });
@@ -617,7 +616,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const shownLeaveType = (teacher, state, record = leaveRecordOf(teacher)) =>
     record?.type || (pendingRowLeaves.has(String(teacher.id)) ? '' : state.leave) || '';
   const leavesForSelection = (selectedDate = date) => activeLeavesFor(leaveRecords,selectedDate,grade).filter(record=>
-    period===0 || record.source!=='grid' || Number(record.source_period)===0 || Number(record.source_period)===period);
+    period===0 || !Number(record.source_period) || Number(record.source_period)===period);
   const syncGridLeaves = async (types) => {
     const next = new Map(leaveRecords.map(record => [String(record.id),record]));
     const seen = new Set(), sources = new Set();
@@ -1775,7 +1774,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
     const scopedLeaves=leaveRecords.filter(record=>{
       if(record.status==='已撤销')return false;
-      if(selectedPeriod && record.source==='grid' && Number(record.source_period) && Number(record.source_period)!==selectedPeriod)return false;
+      if(selectedPeriod && Number(record.source_period) && Number(record.source_period)!==selectedPeriod)return false;
       const recordGrade=gradeOfLeave(record);
       if(selection.grade && (!recordGrade || !sameGrade(recordGrade,selection.grade)))return false;
       const matching=rosterTeachers.filter(person=>person.name===(record.name||record.teacher)
@@ -2298,7 +2297,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const research = shown.researchStatus || (shown.research === true ? 'y' : shown.research);
       const leaveRecord=leaveRecordOf(teacher);
       const leaveType=shownLeaveType(teacher,view,leaveRecord);
-      const leave = editable ? leaveField(teacher,leaveType) : esc(leaveType);
+      const leave = editable ? leaveField(teacher,leaveType,type) : esc(leaveType);
       const remark = editable ? remarkField(teacher,savedRemark||state.remark)
         : '<span class="aprd-remark">'+esc(savedRemark||state.remark||'')+'</span>';
       const stateCells = activeStateKeys.map(key => {
@@ -2411,7 +2410,15 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const canEditDailyRows = type => viewPeriod==='day' && (TYPE[type] || type==='leave' || type==='summary');
   const cellEditor = (teacher,field,value) => '<button type="button" class="aprd-select aprd-cell-edit" data-cell-'+field+'="'
     +escAttr(teacher.id)+'" aria-label="'+escAttr(teacher.name+' '+(field==='leave'?'请假':'考勤'))+'">'+esc(value??'')+'</button>';
-  const leaveField = (teacher,value) => cellEditor(teacher,'leave',value);
+  const leaveField = (teacher,value,type=tab) => {
+    if(type!=='research')return cellEditor(teacher,'leave',value);
+    const selected=shownLeaveType(teacher,{leave:value});
+    const options=[...new Set([...LEAVE_TYPES,selected].filter(Boolean))];
+    return '<span class="aprd-leave-wrap'+(selected?' on':'')+'"><select class="aprd-leave-select" data-research-leave="'
+      +escAttr(teacher.id)+'" aria-label="'+escAttr(teacher.name+' 请假')+'"><option value="">无</option>'
+      +options.map(item=>'<option value="'+escAttr(item)+'"'+(item===selected?' selected':'')+'>'+esc(item)+'</option>').join('')
+      +'</select><i class="aprd-caret" aria-hidden="true"></i></span>';
+  };
   const remarkField = (teacher,value) => '<input type="text" class="aprd-select aprd-cell-edit" data-cell-remark="'
     +escAttr(teacher.id)+'" aria-label="'+escAttr(teacher.name+' 备注')+'" value="'+escAttr(pendingMark(teacher)?.remark??value??'')+'">';
   const resetAttendanceButton = teacher => teacher?.id == null ? '' :
@@ -2473,7 +2480,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       for(const {teacher,number,mark,remark,key,value,owner} of changes){
         const context={date:selectedDate,period:number,leaveRecords:[]};
         const before=deriveTableGridState(teacher,type,rows,context);
+        const row=rows.find(item=>!rowData(item).__deleted && matchesGridTeacher(item,teacher));
+        const savedGrid=rowData(row).__teacherGrid?.[String(number)];
         const grid=updateTeacherGrid(rows,teacher,type,number,'remark',remark??before.remark,context);
+        // Editing an attendance status must not create a blank leave override.
+        if (!Object.hasOwn(savedGrid || {},'leave')) delete grid.leave;
         if(mark!==undefined){
           for(const field of keys)grid[field]=(type==='seat'||type===owner)&&key===field?value:'u';
           delete grid.listenStatus;
@@ -2583,6 +2594,27 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         showPeriod();
       });
     } catch(error) {toast(attendanceErrorText(error),'err');}
+  };
+  const stageResearchLeave = async (teacher,value) => {
+    const key=String(teacher.id);
+    const changes=pendingRowLeaves.get(key) || new Map();
+    const record=leaveRecordOf(teacher);
+    const original=record || [...changes.values()].find(Boolean);
+    const id=original?.id ?? ['research-leave', key, date, period].join(':');
+    if(!changes.has(String(id)))changes.set(String(id),original);
+    const next=leaveRecords.filter(item=>String(item.id)!==String(id));
+    if(value)next.push({
+      ...(original || {id,teacherId:teacher.id,name:teacher.name,grade:teacher.grade,subject:teacher.subject,
+        start_date:date,end_date:date,source_period:period,status:'已批'}),
+      type:value,
+    });
+    await setGridLeaveMark(original,value);
+    await savePrefs({leaves:next});
+    leaveRecords=next;
+    pendingRowLeaves.set(key,changes);
+    if(value)stageMark(teacher,period,{mark:'u'});
+    allGradeView=null;
+    paint();
   };
   const editSharedLeave = teacher => {
     const records=activeLeavesFor(leaveRecords,date,teacher.grade).filter(record=>record.teacherId!=null
@@ -3268,6 +3300,14 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(button.dataset.cellAttendance)void editSharedAttendance(teacher);
       else editSharedLeave(teacher);
     });
+    root.querySelectorAll('[data-research-leave]').forEach(select=>select.onchange=async()=>{
+      const teacher=findTeacher(select.dataset.researchLeave);
+      if(!teacher || tab!=='research' || generating || !isTopEditOpen(tab))return;
+      select.disabled=true;
+      try{await stageResearchLeave(teacher,select.value);}
+      catch(error){toast(attendanceErrorText(error),'err');paint();}
+      finally{select.disabled=false;}
+    });
     root.querySelectorAll('[data-cell-remark]').forEach(input=>input.addEventListener('change',()=>{
       const teacher=findTeacher(input.dataset.cellRemark);
       if(teacher && !generating)stageMark(teacher,period,{remark:String(input.value??'').trim()});
@@ -3350,7 +3390,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const key=button.dataset.statusKey;
       const value=nextTriState(button.dataset.statusValue);
       const row=button.closest('tr');
-      if(value!=='u' && row.querySelector('[data-cell-leave]')?.textContent.trim()) {
+      if(value!=='u' && (row.querySelector('[data-research-leave]')?.value || row.querySelector('[data-cell-leave]')?.textContent.trim())) {
         toast('本节已请假，请先调整请假记录','warn');return;
       }
       stageMark(teacher,period,{mark:value==='u'?'u':key+':'+value});

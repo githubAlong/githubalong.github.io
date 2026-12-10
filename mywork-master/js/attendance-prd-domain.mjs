@@ -51,7 +51,7 @@ export function activeLeavesFor(leaveRecords, date, grade) {
    请假页手写的整日记录没有 source_period，仍在所有节次生效。 */
 function leavesForPeriod(leaveRecords, period) {
   return (Array.isArray(leaveRecords) ? leaveRecords : []).filter((item) =>
-    item?.source !== 'grid' || Number(item.source_period ?? 0) === Number(period ?? 0));
+    (item?.source !== 'grid' && !Number(item?.source_period)) || Number(item.source_period ?? 0) === Number(period ?? 0));
 }
 
 function rowData(row) {
