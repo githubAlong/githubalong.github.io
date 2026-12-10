@@ -1066,7 +1066,9 @@
   max-width: none;
   text-align: center;
   vertical-align: middle;
-  overflow-wrap: anywhere;
+  /* 先按空格断开（「…至」换行），实在放不下才拆词；
+     anywhere 会把 2026-12-31 从中间劈成两行。 */
+  overflow-wrap: break-word;
   white-space: normal;
 }
 .aprd-unified .aprd-panel .aprd-actions { justify-content: center; }
@@ -1095,6 +1097,29 @@
   outline: 2px solid #165dff;
   outline-offset: 1px;
 }
+/* 请假表的「请假时间」统一到分（2026-12-01 00:00 至 2026-12-31 23:59）：
+   通用的 88px + nowrap 会把它截成省略号，这一格单独放开宽度、允许折行。 */
+.aprd-unified .aprd-panel .aprd-cell-edit.aprd-leave-time,
+.aprd-unified .aprd-panel .aprd-leave-time {
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 8px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.45;
+  word-break: break-word;
+}
+/* 折行只允许落在「至」和空格处，别把 2026-12-31 从中间劈开 */
+.aprd-unified .aprd-panel .aprd-table-wrap td.aprd-leave-time-cell {
+  overflow-wrap: normal;
+  word-break: keep-all;
+  line-height: 1.55;
+}
+.aprd-unified .aprd-panel .aprd-nowrap { display: inline-block; white-space: nowrap; }
 
 /* Keep modal choices above the editor and inside its overlay. */
 .aprd-dialog > .choice-panel {z-index:1}

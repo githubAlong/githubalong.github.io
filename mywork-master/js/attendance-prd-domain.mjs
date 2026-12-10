@@ -548,15 +548,19 @@ function leaveMonthsOf(record) {
 }
 
 /* 请假表「请假时间」列：年月日 + 24 小时制时分（精确到分钟），例如
-   2026-12-10 08:00 至 2026-12-10 12:30；历史记录没填钟点就只显示日期。 */
+   2026-12-10 08:00 至 12:30。
+   用户 12-10 要求统一显示到分：历史记录只填了日期没填钟点的，起始补 00:00、
+   结束补 23:59，同一列里不能一半到天一半到分。
+   同一天只在开头写一次日期，省得列宽被撑成两行。 */
 export function formatLeaveRange(record) {
   const clock = value => /^([01]\d|2[0-3]):[0-5]\d/.test(String(value || '')) ? String(value).slice(0, 5) : '';
   const start = String(record?.start_date || record?.from || '').trim();
   if (!start) return '';
   const end = String(record?.end_date || record?.to || start).trim() || start;
-  const from = [start, clock(record?.start_time)].filter(Boolean).join(' ');
-  const to = [end, clock(record?.end_time)].filter(Boolean).join(' ');
-  return from === to ? from : from + ' 至 ' + to;
+  const from = clock(record?.start_time) || '00:00';
+  const to = clock(record?.end_time) || '23:59';
+  if (start === end) return from === to ? start + ' ' + from : start + ' ' + from + ' 至 ' + to;
+  return start + ' ' + from + ' 至 ' + end + ' ' + to;
 }
 
 export function formatLeaveDuration(record) {
