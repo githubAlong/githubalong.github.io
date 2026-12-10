@@ -15,16 +15,16 @@ export const DEFAULT_PERIODS = [
 export const LEAVE_TYPES = ['事假', '病假', '婚假', '丧假', '产假', '公假', '调休', '公出'];
 
 /* 2026-11-14：列顺序按用户要求改为 坐班 / 上课 / 听课 / 教研 / 请假。
-   2026-11-24：请假后面补「请假时间」（小时/天·上午下午全天/月），三张表口径一致。 */
-const TEACHER_COLUMNS = Object.freeze(['序号', '归属部门', '归属年级', '姓名', '学科', '坐班', '上课', '听课', '教研', '请假', '请假时间', '备注', '操作']);
+   请假列显示登记的请假类型。 */
+const TEACHER_COLUMNS = Object.freeze(['序号', '归属部门', '归属年级', '姓名', '学科', '坐班', '上课', '听课', '教研', '请假', '备注', '操作']);
 export const ATTENDANCE_COLUMNS = {
   roster: TEACHER_COLUMNS,
-  seat: Object.freeze(TEACHER_COLUMNS.filter(column => column !== '请假时间')),
+  seat: TEACHER_COLUMNS,
   class: TEACHER_COLUMNS,
   research: TEACHER_COLUMNS,
   /* 2026-11-22：请假表与汇总表补上归属部门/归属年级，和花名册四表口径一致。
      summary 同时是导出表头，改这里要一起改 buildAttendanceExportGrid 的 summary 行。 */
-  leave: ['归属部门', '归属年级', '姓名', '学科', '类型', '开始', '结束', '请假时长', '备注'],
+  leave: ['归属部门', '归属年级', '姓名', '学科', '请假类型', '备注'],
   summary: ['序号', '归属部门', '归属年级', '姓名', '学科', '坐班', '上课', '听课', '教研', '请假时长'],
 };
 
@@ -655,7 +655,7 @@ export function attendanceSummaryTotals(rows) {
   return {
     rows, expectedTeachers: rows.length,
     ...Object.fromEntries(SUMMARY_COUNT_FIELDS.map(([key]) => [key, rows.reduce((sum, row) => sum + row[key], 0)])),
-    leavePeople: rows.filter(row => row.leaveDays > 0 || row.leaveHours > 0).length,
+    leavePeople: rows.filter(row => row.hasLeave || row.leaveDays > 0 || row.leaveHours > 0).length,
   };
 }
 
@@ -708,6 +708,7 @@ export function summarizeAttendanceMonth({ month, grade, teachers, tables, leave
       for (const [field] of SUMMARY_COUNT_FIELDS) total[field] += Number(row[field]) || 0;
       const ownLeaves = leaves.filter(leave => String(leave.name || leave.teacher || '').trim() === row.name
         && (!leave.subject || !row.subject || leave.subject === row.subject));
+      if (ownLeaves.length) total.hasLeave = true;
       for (const [field, unit] of [['leaveDays', 'days'], ['leaveHours', 'hours']]) {
         const full = ownLeaves.reduce((sum, leave) => sum + duration(leave, unit), 0);
         // The daily sheet displays the whole duration of overlapping leave records.
@@ -814,11 +815,11 @@ export function paginateExportGrid(grid, rowsPerPage = 18) {
 }
 
 const EXPORT_HEADERS = Object.freeze({
-  roster: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','请假时间','备注'],
+  roster: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','备注'],
   seat: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','备注'],
   class: ['序号','归属部门','归属年级','姓名','学科','班级','节次','上课时间','上课状态','听课教师','备注'],
   research: ['序号','归属部门','归属年级','姓名','学科','教研时间','地点','主持人','签到状态','备注'],
-  leave: ['序号','归属部门','归属年级','姓名','学科','请假类型','开始日期','结束日期','时段','请假时长','备注'],
+  leave: ['序号','归属部门','归属年级','姓名','学科','请假类型','备注'],
 });
 
 const exportRowData = row => row?.data && typeof row.data === 'object' ? row.data : {};
@@ -826,19 +827,6 @@ const exportRowData = row => row?.data && typeof row.data === 'object' ? row.dat
    用户 11-12 裁决：导出要让每位教师的状态都能看到，空白表格没有意义。 */
 const exportStatusLabel = value => value === 'y' ? '✓' : value === 'n' ? '✗' : '未登记';
 const exportName = row => String(row?.name || row?.teacher || '').trim();
-/* 旧数据把时段存在 period，PRD 版存在 day_part（作息表钟点段），导出都要认。 */
-const exportLeavePeriod = record => String(record?.period || record?.time_period || record?.part_of_day
-  || record?.period_label || leaveDayPartLabel(record?.day_part) || '').trim();
-const exportLeaveDuration = record => {
-  const raw = Number(record?.duration) || 0;
-  const days = Number(record?.days ?? (record?.duration_unit === 'hour' ? 0 : raw)) || 0;
-  const hours = Number(record?.hours ?? (record?.duration_unit === 'hour' ? raw : 0)) || 0;
-  if (days > 0 || hours > 0) return formatLeaveDuration({ days, hours });
-  const period = exportLeavePeriod(record);
-  if (['上午', '下午'].includes(period) || leaveDayParts().slice(0, 2).some(item => item.label === period)) return '0.5天';
-  return '未填写';
-};
-
 /**
  * 四个页签的导出都以「当前导出样例己戌内的全量教师名单」为准（用户 11-12 裁决，
  * 推翻了此前「只导出对应记录」的旧规则）：有记录的教师显示记录内容与状态，
@@ -885,12 +873,6 @@ export function buildAttendanceExportGrid({
         const record = grid[String(no)];
         if (!record || !Object.prototype.hasOwnProperty.call(record, key)) continue;
         touched = true;
-        /* 请假时间是对象（{unit, amount, part} + 折算字段），不能 String() 成 [object Object] */
-        if (key === 'leave_time') {
-          const time = normalizeLeaveTime(record[key]);
-          if (time) return { touched: true, value: time };
-          continue;
-        }
         const value = String(record[key] ?? '').trim();
         if (value) return { touched: true, value };
       }
@@ -961,20 +943,14 @@ export function buildAttendanceExportGrid({
         const recordGrade = String(item.grade || teacher.grade || grade);
         return !grade || recordGrade === String(grade);
       });
-      const leaveText = leaves.map(item => type === 'seat' || (sharedGrid && type === 'class') ? (item.type || '请假') : [
-        item.type || '请假', exportLeavePeriod(item), exportLeaveDuration(item),
-      ].filter(Boolean).join(' ')).join('；');
+      const leaveText = [...new Set(leaves.map(item => item.type || '请假'))].join('；');
       const gridLeave = gridCell(teacher, 'leave');
-      const gridLeaveTime = gridCell(teacher, 'leave_time');
       const gridRemark = gridCell(teacher, 'remark');
       const meta = teacherMeta?.[String(teacher.id)] || {};
       /* 行内填写的请假类型优先；没填过才回退到请假页记录。
          没填就留空，不再写「无」（用户 11-15 裁决：空白代表没有请假）。 */
       const leaveValue = seatLeaveByTeacher?.get(String(teacher.id))
         ?? (gridLeave.value || (gridLeave.touched ? '' : leaveText));
-      /* 请假时间：行内填的优先，没填过再用请假记录里的时长 */
-      const leaveTimeText = leaves.map(item => formatLeaveTime(leaveTimeFromRecord(item))).filter(Boolean).join('；');
-      const leaveTimeValue = formatLeaveTime(gridLeaveTime.value) || (gridLeaveTime.touched ? '' : leaveTimeText);
       const remarkValue = gridRemark.value || meta.remark || teacher.remark || teacher.note || '';
       const onLeave = !!leaveValue;
       const statusOf = {
@@ -990,7 +966,7 @@ export function buildAttendanceExportGrid({
           index + 1, departmentOf(teacher), gradeOf(teacher), name, teacher.subject || '',
           winner || onLeave || String(remarkValue).trim() ? cell('sit') : '未登记',
           cell('class'), cell('listen'), cell('research'),
-          leaveValue, ...(type === 'seat' ? [] : [leaveTimeValue]), remarkValue,
+          leaveValue, remarkValue,
         ],
       };
     });
@@ -1029,11 +1005,8 @@ export function buildAttendanceExportGrid({
         return !grade || recordGrade === String(grade);
       });
       const gridLeave = gridCell(teacher, 'leave');
-      const gridLeaveTime = gridCell(teacher, 'leave_time');
       const leaveValue = gridLeave.value || (gridLeave.touched ? ''
         : leaves.map(item => item.type || '请假').join('；'));
-      const leaveTimeValue = formatLeaveTime(gridLeaveTime.value)
-        || (gridLeaveTime.touched ? '' : leaves.map(item => formatLeaveTime(leaveTimeFromRecord(item))).filter(Boolean).join('；'));
       const onLeave = !!leaveValue;
       const statusOf = {
         sit: aggregate('sit'), class: aggregate('class'),
@@ -1045,7 +1018,7 @@ export function buildAttendanceExportGrid({
         leaveRecords, date, period: periodNumbers[0],
       }).remark;
       const remarkValue = ownRemark || meta.remark || teacher.remark || teacher.note || '';
-      return { winner, onLeave, statusOf, leaveValue, leaveTimeValue, teacher, remarkValue };
+      return { winner, onLeave, statusOf, leaveValue, teacher, remarkValue };
     });
     const count = key => entries.filter(entry => entry.winner === key && entry.statusOf[key] === 'y').length;
     const leaveCount = entries.filter(entry => entry.onLeave).length;
@@ -1064,7 +1037,7 @@ export function buildAttendanceExportGrid({
         String(entry.teacher.name || '').trim(), entry.teacher.subject || '',
         ...(type === 'class'
           ? [label('class'), ...(showListen ? [label('listen')] : [])]
-          : [label('research'), ...(showLeave ? [entry.leaveValue, entry.leaveTimeValue] : [])]),
+          : [label('research'), ...(showLeave ? [entry.leaveValue] : [])]),
         entry.remarkValue,
       ];
     });
@@ -1078,7 +1051,7 @@ export function buildAttendanceExportGrid({
       '序号', '归属部门', '归属年级', '姓名', '学科',
       ...(type === 'class'
         ? ['上课', ...(showListen ? ['听课'] : [])]
-        : ['教研', ...(showLeave ? ['请假', '请假时间'] : [])]),
+        : ['教研', ...(showLeave ? ['请假'] : [])]),
       '备注',
     ];
     return [...heading(statsLine), headers, ...rows];
@@ -1102,9 +1075,7 @@ export function buildAttendanceExportGrid({
       return [
         index + 1, teacher ? departmentOf(teacher) : (record.department || '高中部'),
         gradeOf(teacher, record), name, teacher?.subject || record.subject || '',
-        record.type || '未填写', record.start_date || '', record.end_date || record.start_date || '',
-        exportLeavePeriod(record) || '—', exportLeaveDuration(record),
-        record.remark || '',
+        record.type || '请假', record.remark || '',
       ];
     });
     /* 用户 11-15 需求：请假表只统计请假人员，不再补未请假名单 */
