@@ -2316,7 +2316,21 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const tools = toolbarMainHtml(type);
     /* 导入与导出常亮显示（用户 12-03）：随时可导出给领导或导入数据。 */
     tabCorner = tabCornerHtml('data-roster-import', listedTeachers.length);
-    const currentStates = entries.map(({teacher,state})=>viewStateOf(teacher,state));
+    /* 用户 12-10：表格里刚勾的格子还停在草稿（pendingMarks）里，没保存前也要
+       算进上方统计条，勾一个数就动一个，五位数字和表格永远对得上。 */
+    const stateWithDraft = (teacher, state) => {
+      const draft = pendingMark(teacher);
+      if (!draft || draft.mark === undefined || draft.mark === null) return state;
+      const raw = String(draft.mark);
+      const next = { ...state, sit: 'u', class: 'u', listen: 'u', listenStatus: 'u', research: 'u', researchStatus: 'u' };
+      if (raw !== 'u') {
+        const [field, value] = raw.split(':');
+        if (field === 'listen' || field === 'research') { next[field] = value; next[field + 'Status'] = value; }
+        else if (field === 'sit' || field === 'class') next[field] = value;
+      }
+      return next;
+    };
+    const currentStates = entries.map(({teacher,state})=>viewStateOf(teacher,stateWithDraft(teacher,state)));
     /* 设计稿的统计条：数字在上、文字在下，整条一个圆角边框，格子之间用竖线分隔。
        列统一之后统计条也跟着统一：四张表都数同一组状态，只是各自数的是本表列出来的人。 */
     const kpiOf = {
@@ -2995,9 +3009,29 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       !['seat','class','research','leave'].includes(tab) || !LEAVE_DETAIL_HEADERS.has(header));
     const metrics = [[tab==='leave'?'请假记录':'当前筛选教师',rows.length]];
     if (viewPeriod==='day' && TYPE[tab]) {
+      /* 用户 12-10：全年级视图同样要跟勾选联动 —— 草稿按当前节次先换算成
+         「这一行这一列现在算不算勾」，再统计，不能只数打开页面时的快照。 */
+      const draftOfRow = editRows && tab!=='leave'
+        ? rows.map((row,i)=>{
+            const teacher=rosterTeachers.find(item=>String(item.id)===String(editTeacherIds[i]));
+            return teacher ? pendingMark(teacher)?.mark : undefined;
+          })
+        : [];
+      const draftColumnValue = (column,mark) => {
+        if (mark === undefined) return null;
+        if (mark === 'u') return false;
+        const [field,value]=String(mark).split(':');
+        const fieldOfColumn={坐班:'sit',上课:'class',听课:'listen',教研:'research'};
+        return field===fieldOfColumn[column] && value==='y';
+      };
       for (const [column,label] of [['坐班','正在坐班'],['上课','正在上课'],['听课','听课教师'],['教研','教研教师'],['请假','请假教师']]) {
         const index=headers.indexOf(column);
-        if (index!==-1) metrics.push([label,rows.filter(row=>column==='请假'?Boolean(row[index]):row[index]==='✓').length]);
+        if (index!==-1) metrics.push([label,rows.reduce((sum,row,i)=>{
+          if(column==='请假') return sum+(Boolean(row[index])?1:0);
+          const drafted=draftColumnValue(column,draftOfRow[i]);
+          if(drafted!==null) return sum+(drafted?1:0);
+          return sum+(row[index]==='✓'?1:0);
+        },0)]);
       }
     }
     return '<div class="aprd-kpis aprd-grid-summary">'+metrics.map(([label,value])=>
