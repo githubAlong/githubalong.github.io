@@ -1132,7 +1132,6 @@
 .aprd-unified .aprd-panel .aprd-table-wrap :is(th,td):first-child { text-align: left; }
 .attendance-prd .aprd-table-wrap tbody td:first-child { text-align: left; }
 
-/* 汇总表列宽均分（用户 12-10 要求：列与列之间的距离相等）：
-   固定布局下各列不设宽度就自动等分，编辑态多出「操作」列也照样均分，
-   备注列不再单独加宽。 */
+/* 汇总表列宽（用户 12-10 定）：固定布局 + colgroup 给宽度，
+   数字列窄、文字列宽，备注留够一行写一句话；编辑态多一列「操作」也按 colgroup 走。 */
 .aprd-unified .aprd-panel .aprd-table-wrap table.aprd-summary-table { table-layout: fixed; width: 100%; }

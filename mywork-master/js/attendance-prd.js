@@ -2814,8 +2814,15 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const range = byMonth ? attendanceSummaryMonthBounds(summaryMonth) : null;
     tabCorner = tabCornerHtml('data-summary-import', summaryRows().length);
     topMeta = (range?range.start+' 至 '+range.end:date)+' · '+visible.length+' 位教师';
+    /* 列宽分层（用户 12-10 定）：数字列窄、文字列宽，备注留够一行写一句话。
+       表头顺序：序号 部门 年级 姓名 学科 坐班 上课 听课 教研 请假 请假时长 备注 [操作] */
+    const summaryColWidths = showActions
+      ? ['8%', '9.5%', '8%', '9.5%', '8%', '6%', '6%', '6%', '6%', '6%', '8%', '12%', '7%']
+      : ['8.5%', '10%', '8.5%', '10%', '8.5%', '6.5%', '6.5%', '6.5%', '6.5%', '6.5%', '8.5%', '13.5%'];
+    const summaryColGroup = '<colgroup>'
+      + summaryColWidths.map(width=>'<col style="width:'+width+'">').join('') + '</colgroup>';
     return '<div class="aprd-kpis">'+kpis.map(([label,value])=>'<div class="aprd-kpi"><span>'+label+'</span><b>'+value+'</b></div>').join('')+'</div>'
-      +'<div class="aprd-table-wrap"><table class="aprd-summary-table"><thead><tr>'+ATTENDANCE_COLUMNS.summary
+      +'<div class="aprd-table-wrap"><table class="aprd-summary-table">'+summaryColGroup+'<thead><tr>'+ATTENDANCE_COLUMNS.summary
         .map(c=>'<th'+(c==='备注'?' class="aprd-remark-col"':'')+'>'+c+'</th>').join('')
       +(showActions?'<th>操作</th>':'')+'</tr></thead><tbody>'+(rows||'<tr><td class="aprd-empty" colspan="'+(ATTENDANCE_COLUMNS.summary.length+Number(showActions))+'">暂无统计记录</td></tr>')+'</tbody></table></div>';
   };
