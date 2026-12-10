@@ -563,6 +563,52 @@ export function formatLeaveRange(record) {
   return start + ' ' + from + ' 至 ' + end + ' ' + to;
 }
 
+/* 用户 12-10：页面上的「请假时间」列优化显示。导出仍走 formatLeaveRange 原格式，
+   保证 Excel 导出/回导兼容；这里只把页面长串改成同日缩写、跨日箭头，并附时长小字。
+   同年省略年份、跨年保留；解析不出来时原样回退，不丢信息。 */
+export function leaveTimeDisplay(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return { main: '', sub: '' };
+  const at = raw.indexOf(' 至 ');
+  const pad = value => String(value).padStart(2, '0');
+  if (at < 0) {
+    const single = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}:\d{2}))?$/.exec(raw);
+    if (!single) return { main: raw, sub: '' };
+    const label = pad(single[2]) + '-' + pad(single[3]);
+    return { main: single[4] ? label + ' ' + single[4] : label, sub: '' };
+  }
+  const startPart = raw.slice(0, at).trim();
+  const endPart = raw.slice(at + 3).trim();
+  const start = /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}:\d{2})$/.exec(startPart);
+  if (!start) return { main: raw, sub: '' };
+  const [, sy, sm, sd, st] = start;
+  const endFull = /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}:\d{2})$/.exec(endPart);
+  const endClock = /^(\d{1,2}:\d{2})$/.exec(endPart);
+  let ey, em, ed, et;
+  if (endFull) [, ey, em, ed, et] = endFull;
+  else if (endClock) { ey = sy; em = sm; ed = sd; et = endClock[1]; }
+  else return { main: raw, sub: '' };
+  const sameYear = sy === ey;
+  const startLabel = (sameYear ? '' : sy + '-') + pad(sm) + '-' + pad(sd);
+  const endLabel = (sameYear ? '' : ey + '-') + pad(em) + '-' + pad(ed);
+  const sameDay = sameYear && sm === em && sd === ed;
+  const fullDay = st === '00:00' && et === '23:59';
+  let duration;
+  if (!sameDay) {
+    const days = Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86400000) + 1;
+    duration = '共' + days + '天';
+  } else {
+    const minutes = (Number(et.slice(0, 2)) * 60 + Number(et.slice(3)))
+      - (Number(st.slice(0, 2)) * 60 + Number(st.slice(3)));
+    duration = fullDay ? '共1天'
+      : minutes >= 60 && minutes % 60 === 0 ? '共' + (minutes / 60) + '小时'
+      : '共' + Math.max(0, minutes) + '分钟';
+  }
+  if (sameDay && fullDay) return { main: startLabel + ' 全天', sub: '00:00–23:59 · ' + duration };
+  if (sameDay) return { main: startLabel + ' ' + st + '–' + et, sub: duration };
+  return { main: startLabel + ' → ' + endLabel, sub: st + '–' + et + ' · ' + duration };
+}
+
 export function formatLeaveDuration(record) {
   const days = Number(record?.days) || 0;
   /* 时段按 24 小时制显示（用户 11-22 要求）：历史「上午/下午/整天」也换成作息表钟点段，
