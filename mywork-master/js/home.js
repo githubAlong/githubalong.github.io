@@ -1946,7 +1946,7 @@ export function editItem(item = null, presetDate = '') {
     </div>
     <div class="field-hint">提醒会进入消息中心，到点会在这个设备上弹出闹钟式提醒；也可“加到系统日历”让手机/iPad 关机也能响。</div>
     <div class="confirm-actions">
-      ${isNew ? '' : '<button class="btn ghost danger" id="f-del" style="margin-right:auto;color:var(--red)">删除</button>'}
+      ${isNew ? '' : '<button class="btn ghost" id="f-del" style="margin-right:auto">删除</button>'}
       <button class="btn ghost" id="f-cancel">取消</button><button class="btn primary" id="f-save">保存</button>
     </div>
   </div>`);
