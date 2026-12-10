@@ -2276,7 +2276,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         })
         .filter(({teacher})=>matchesSheetFilter(teacher));
     const listedTeachers=entries.map(({teacher})=>teacher);
-    const activeStateKeys = type === 'roster' ? [] : SHEET_STATE_COLUMNS;
+    /* 教研表只留教研与请假两列（2026-12-10 用户要求）：
+       坐班/上课/听课是别的表的账，教研表里不再重复展示。 */
+    const activeStateKeys = type === 'roster' ? []
+      : type === 'research' ? ['research','leave'] : SHEET_STATE_COLUMNS;
     const nativeKeys = GRID_STATE_COLUMNS[type] || SHEET_STATE_COLUMNS;
     /* 只读列的取值：上课表/教研表里不属于本表的格子，回显当天坐班总表的状态，
        这样四张表同一行看到的是同一份数据，也不会多出第二条写入路径。 */
@@ -3006,7 +3009,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   };
   const rangeHtml = type => {
     const showLeaveTypes=['seat','class','research','leave'].includes(type);
-    const rangeColumns=showLeaveTypes?ATTENDANCE_COLUMNS.seat:ATTENDANCE_COLUMNS.class;
+    /* 教研表按月/年回看也只留教研和请假（2026-12-10 用户要求），不跟坐班表共列。 */
+    const researchOnly = type==='research';
+    const rangeColumns=researchOnly
+      ? ['序号','归属部门','归属年级','姓名','学科','教研','请假','备注','操作']
+      : showLeaveTypes?ATTENDANCE_COLUMNS.seat:ATTENDANCE_COLUMNS.class;
     const state = rangeState && rangeState.key===rangeKey() ? rangeState : null;
     const toolbar = '<div class="aprd-toolbar"><div class="aprd-toolbar-main">'+toolbarMainHtml(type,'',true)
       +'<span class="aprd-filter-count">按'+(viewPeriod==='year'?'年':'月')+'查看：'+esc(rangeLabel())+'</span></div></div>';
@@ -3025,19 +3032,25 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         +'<td>'+esc(teacher?deptOf(teacher):row.department||'高中部')+'</td>'
         +'<td>'+esc(teacher?.grade||row.grade||grade)+'</td>'
         +'<td class="aprd-name">'+esc(row.name)+'</td><td>'+esc(row.subject||'')+'</td>'
-        +'<td>'+countOf(row.seatPresent)+'</td><td>'+countOf(row.classes)+'</td>'
-        +'<td>'+countOf(row.listens)+'</td><td>'+countOf(row.research)+'</td>'
-        +'<td>'+esc(leaveTypes?.(row,grade)||'')+'</td>'
-        +(showLeaveTypes?'':'<td>'+esc(formatLeaveDuration({days:row.leaveDays,hours:row.leaveHours}))+'</td>')
-        +'<td></td>'
+        +(researchOnly
+          ? '<td>'+countOf(row.research)+'</td>'
+            +'<td>'+esc(leaveTypes?.(row,grade)||'')+'</td>'
+            +'<td></td>'
+          : '<td>'+countOf(row.seatPresent)+'</td><td>'+countOf(row.classes)+'</td>'
+            +'<td>'+countOf(row.listens)+'</td><td>'+countOf(row.research)+'</td>'
+            +'<td>'+esc(leaveTypes?.(row,grade)||'')+'</td>'
+            +(showLeaveTypes?'':'<td>'+esc(formatLeaveDuration({days:row.leaveDays,hours:row.leaveHours}))+'</td>')
+            +'<td></td>')
         +'<td><div class="aprd-actions"><button type="button" class="aprd-op" disabled>编辑</button></div></td></tr>';
     }).join('');
     const totals = visible.reduce((sum,row)=>({
       seatPresent:sum.seatPresent+Number(row.seatPresent||0),classes:sum.classes+Number(row.classes||0),
       listens:sum.listens+Number(row.listens||0),research:sum.research+Number(row.research||0),
     }),{seatPresent:0,classes:0,listens:0,research:0});
-    const kpis = [['累计教师',visible.length+'人'],['坐班次数',totals.seatPresent],['上课次数',totals.classes],
-      ['听课人次',totals.listens],['教研次数',totals.research]];
+    const kpis = researchOnly
+      ? [['累计教师',visible.length+'人'],['教研次数',totals.research]]
+      : [['累计教师',visible.length+'人'],['坐班次数',totals.seatPresent],['上课次数',totals.classes],
+        ['听课人次',totals.listens],['教研次数',totals.research]];
     tabCorner = tabCornerHtml('', visible.length);
     return toolbarHtml+'<div class="aprd-kpis aprd-grid-summary">'+kpis.map(([label,value])=>
       '<div class="aprd-kpi"><b>'+value+'</b><span>'+label+'</span></div>').join('')+'</div>'

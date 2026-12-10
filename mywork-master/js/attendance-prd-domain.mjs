@@ -904,6 +904,8 @@ const EXPORT_HEADERS = Object.freeze({
   seat: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','备注'],
   class: ['序号','归属部门','归属年级','姓名','学科',...CLASS_SHEET_COLUMNS,'备注'],
   research: ['序号','归属部门','归属年级','姓名','学科','教研时间','地点','主持人','签到状态','备注'],
+  /* 页面上的教研表：只有教研与请假两列（2026-12-10 用户要求） */
+  researchPage: ['序号','归属部门','归属年级','姓名','学科','教研','请假','备注'],
   leave: ['序号','归属部门','归属年级','姓名','学科','请假类型','请假时间','备注'],
 });
 
@@ -1051,13 +1053,16 @@ export function buildAttendanceExportGrid({
       return {
         winner,
         onLeave,
+        statusOf,
         row: [
           index + 1, departmentOf(teacher), gradeOf(teacher), name, teacher.subject || '',
-          ...(type === 'class' ? [cell('class'),cell('listen')] : [
-            winner || onLeave || String(remarkValue).trim() ? cell('sit') : '未登记',
-            cell('class'),cell('listen'),cell('research'),
-          ]),
-          leaveValue, remarkValue,
+          ...(type === 'class' ? [cell('class'),cell('listen')]
+            : type === 'research' ? [cell('research'), leaveValue]
+            : [
+              winner || onLeave || String(remarkValue).trim() ? cell('sit') : '未登记',
+              cell('class'),cell('listen'),cell('research'), leaveValue,
+            ]),
+          remarkValue,
         ],
       };
     });
@@ -1068,8 +1073,15 @@ export function buildAttendanceExportGrid({
       const stats = CLASS_SHEET_COLUMNS.map((column,index) => column+' '+counts[index]+' 人').join(' · ');
       return [...heading(stats),headers,...rows];
     }
-    const count = key => entries.filter(entry => entry.winner === key && entry.row[{ class: 6, sit: 5, listen: 7, research: 8 }[key]] === '✓').length;
-    const leaveCount = rows.filter(row => row[9] !== '').length;
+    /* 2026-12-10 用户：教研表只留教研和请假，坐班/上课/听课不在这张表里出现。 */
+    if (type === 'research') {
+      const researchCount = entries.filter(entry => entry.winner === 'research' && entry.statusOf.research === 'y').length;
+      const leaveCount = entries.filter(entry => entry.onLeave).length;
+      const statsLine = '教研 ' + researchCount + ' 人 · 请假 ' + leaveCount + ' 人';
+      return [...heading(statsLine), EXPORT_HEADERS.researchPage, ...rows];
+    }
+    const count = key => entries.filter(entry => entry.winner === key && entry.statusOf[key] === 'y').length;
+    const leaveCount = entries.filter(entry => entry.onLeave).length;
     /* 用户 11-19 需求：统计行不再展示「未登记 N 人」 */
     const statsLine = '坐班 ' + count('sit') + ' 人 · 上课 ' + count('class')
       + ' 人 · 听课 ' + count('listen') + ' 人 · 教研 ' + count('research') + ' 人'
