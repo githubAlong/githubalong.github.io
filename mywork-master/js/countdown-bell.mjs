@@ -398,26 +398,38 @@ export async function playCountdownBroadcast({
   if (!sound) return false;
   const hasBell = bell && bell !== 'none';
   const cleanText = String(text || '').trim();
-  if (!hasBell && (!speak || !cleanText)) return 0;
+  const doSpeak = !!speak && !!cleanText;
+  if (!hasBell && !doSpeak) return 0;
 
-  let bellSeconds = 0;
-  if (hasBell) {
-    const result = await playCountdownBell(bell, count, customBellData);
-    if (result === false && (!speak || !cleanText)) return false;
-    bellSeconds = Number(result) || 0;
-  } else {
-    stopCountdownBell();
-  }
-
-  const token = playback;
-  if (bellSeconds > 0) {
-    await new Promise(resolve => {
-      sequenceTimer = setTimeout(resolve, Math.ceil((bellSeconds + 0.22) * 1000));
-    });
-  }
-  if (token !== playback) return bellSeconds;
-  if (speak && cleanText) {
-    await speakCountdownText(cleanText, { voiceURI, rate: voiceRate });
+  /* 用户 12-11 裁决：「次数」不单算铃响，而是铃声 + 播报合起来算一次。
+     选 2 次就是 铃 → 播报 → 铃 → 播报 走两轮；
+     只有铃（没勾播报/没写提示语）或只有播报（铃选「不响铃」）时，各自循环这么多次。 */
+  const rounds = normalizeBellCount(count);
+  for (let round = 0; round < rounds; round++) {
+    const startToken = playback;
+    if (hasBell) {
+      const result = await playCountdownBell(bell, 1, customBellData);
+      /* 铃会自增 token；不是 +1 说明中途被停掉或又被别的播报接管，直接收手 */
+      if (playback !== startToken + 1) return true;
+      if (result === false) {
+        if (!doSpeak) return false;
+      } else {
+        const bellSeconds = Number(result) || 0;
+        if (bellSeconds > 0) {
+          await new Promise(resolve => {
+            sequenceTimer = setTimeout(resolve, Math.ceil((bellSeconds + 0.22) * 1000));
+          });
+        }
+      }
+    } else {
+      stopCountdownBell();
+    }
+    if (doSpeak) {
+      await speakCountdownText(cleanText, { voiceURI, rate: voiceRate });
+    }
+    if (round < rounds - 1) {
+      await new Promise(resolve => { sequenceTimer = setTimeout(resolve, 380); });
+    }
   }
   return true;
 }

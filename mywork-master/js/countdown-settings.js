@@ -125,7 +125,7 @@ export function renderCountdownSettings(container, { policy, savePolicy }) {
 
                 <div class="cda-rules-foot">
                   <label class="cda-inline"><input type="checkbox" id="cd-auto-full">考试结束时自动进入全屏</label>
-                  <span class="cda-subtle">勾选「读提示语」后，前奏铃响完会自动用普通话朗读该条播报词。</span>
+                  <span class="cda-subtle">勾选「读提示语」后，铃响完会自动用普通话朗读；右上角次数指铃声 + 播报合计遍数，选 2 次即「铃→播报」走两遍。</span>
                 </div>
               </div>
             </section>
@@ -326,8 +326,10 @@ export function renderCountdownSettings(container, { policy, savePolicy }) {
 
       const countSelect = document.createElement('select');
       countSelect.className = 'cda-rule-count';
-      countSelect.setAttribute('aria-label', '铃声播放次数');
-      countSelect.innerHTML = Array.from({ length: MAX_BELL_REPEATS }, (_, i) => `<option value="${i + 1}">铃×${i + 1}</option>`).join('');
+      /* 用户 12-11 裁决：这里的次数是「铃声 + 播报」合起来的轮数，不是单算铃响。 */
+      countSelect.setAttribute('aria-label', '铃声 + 播报的播放次数');
+      countSelect.title = '铃声 + 播报各算一遍为一次，选 2 次就是 铃→播报→铃→播报';
+      countSelect.innerHTML = Array.from({ length: MAX_BELL_REPEATS }, (_, i) => `<option value="${i + 1}">共${i + 1}次</option>`).join('');
       countSelect.value = String(rule.count || 1);
       countSelect.disabled = rule.bell === 'none';
 
