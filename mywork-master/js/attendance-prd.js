@@ -520,7 +520,11 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const extra = {
       ...(Object.prototype.hasOwnProperty.call(patch || {}, 'hireDate') ? { hireDateReset20250901: true } : {}),
     };
-    await savePrefs({teacherMeta, ...extra});
+    /* 花名册字段立即落库（用户 12-10 裁决：四张表 + 汇总表共用一条备注）：
+       备注不属于某张表本轮待确认的改动，走 pendingPrefs 暂存的话换个页签就看不见了。 */
+    const next = {...prefs, teacherMeta, ...extra};
+    const result = await api.patch('/me', { settings: { attendanceWorkspace: next } });
+    prefs = result?.user?.settings?.attendanceWorkspace || next;
   };
 
   const draftKey = type => [grade,date,period,type].join('|');
@@ -1844,11 +1848,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     for(const selectedGrade of selectedGrades){
       if(!stillNeeded())return null;
       const scopeList=people.filter(person=>person.grade&&(selection.grade ? sameGrade(person.grade,selectedGrade) : person.grade===selectedGrade)&&Number(person.active??1)===1);
-      /* 教研表按学科分组排列（用户 12-10 要求）：同一科目的老师排在一起，
+      /* 各表统一按学科分组排列（用户 12-10 要求）：同一科目的老师排在一起，
          科目之间按学校固定的学科顺序，组内保持原名单顺序。 */
-      const list = type === 'research'
-        ? [...scopeList].sort((a,b)=>subjectRank(String(a.subject||'').trim())-subjectRank(String(b.subject||'').trim()))
-        : scopeList;
+      const list = [...scopeList].sort((a,b)=>subjectRank(String(a.subject||'').trim())-subjectRank(String(b.subject||'').trim()));
       const gradeLeaves = scopedLeaves.filter(record => {
         if (!record.grade) return false;
         if (selection.grade) return sameGrade(record.grade, selectedGrade);
@@ -2174,7 +2176,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const hasRecord = draftRows.some(row => !rowData(row).__deleted &&
         matchesGridTeacher(row,teacher) && rowData(row).__teacherGrid?.[String(period)]);
       const state = hasRecord ? {...merged,...own,leave:merged.leave||own.leave||''} : merged;
-      return [{teacher,state,department:deptOf(teacher),remark:state.remark||noteOf(teacher)}];
+      return [{teacher,state,department:deptOf(teacher),remark:noteOf(teacher)||state.remark||''}];
     });
   };
   const matchesSheetFilter = row => {
@@ -2290,12 +2292,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         })
         .filter(({teacher})=>matchesSheetFilter(teacher))
         .filter(entry=>type !== 'research' || researchAll || researchMarked(entry));
-    /* 教研表按学科分组排列（用户 12-10 要求）：同科目的老师挨在一起，
+    /* 各表统一按学科分组排列（用户 12-10 要求）：同科目的老师挨在一起，
        科目之间走学校固定的学科顺序，同科目内保持原名单顺序。 */
-    const entries = type === 'research'
-      ? [...rawEntries].sort((a,b)=>subjectRank(String(a.teacher?.subject||'').trim())
-        - subjectRank(String(b.teacher?.subject||'').trim()))
-      : rawEntries;
+    const entries = [...rawEntries].sort((a,b)=>subjectRank(String(a.teacher?.subject||'').trim())
+      - subjectRank(String(b.teacher?.subject||'').trim()));
     const listedTeachers=entries.map(({teacher})=>teacher);
     /* 教研表只留教研与请假两列（2026-12-10 用户要求）：
        坐班/上课/听课是别的表的账，教研表里不再重复展示。 */
@@ -2533,7 +2533,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'</select><i class="aprd-caret" aria-hidden="true"></i></span>';
   };
   const remarkField = (teacher,value) => '<input type="text" class="aprd-select aprd-cell-edit" data-cell-remark="'
-    +escAttr(teacher.id)+'" aria-label="'+escAttr(teacher.name+' 备注')+'" value="'+escAttr(pendingMark(teacher)?.remark??value??'')+'">';
+    +escAttr(teacher.id)+'" aria-label="'+escAttr(teacher.name+' 备注')+'" value="'+escAttr(noteOf(teacher)||value||'')+'">';
   const resetAttendanceButton = teacher => teacher?.id == null ? '' :
     '<button type="button" class="aprd-op" data-reset-attendance-row="'+escAttr(teacher.id)
     +'" aria-label="'+escAttr('重置 '+teacher.name)+'" title="撤回这一行本轮修改">重置</button>';
@@ -2762,7 +2762,14 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
     const summaryEditable = isTopEditOpen('summary');
     const showActions = summaryEditable;
-    const visible=summaryRows().map((row,index)=>({row,index})).filter(({row})=>matchesSheetFilter(row));
+    /* 汇总表也按学科分组排列（用户 12-10 要求）：和其他三张表一个顺序，
+       序号沿用统计行自己的编号，不重排。 */
+    const subjectOfRow = r => {
+      const t = r.teacherId != null ? teachers.find(item=>String(item.id)===String(r.teacherId)) : null;
+      return String((t?.subject || r.subject || '')).trim();
+    };
+    const visible=summaryRows().map((row,index)=>({row,index})).filter(({row})=>matchesSheetFilter(row))
+      .sort((a,b)=>subjectRank(subjectOfRow(a.row))-subjectRank(subjectOfRow(b.row)));
     const s=attendanceSummaryTotals(visible.map(({row})=>row));
     const kpis=[['应到教师',s.expectedTeachers+'人'],['坐班次数',s.seatPresent],['上课次数',s.classes],['听课人次',s.listens],['请假人数',s.leavePeople+'人']];
     /* 汇总表补部门/年级：新行带 teacherId，历史确认结果里的行只有姓名，所以 id 优先、姓名兜底。 */
@@ -2773,8 +2780,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
     /* 汇总表备注取值：花名册备注优先，历史行自带的备注兜底。 */
     const summaryRemarkOf = (r, t) => String((t ? prefs.teacherMeta?.[String(t.id)]?.remark : '') || r.remark || '').trim();
-    const rows=visible.map(({row:r,index})=>{const t=rowTeacher(r);
-      return '<tr><td class="aprd-serial">'+r.serial+'</td><td>'+esc(t?deptOf(t):r.department||'高中部')+'</td><td>'+esc(t?.grade||r.grade||grade)+'</td>'
+    const rows=visible.map(({row:r,index},position)=>{const t=rowTeacher(r);
+      /* 按学科重排后序号跟着位置从 1 连续编号（用户 12-10 反馈过跳号），
+         但「编辑」按钮仍按统计行自己的 index 定位，不吃这个新序号。 */
+      return '<tr><td class="aprd-serial">'+(position+1)+'</td><td>'+esc(t?deptOf(t):r.department||'高中部')+'</td><td>'+esc(t?.grade||r.grade||grade)+'</td>'
       +'<td>'+esc(r.name)+'</td><td>'+esc(r.subject)+'</td>'
       +SUMMARY_COUNT_FIELDS.map(([key])=>'<td>'+(showActions && !byMonth && t?cellEditor(t,'attendance',r[key]):esc(r[key]))+'</td>').join('')
       +'<td>'+(showActions && !byMonth && t?leaveField(t,summaryDuration(r)):esc(summaryDuration(r)))+'</td>'
@@ -2861,9 +2870,13 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         options: teachers.map(item => ({ value: String(item.id), label: item.name + '（' + (item.subject || '未填学科') + '）' })) },
       ...SUMMARY_COUNT_FIELDS.map(([key, label]) => ({ key, label, type: 'number', min: 0, step: 1 })),
       { key: 'leaveDuration', label: '请假时长', placeholder: '0.5天 / 2小时' },
-    ], { teacher: String(teachers[0]?.id || ''), seatPresent: 0, classes: 0, listens: 0, research: 0, leaveDuration: '' }, async data => {
+      { key: 'remark', label: '备注', placeholder: '选填，与表内备注同一条' },
+    ], { teacher: String(teachers[0]?.id || ''), seatPresent: 0, classes: 0, listens: 0, research: 0, leaveDuration: '', remark: '' }, async data => {
       const teacher = teachers.find(item => String(item.id) === String(data.teacher));
       if (!teacher) throw new Error('要选一位教师');
+      /* 备注统一存花名册（用户 12-10 裁决）：这里填的和表里直接改的是同一条。 */
+      const remark = String(data.remark || '').trim();
+      if (remark !== noteOf(teacher)) await setTeacherMeta(teacher, { remark });
       const base = { serial: 0, teacherId: teacher.id, name: teacher.name, subject: teacher.subject || '',
         grade: teacher.grade || grade, department: deptOf(teacher),
         seatPresent: 0, classes: 0, listens: 0, research: 0, leaveDays: 0, leaveHours: 0 };
@@ -3053,7 +3066,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if (state.error) return toolbarHtml+'<div class="aprd-empty" role="status">'+esc(state.error)
       +' <button type="button" class="aprd-op" data-range-retry>重新加载</button></div>';
     const teacherByName = new Map(teachers.map(item=>[String(item.name||'').trim(),item]));
-    const visible = state.rows.filter(RANGE_FILTER[type]||(()=>true)).filter(matchesSheetFilter);
+    /* 月/年累计同样按学科分组排列（用户 12-10 要求），同科目内沿用累计行顺序。 */
+    const subjectOfRow = row => String((teacherByName.get(String(row.name||'').trim())?.subject || row.subject || '')).trim();
+    const visible = state.rows.filter(RANGE_FILTER[type]||(()=>true)).filter(matchesSheetFilter)
+      .sort((a,b)=>subjectRank(subjectOfRow(a))-subjectRank(subjectOfRow(b)));
     const leaveTypes = showLeaveTypes ? rangeLeaveTypes(leaveRecords,...exportDates(exportDefaults())) : null;
     const rows = visible.map((row,index)=>{
       const teacher = teacherByName.get(String(row.name||'').trim());
@@ -3064,7 +3080,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         +(researchOnly
           ? '<td>'+countOf(row.research)+'</td>'
             +'<td>'+esc(leaveTypes?.(row,grade)||'')+'</td>'
-            +'<td></td>'
+            /* 累计表备注同样取花名册那条（用户 12-10 裁决：全表一条备注）。 */
+            +'<td>'+esc(teacher ? noteOf(teacher) : (row.remark||''))+'</td>'
           : '<td>'+countOf(row.seatPresent)+'</td><td>'+countOf(row.classes)+'</td>'
             +'<td>'+countOf(row.listens)+'</td><td>'+countOf(row.research)+'</td>'
             +'<td>'+esc(leaveTypes?.(row,grade)||'')+'</td>'
@@ -3486,9 +3503,16 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       catch(error){toast(attendanceErrorText(error),'err');paint();}
       finally{select.disabled=false;}
     });
-    root.querySelectorAll('[data-cell-remark]').forEach(input=>input.addEventListener('change',()=>{
+    /* 表内备注也写花名册备注（用户 12-10 裁决：四张表和汇总表共用一条备注）：
+       坐班表、上课表、教研表、汇总表里改的都是同一条，换个日期、换张表还看得见。 */
+    root.querySelectorAll('[data-cell-remark]').forEach(input=>input.addEventListener('change',async()=>{
       const teacher=findTeacher(input.dataset.cellRemark);
-      if(teacher && !generating)stageMark(teacher,period,{remark:String(input.value??'').trim()});
+      if(!teacher || generating)return;
+      try{
+        await setTeacherMeta(teacher,{remark:String(input.value??'').trim()});
+        toast('备注已保存','ok');
+        paint();
+      }catch(error){toast(attendanceErrorText(error),'err');}
     }));
     /* 汇总表备注直接写花名册备注（用户 12-10 要求）：不像表内格子那样按节次暂存。 */
     root.querySelectorAll('[data-summary-note]').forEach(input=>input.addEventListener('change',async()=>{

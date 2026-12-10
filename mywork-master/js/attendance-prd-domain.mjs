@@ -1004,7 +1004,8 @@ export function buildAttendanceExportGrid({
     const headers = ['序号','归属部门','归属年级','姓名','学科','教研','备注'];
     const rows = worksheetEntries.map(({teacher,state},index) => [
       index+1,departmentOf(teacher),gradeOf(teacher),teacher.name,teacher.subject||'',
-      state.research === 'y' || state.research === 'n' ? exportStatusLabel(state.research) : '',state.remark,
+      state.research === 'y' || state.research === 'n' ? exportStatusLabel(state.research) : '',
+      (teacherMeta?.[String(teacher.id)]?.remark || state.remark || ''),
     ]);
     return [...heading(stats),headers,...rows];
   }
@@ -1042,7 +1043,7 @@ export function buildAttendanceExportGrid({
       const recordedLeave = ['class','research'].includes(type) ? recordedResearchLeave(teacher, activeLeaves) : '';
       const leaveValue = seatLeaveByTeacher?.get(String(teacher.id))
         ?? (recordedLeave || gridLeave.value || (gridLeave.touched ? '' : leaveText));
-      const remarkValue = gridRemark.value || meta.remark || teacher.remark || teacher.note || '';
+      const remarkValue = meta.remark || gridRemark.value || teacher.remark || teacher.note || '';
       const onLeave = !!leaveValue;
       const statusOf = {
         sit: aggregate('sit'), class: aggregate('class'),
@@ -1127,7 +1128,7 @@ export function buildAttendanceExportGrid({
       const ownRemark = deriveTableGridState(teacher, type, ownRows, {
         leaveRecords, date, period: periodNumbers[0],
       }).remark;
-      const remarkValue = ownRemark || meta.remark || teacher.remark || teacher.note || '';
+      const remarkValue = meta.remark || ownRemark || teacher.remark || teacher.note || '';
       return { winner, onLeave, statusOf, leaveValue, teacher, remarkValue };
     });
     const count = key => entries.filter(entry => entry.winner === key && entry.statusOf[key] === 'y').length;
