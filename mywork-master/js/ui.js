@@ -91,6 +91,7 @@ export const state = {
   route: 'home',
   theme: (() => { try { return document.documentElement.dataset.theme || 'light'; } catch { return 'light'; } })(),
   unread: 0,
+  todayPending: 0,
   weather: ls.get('weather', null),
   city: ls.get('city', { ...DEFAULT_PLACE }),
   /* auto = 进入首页时尝试更新当前位置；拒绝权限后自动切回 manual。 */
@@ -312,7 +313,6 @@ const views = {};
 /* ---------------- 导航 ---------------- */
 function navHTML(n, cls) {
   const active = isActive(n.id) ? 'active' : '';
-  const badge = n.id === 'me' && state.unread ? `<span class="badge-dot">${state.unread > 99 ? '99+' : state.unread}</span>` : '';
   const isGroup = !!n.sub && cls === 'nav-item';
   const caret = isGroup ? `<span class="nav-caret">${icon(isOpen(n.id) ? 'down' : 'right', 13)}</span>` : '';
   const action = isGroup
@@ -320,7 +320,7 @@ function navHTML(n, cls) {
     : `data-nav="${cls === 'bn-item' && n.sub && n.default ? `${n.id}/${n.default}` : n.id}"`;
   return `<button class="${cls} ${active}" ${action}>
     ${cls === 'bn-item' ? icon(n.icon, 22) : `<span class="ni">${icon(n.icon, 20)}</span>`}
-    <span class="nav-label">${n.label}</span>${caret}${badge}</button>`;
+    <span class="nav-label">${n.label}</span>${caret}</button>`;
 }
 
 /* 折叠状态优先于路由默认值：
@@ -548,6 +548,7 @@ export async function render() {
     <nav class="bottom-nav"><div class="bn-inner">${NAV.map((n) => navHTML(n, 'bn-item')).join('')}</div></nav>
   </div>`;
   app.innerHTML = pageShell;
+  paintUnread();
   bindShell();
   const main = document.getElementById('main');
   /* 手机端顶部二级条：底部导航只有 6 格一级，二级必须另给一个入口，
@@ -1359,29 +1360,32 @@ export async function loadMe() {
 }
 export async function refreshUnread() {
   if (!state.user) return; // 未登录不发请求，避免登录页出现 401
+  const userId = state.user.id;
   try {
     const m = await api.get('/messages', null, { silent: true });
-    state.unread = m.unread;
-    paintUnread();
+    if (state.user && state.user.id === userId) updateReminderCounts(m);
   } catch {}
 }
 
-/* 把未读数刷到导航上。
-   这里有个必须说清楚的坑：navHTML 渲染时是 `state.unread ? '<span class=badge-dot>' : ''`，
-   也就是说未读数从 0 变成有新消息时，**页面上根本没有这个节点**，只改 textContent 是改空气。
-   之前只处理了「有→无」（隐藏）这一半，所以「点全部已读角标不消失」和
-   「来了新消息角标不出现」是两个方向同一个 bug。
-   现在两种方向都兜住：没有节点就建一个，有了就改文字，归零就隐藏。 */
-/* 未读红点。
-   【第 1 条：点「全部已读」后左侧导航红点不消失】
-   真因是侧栏底部的用户按钮（#side-user）早先没有 data-nav="me"，
-   而这里只认 [data-nav=me] —— 于是「我的」那一项的红点永远刷不到，
-   点完已读它还挂在那儿。现在补上属性，同时把「只创建不更新」的写法改掉：
-   数字变了要跟着变，不然从 3 变成 1 还显示 3。 */
+export function updateReminderCounts(messages) {
+  state.unread = Number(messages.unread) || 0;
+  state.todayPending = Number(messages.todayPending) || 0;
+  paintUnread();
+}
+
+function navReminderCount(id) {
+  if (id === 'home') return state.todayPending;
+  if (id === 'me') return state.unread;
+  return 0;
+}
+
 export function paintUnread() {
   const n = Number(state.unread) || 0;
   const messageStatus = document.getElementById('me-message-status');
-  if (messageStatus) messageStatus.textContent = n ? n + ' 条未读' : '无未读';
+  if (messageStatus) messageStatus.textContent = [
+    state.todayPending ? `今日待办 ${state.todayPending} 项` : '',
+    n ? `${n} 条未读` : '',
+  ].filter(Boolean).join(' · ') || '无未读';
   document.querySelectorAll('.msg-bell').forEach(bell => {
     let dot = bell.querySelector('.msg-bell-dot');
     if (n <= 0) { dot?.remove(); return; }
@@ -1396,27 +1400,17 @@ export function paintUnread() {
     if (!badge) { badge = document.createElement('span'); badge.className = 'me-accordion-badge'; summary.insertBefore(badge, summary.querySelector('.me-accordion-chevron')); }
     badge.textContent = n > 99 ? '99+' : String(n);
   });
-  document.querySelectorAll('[data-nav=me]').forEach((nav) => {
+  document.querySelectorAll('[data-nav=home], [data-nav=me]').forEach((nav) => {
+    const count = navReminderCount(nav.dataset.nav);
     let dot = nav.querySelector('.badge-dot');
-    if (n <= 0) { if (dot) dot.hidden = true; return; }
+    if (count <= 0) { if (dot) dot.hidden = true; return; }
     if (!dot) {
       dot = document.createElement('span');
       dot.className = 'badge-dot';
       nav.appendChild(dot);
     }
-    dot.textContent = n > 99 ? '99+' : String(n);
-    dot.hidden = false;
-  });
-  /* 底部导航的手机端也要同步：手机上根本没有侧栏 */
-  document.querySelectorAll('.bn-item[data-nav=me]').forEach((nav) => {
-    let dot = nav.querySelector('.badge-dot');
-    if (n <= 0) { if (dot) dot.hidden = true; return; }
-    if (!dot) {
-      dot = document.createElement('span');
-      dot.className = 'badge-dot';
-      nav.appendChild(dot);
-    }
-    dot.textContent = n > 99 ? '99+' : String(n);
+    dot.textContent = count > 99 ? '99+' : String(count);
+    dot.setAttribute('aria-label', nav.dataset.nav === 'home' ? `今日待办 ${count} 项` : `${count} 条未读消息`);
     dot.hidden = false;
   });
 }

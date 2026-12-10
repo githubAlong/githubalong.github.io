@@ -1,3 +1,11 @@
+export function taskDate(task) {
+  if (task.start_at) return String(task.start_at).slice(0, 10);
+  if (!task.created_at) return '';
+  const timestamp = Date.parse(task.created_at);
+  return Number.isNaN(timestamp) ? String(task.created_at).slice(0, 10)
+    : new Date(timestamp + 8 * 3600000).toISOString().slice(0, 10);
+}
+
 // Task reminders are projections of their source records; reading is separate from completion.
 export function reconcileTaskMessages(db, { today, now = new Date().toISOString() }) {
   db.messages ||= [];
@@ -26,15 +34,21 @@ export function reconcileTaskMessages(db, { today, now = new Date().toISOString(
     group.messages.push(message); groups.set(key, group);
   }
   for (const source of items.filter(row => !row.deleted_at)) {
-    const date = source.start_at ? String(source.start_at).slice(0, 10)
-      : new Date((Date.parse(source.created_at) || 0) + 8 * 3600000).toISOString().slice(0, 10);
-    if (source.status === 'done' || date !== today || groups.has(keyOf(source))) continue;
+    if (source.status === 'done' || taskDate(source) !== today || groups.has(keyOf(source))) continue;
     const message = { id: Math.max(0, ...db.messages.map(row => Number(row.id) || 0)) + 1, type: 'task', read: 0, created_at: now, ref_type: 'items', ref_id: source.id };
     db.messages.push(message); changed = true;
     groups.set(keyOf(source), { source, messages: [message] });
   }
   for (const { source, messages } of groups.values()) {
     const visible = messages.filter(row => !row.deleted_at);
+    if (!visible.length && items.includes(source) && source.status !== 'done' && taskDate(source) === today) {
+      // Older versions could clear a read reminder while the task was still pending.
+      const cleared = messages.find(row => row.read);
+      if (cleared) {
+        set(cleared, 'deleted_at', null);
+        visible.push(cleared);
+      }
+    }
     if (!visible.length) continue;
     const message = visible.sort((a, b) => Number(a.id) - Number(b.id))[0];
     const status = ['doing', 'done'].includes(source.status) ? source.status : 'todo';

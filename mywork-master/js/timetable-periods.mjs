@@ -1,5 +1,17 @@
 /* 课表节次归一化：统一 1–9 节与晚自习，不修改或删除原始课程记录。 */
 import { AUTUMN_2026_SCHEDULE, resolveDefinitions } from './timetable-schedule.mjs';
+
+export function loadTimetableViewPreference() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('wb_timetable_view_v1') || '{}');
+    return {
+      type: saved.type === '冬令时课表' ? '冬令时课表' : '夏令时课表',
+      grade: ['高一', '高二', '高三'].includes(saved.grade) ? saved.grade : '全部',
+    };
+  } catch {
+    return { type: '夏令时课表', grade: '全部' };
+  }
+}
 function parsePeriodLabel(value) {
   const text = String(value ?? '').trim();
   if (!text) return null;
@@ -241,4 +253,26 @@ export function resolveTimetablePeriods(input = {}) {
     if (found) byNo.set(number, found);
   }
   return completeTimetablePeriods([...byNo.values()], courses, options);
+}
+
+export function resolveDayCourses(instances = [], date, options = {}) {
+  const { courses = [], periodTimes = {}, scheduleType } = options;
+  const sourceById = new Map(courses.map(course => [String(course.id), course]));
+  const periods = new Map(resolveTimetablePeriods(options).map(period => [Number(period.period_no), period]));
+  return instances.filter(instance => instance.date === date).map(instance => {
+    const source = sourceById.get(String(instance.course_id)) || instance;
+    const number = getCanonicalPeriodNumber(source, { periodTimes, scheduleType }) ?? instance.period_no;
+    const period = periods.get(Number(number));
+    const override = periodTimes[scheduleType]?.[String(number)];
+    const clock = key =>
+      (instance.rescheduled && cleanPeriodTime(instance[key])) || cleanPeriodTime(override?.[key]) ||
+      cleanPeriodTime(source[key]) || cleanPeriodTime(period?.[key]) || cleanPeriodTime(instance[key]);
+    return {
+      ...instance,
+      period_no: number,
+      period_name: period?.name || instance.period_name,
+      start_time: clock('start_time'),
+      end_time: clock('end_time'),
+    };
+  }).sort((a, b) => a.start_time.localeCompare(b.start_time) || Number(a.period_no) - Number(b.period_no));
 }

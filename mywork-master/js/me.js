@@ -1,7 +1,7 @@
 import {
   api, el, esc, toast, sheet, confirmDialog, fmtDateTime, download, saveBlob, ls, ymd,
 } from './core.js';
-import { registerView, onViewLeave, state, icon, go, pageHead, parseHash, render, themeName, openThemeSheet, isWideMode, setWideMode, paintUnread, refreshUnread } from './ui.js';
+import { registerView, onViewLeave, state, icon, go, pageHead, parseHash, render, themeName, openThemeSheet, isWideMode, setWideMode, paintUnread, refreshUnread, updateReminderCounts } from './ui.js';
 import { AUTH_CFG } from './ui.js';
 import { makeShareLink } from './cloudsync.js';
 import { loginSheet, cloudOn } from './auth.js';
@@ -46,8 +46,7 @@ async function renderMe(main) {
   }
 
   main.classList.add('page-me-home', 'me-dashboard');
-  const msgs = await api.get('/messages').catch(() => ({ unread: 0 }));
-  const unread = Number(msgs.unread) || 0;
+  const msgs = await api.get('/messages').catch(() => null);
   const cards = [
     ['profile', 'user', '个人信息', '头像、姓名与任教信息'],
     ['account', 'shield', '账号安全', '登录账号与密码'],
@@ -74,7 +73,7 @@ async function renderMe(main) {
           ${cards.map(([id, glyph, title, description]) => `
             <button type="button" class="me-setting-card" data-me-action="${id}">
               <span class="me-setting-card-top"><span class="me-setting-icon">${icon(glyph, 25)}</span>
-                <span class="me-setting-trailing">${id === 'messages' ? '<span class="me-message-status" id="me-message-status">' + (unread ? unread + ' 条未读' : '无未读') + '</span>' : ''}${icon('right', 18)}</span></span>
+                <span class="me-setting-trailing">${id === 'messages' ? '<span class="me-message-status" id="me-message-status"></span>' : ''}${icon('right', 18)}</span></span>
               <strong>${title}</strong><span class="me-setting-description">${id === 'theme' ? '<i class="me-theme-dot"></i><span id="me-theme-value">' + esc(description) + '</span>' : esc(description)}</span>
             </button>`).join('')}
         </div>
@@ -84,6 +83,8 @@ async function renderMe(main) {
         ${hasDemoData() ? '<button type="button" class="btn ghost" id="me-clean-demo">数据管理</button>' : ''}
       </footer>
     </div>`;
+  if (main.isConnected && msgs) updateReminderCounts(msgs);
+  else if (main.isConnected) paintUnread();
 
   const actions = {
     profile: () => go('profile'),
@@ -1251,15 +1252,20 @@ async function renderMessages(main, { inline = false } = {}) {
       if (!inline) bindMeBackButton(main);
       return;
     }
+    if (!main.isConnected) return;
     const counts = r.counts || {};
     const rows = r.rows || [];
-    state.unread = Number(r.unread) || 0;
-    paintUnread();
+    updateReminderCounts(r);
     main.innerHTML = (inline ? '' : meMessagesHeader(r.unread ? `${r.unread} 条未读` : '都看完了',
       `<button class="btn ghost sm" id="read-all" ${r.unread ? '' : 'disabled'}>全部已读</button>`)) + `
       ${inline ? `<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost sm" id="read-all" ${r.unread ? '' : 'disabled'}>全部已读</button></div>` : ''}
       <div class="seg msg-seg" style="margin-bottom:14px">
-        ${TYPES.map(([v, l]) => `<button class="${type === v ? 'on' : ''}" data-t="${v}">${l}${counts[v] ? `<b class="seg-dot">${counts[v]}</b>` : ''}</button>`).join('')}
+        ${TYPES.map(([value, label]) => {
+          const count = value === 'task' ? r.todayPending : counts[value];
+          const description = value === 'task' ? `今日待办 ${count} 项` : `${count} 条未读`;
+          const badge = count ? `<b class="seg-dot" title="${description}" aria-label="${description}">${count}</b>` : '';
+          return `<button class="${type === value ? 'on' : ''}" data-t="${value}">${label}${badge}</button>`;
+        }).join('')}
       </div>
       <div class="card">${rows.length ? rows.map((m) => msgItem(m)).join('') : '<div class="empty">这里还没有消息<br><span class="tiny">事项到期、系统变更时会出现</span></div>'}</div>
       ${rows.length ? '<button class="btn ghost block" id="clear-read" style="margin-top:12px">清空已读消息</button>' : ''}`;

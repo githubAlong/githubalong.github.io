@@ -3,7 +3,7 @@ import { normClass, normGrade } from './grade-class.mjs';
 import { state, icon, onViewLeave } from './ui.js';
 import { detectTimetable } from './ttimage.js';
 import { readXlsx, readDelimited } from './xlsx-lite.js';
-import { cleanPeriodTime, getCanonicalPeriodNumber, normalizeTimetablePeriods, resolveTimetablePeriods } from './timetable-periods.mjs';
+import { cleanPeriodTime, getCanonicalPeriodNumber, loadTimetableViewPreference, normalizeTimetablePeriods, resolveTimetablePeriods } from './timetable-periods.mjs';
 import {
   AUTUMN_2026_SCHEDULE, cloneSchedule, buildDefinitions,
   withScheduleDefinitions, withScheduleTimes, resolveDefinitions, matchScheduleRow,
@@ -164,17 +164,6 @@ function gradeClassName(grade) {
   if (String(grade || '').includes('高一')) return 'tt-grade-1';
   return 'tt-grade-all';
 }
-function loadViewPreference() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}');
-    return {
-      type: saved.type === TYPE_WINTER ? TYPE_WINTER : TYPE_SUMMER,
-      grade: ['全部', '高一', '高二', '高三'].includes(saved.grade) ? saved.grade : '全部',
-    };
-  } catch {
-    return { type: TYPE_SUMMER, grade: '全部' };
-  }
-}
 function saveViewPreference(type, grade) {
   try { localStorage.setItem(VIEW_KEY, JSON.stringify({ type, grade })); } catch { }
 }
@@ -201,8 +190,7 @@ export async function renderTimetable(box) {
   let periodDefinitions = {};
   /* 页面不再提供「课表类型 / 年级」查询栏：用户上传了什么课程就全量显示什么。
      appliedType / appliedGrade 只保留为内部变量，用于作息时间轴与设置存取，不再过滤课程。 */
-  let appliedType = loadViewPreference().type;
-  let appliedGrade = loadViewPreference().grade;
+  let { type: appliedType, grade: appliedGrade } = loadTimetableViewPreference();
   let titleText = readLocalTitle();
   /* 课表显示哪几天：在「作息设置」里勾选，存进「我的设置」，默认七天全显示。 */
   let shownDays = [...DAYS];

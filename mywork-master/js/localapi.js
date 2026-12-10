@@ -28,7 +28,7 @@ import {
 import { accountIdentifierFromPhone } from './auth-identifier.mjs';
 import { ENVIRONMENT_PROFILES, resolveEnvironmentProfile } from './environment-config.mjs';
 import { reconcileTaskLinks } from './todo-item-sync.mjs';
-import { reconcileTaskMessages } from './task-messages.mjs';
+import { reconcileTaskMessages, taskDate } from './task-messages.mjs';
 import { attRowState } from './att-parse.js';
 import { buildInvigSummary as buildInvigSummaryV2 } from './invigilation-domain.mjs';
 import {
@@ -79,11 +79,6 @@ const todayStr = () => ymd(new Date());
 export function cnDate(d = new Date()) {
   const shifted = new Date(d.getTime() + 8 * 3600 * 1000);
   return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
-}
-function isoToCnDate(iso) {
-  if (!iso) return '';
-  const t = Date.parse(String(iso).length === 10 ? iso + 'T00:00:00Z' : iso);
-  return Number.isNaN(t) ? String(iso).slice(0, 10) : cnDate(new Date(t));
 }
 
 /* 取当前用户名的所有行（已排除软删除） */
@@ -245,7 +240,7 @@ function fillInvigTime(r) {
 /* ============================ 今日聚合 ============================ */
 function todayDigest(dateISO) {
   const items = rowsOf('items')
-    .filter((it) => (it.start_at ? String(it.start_at).slice(0, 10) : isoToCnDate(it.created_at)) === dateISO)
+    .filter((it) => taskDate(it) === dateISO)
     .sort((a, b) => String(a.start_at || a.created_at || '').localeCompare(String(b.start_at || b.created_at || '')));
   const lessons = rowsOf('lessons').filter((r) => r.date === dateISO)
     .sort((a, b) => num(a.period_no) - num(b.period_no));
@@ -384,11 +379,19 @@ function pushMessage({ type = 'system', title, body = '', link = '', refType = n
 
 /* 把「今天到期的事项 / 待办」变成任务提醒消息。
    打开消息中心时触发，够用且不用起定时器。 */
-function syncTaskMessages() {
+function syncTaskMessages(today = todayStr()) {
   const db = load();
   const linked = reconcileTaskLinks(db);
-  const messages = reconcileTaskMessages(db, { today: cnDate() });
+  const messages = reconcileTaskMessages(db, { today });
   if (linked || messages) save();
+}
+
+function isTodayTaskMessage(message, pendingIds) {
+  return message.type === 'task' && message.ref_type === 'items' && pendingIds.has(String(message.ref_id));
+}
+
+function todayPendingTaskIds(today) {
+  return new Set(rowsOf('items').filter(item => item.status !== 'done' && taskDate(item) === today).map(item => String(item.id)));
 }
 
 /* 到点提醒：替代服务端的 setInterval(tick)。
@@ -2428,7 +2431,8 @@ on('DELETE', '/me/avatar', () => {
 /* ---- 首页 ---- */
 on('GET', '/home', ({ query }) => {
   syncTaskMessages();
-  const today = query.date || cnDate();
+  tickReminders();
+  const today = query.date || todayStr();
   const digest = todayDigest(today);
   const monthFrom = today.slice(0, 8) + '01';
   const [y, m] = today.split('-').map(Number);
@@ -2639,14 +2643,17 @@ on('POST', '/reminders/:id/snooze', ({ params, body }) => {
 
 /* ---- 消息 ---- */
 on('GET', '/messages', ({ query }) => {
-  syncTaskMessages();
+  const today = todayStr();
+  syncTaskMessages(today);
   tickReminders();
-  const all = (load().messages || []).filter(m => !m.deleted_at).sort((a, b) => b.id - a.id);
+  const pendingIds = todayPendingTaskIds(today);
+  const all = (load().messages || []).filter(m => !m.deleted_at).sort((a, b) =>
+    Number(isTodayTaskMessage(b, pendingIds)) - Number(isTodayTaskMessage(a, pendingIds)) || b.id - a.id);
   const type = query.type;
   const rows = type && type !== 'all' ? all.filter((m) => m.type === type).slice(0, 200) : all.slice(0, 200);
   const counts = { all: 0 };
   for (const m of all) if (!m.read) { counts[m.type] = (counts[m.type] || 0) + 1; counts.all += 1; }
-  return { rows, unread: counts.all, counts };
+  return { rows, unread: counts.all, counts, todayPending: pendingIds.size };
 });
 on('POST', '/messages/read', ({ body }) => {
   const db = load();
@@ -2677,9 +2684,13 @@ on('DELETE', '/messages/:id', ({ params }) => {
   return { ok: true };
 });
 on('POST', '/messages/clear', ({ body }) => {
+  syncTaskMessages();
   const db = load();
   const readOnly = body?.readOnly !== false;
-  for (const message of db.messages || []) if (!message.deleted_at && (!readOnly || message.read)) message.deleted_at = nowISO();
+  const pendingIds = todayPendingTaskIds(todayStr());
+  for (const message of db.messages || []) {
+    if (!message.deleted_at && (!readOnly || message.read) && !isTodayTaskMessage(message, pendingIds)) message.deleted_at = nowISO();
+  }
   save();
   return { ok: true };
 });

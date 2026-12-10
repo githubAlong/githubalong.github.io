@@ -2,10 +2,10 @@ import { resolvePlace, locationWarning } from './weather-location.mjs';
 import { DEFAULT_PLACE, lookupLocalPlaces, placeNames, todayMetrics, hoursForDate, weekRows } from './weather-view.mjs';
 import { api, el, esc, toast, sheet, confirmDialog, promptDialog, ymd, pad2, WD_CN, WD_SHORT, fmtTime, fmtDateTime, relDay, parseDT, countdown, speak, stopSpeak, colorOf, ls, exportUrl, download, addToSystemCalendar, dateTime24Field, readDateTime24 } from './core.js';
 import { clsShort } from './grade-class.mjs';
-import { registerView, state, icon, go, render, loadMe, refreshUnread, paintUnread, onViewLeave } from './ui.js';
+import { registerView, state, icon, go, render, loadMe, refreshUnread, onViewLeave } from './ui.js';
 import { syncDay, DAY_SYNC } from './homelayout.js';
 import { mount as mountGrid, resetLayout as resetGridLayout, pullCloud as pullLayoutCloud, setTemporaryHeight as setGridTemporaryHeight } from './homegrid.js';
-import { cleanPeriodTime, getCanonicalPeriodNumber } from './timetable-periods.mjs';
+import { resolveDayCourses, loadTimetableViewPreference } from './timetable-periods.mjs';
 
 /* ================= 欢迎语 =================
    【第 5 条：按时段问候 + 头像上移】
@@ -59,83 +59,18 @@ function parseHomeObject(value) {
   }
 }
 
-/* 首页课程提醒与我的课表共用同一节次归一化规则。
-   /home 返回的是某一天的课程实例，id 是实例 id，course_id 才是原始周课表课程 id；
-   必须用 course_id 读取 courseTypes，才能与 timetable.js 的 typeOfCourse() 一致。 */
-function homeTimetablePeriodSettings() {
+function getHomeTimetableCourses(instances, date) {
   const userSettings = parseHomeObject(state.user?.settings);
   const timetable = parseHomeObject(userSettings.timetable);
-  return {
-    courseTypes: parseHomeObject(timetable.courseTypes),
+  const { type: scheduleType, grade } = loadTimetableViewPreference();
+  return resolveDayCourses(instances, date, {
+    courses: homeCourseRows,
+    periods: homePeriodRows,
+    scheduleType,
+    grade,
     periodTimes: parseHomeObject(timetable.periodTimes),
     periodDefinitions: parseHomeObject(timetable.periodDefinitions),
-  };
-}
-
-/* 首页提醒必须与「我的课表」使用同一组查看条件。
-   timetable.js 将课表类型、所属年级保存在同一个浏览器键中；
-   这里读取同一份设置，不再把所有课表类型/年级的课程混在首页。 */
-const HOME_TIMETABLE_VIEW_KEY = 'wb_timetable_view_v1';
-function homeTimetableViewPreference() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(HOME_TIMETABLE_VIEW_KEY) || '{}');
-    return {
-      type: saved.type === '冬令时课表' ? '冬令时课表' : '夏令时课表',
-      grade: ['全部', '高一', '高二', '高三'].includes(saved.grade) ? saved.grade : '全部',
-    };
-  } catch {
-    return { type: '夏令时课表', grade: '全部' };
-  }
-}
-
-/* 将 /home 或 /calendar/day 返回的当天课程实例，与「我的课表」原始课程行关联。
-   只保留当前课表类型和年级；节次、时间按 timetable.js 相同优先级计算。
-   课程实例仍负责日期样例己戌和停课/调课例外，原始课程行负责课表归属及课程设置。 */
-function getHomeTimetableCourses(instances, date) {
-  if (!Array.isArray(homeCourseRows)) return [];
-  const { courseTypes, periodTimes, periodDefinitions } = homeTimetablePeriodSettings();
-  const view = homeTimetableViewPreference();
-  const sourceById = new Map(homeCourseRows.map((course) => [String(course.id), course]));
-  const configuredPeriods = Array.isArray(periodDefinitions[view.type + '|' + view.grade])
-    ? periodDefinitions[view.type + '|' + view.grade]
-    : [];
-
-  return (Array.isArray(instances) ? instances : [])
-    .filter((instance) => String(instance.date || '') === String(date || ''))
-    .map((instance) => {
-      const source = sourceById.get(String(instance.course_id));
-      if (!source) return null;
-      const scheduleType = courseTypes[String(source.id)] || '夏令时课表';
-      if (scheduleType !== view.type) return null;
-      if (view.grade !== '全部') {
-        const grade = String(source.grade || '').trim();
-        if (grade !== view.grade && grade !== '全部' && grade !== '全体') return null;
-      }
-
-      const periodNo = getCanonicalPeriodNumber(source, { periodTimes, scheduleType });
-      const number = periodNo == null ? Number(instance.period_no) : periodNo;
-      const period = configuredPeriods.find((item) => Number(item.period_no) === Number(number));
-      const override = periodTimes?.[scheduleType]?.[String(number)] || {};
-      const startTime = instance.rescheduled
-        ? (cleanPeriodTime(instance.start_time) || cleanPeriodTime(override.start_time) || cleanPeriodTime(source.start_time) || cleanPeriodTime(period?.start_time))
-        : (cleanPeriodTime(override.start_time) || cleanPeriodTime(source.start_time) || cleanPeriodTime(period?.start_time) || cleanPeriodTime(instance.start_time));
-      const endTime = instance.rescheduled
-        ? (cleanPeriodTime(instance.end_time) || cleanPeriodTime(override.end_time) || cleanPeriodTime(source.end_time) || cleanPeriodTime(period?.end_time))
-        : (cleanPeriodTime(override.end_time) || cleanPeriodTime(source.end_time) || cleanPeriodTime(period?.end_time) || cleanPeriodTime(instance.end_time));
-
-      return {
-        ...instance,
-        period_no: number,
-        start_time: startTime || instance.start_time || '',
-        end_time: endTime || instance.end_time || '',
-      };
-    })
-    .filter(Boolean)
-    .sort((a, b) =>
-      String(a.start_time || '').localeCompare(String(b.start_time || '')) ||
-      Number(a.period_no) - Number(b.period_no) ||
-      String(a.class_name || '').localeCompare(String(b.class_name || ''))
-    );
+  });
 }
 
 const nowHM = () => { const d = new Date(); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
@@ -879,7 +814,9 @@ function wxForecastHTML() {
 
 /* ================= 首页渲染 ================= */
 let homeData = null;
-let homeCourseRows = null;
+let homeCourseRows = [];
+let homePeriodRows = [];
+let homeTodayCourses = [];
 let clockTimer = null;
 let clockAlign = null;
 let lastGreetKey = '';
@@ -899,15 +836,17 @@ registerView(async function home(main) {
   try { await loadWeather(); } catch (e) { /* 离线降级 */ }
   // 必须显式带上浏览器本地日期：服务器可能跑在 UTC，跨零点时按它自己算
   // 会把今天算成昨天，刚记的便签就变成「存进去却看不见」。
-  const [homeResult, courseRows] = await Promise.all([
+  const [homeResult, courseRows, periodRows] = await Promise.all([
     api.get('/home', { date: ymd() }),
     api.get('/courses').catch((error) => {
       console.warn('[home] 读取课表原始课程失败', error);
       return null;
     }),
+    api.get('/periods').catch(() => []),
   ]);
   homeData = homeResult;
-  homeCourseRows = Array.isArray(courseRows) ? courseRows : null;
+  homeCourseRows = Array.isArray(courseRows) ? courseRows : [];
+  homePeriodRows = periodRows;
   renderHome();
   /* 2026-11-12：当前位置在哪就显示哪。以前只要手动选过一次城市，
      geoMode 被永久设成 manual，之后再也不会自动定位，天气一直停在旧城市。
@@ -943,15 +882,17 @@ async function refreshHome() {
   const selectedDate = calState.selected;
   const calendarView = calState.view;
   const dayOpen = calState.dayOpen;
-  const [homeResult, courseRows] = await Promise.all([
+  const [homeResult, courseRows, periodRows] = await Promise.all([
     api.get('/home', { date: ymd() }).catch(() => homeData),
     api.get('/courses').catch((error) => {
       console.warn('[home] 刷新课表原始课程失败', error);
       return null;
     }),
+    api.get('/periods').catch(() => homePeriodRows),
   ]);
   homeData = homeResult;
   if (Array.isArray(courseRows)) homeCourseRows = courseRows;
+  homePeriodRows = periodRows;
   renderHome();
   if (selectedDate) {
     await loadCal(selectedDate, { openDay: dayOpen });
@@ -998,6 +939,7 @@ function renderHome() {
   const g1 = defaultG1;
   const g2 = defaultG2;
   const todayCourses = getHomeTimetableCourses(d.courses, d.date);
+  homeTodayCourses = todayCourses;
 
   main.classList.add('home-redesign');
   main.innerHTML = `
@@ -1178,7 +1120,7 @@ function renderHome() {
   renderTodayItems();
   renderTodayCourses();
   loadCal(ymd(today));
-  loadHomeMsgs();
+  refreshUnread();
   loadHomeExtras();
 }
 
@@ -1273,7 +1215,7 @@ function renderTimeline(){
  const day=homeData.date,startMin=480,endMin=1080,span=600;
  times.innerHTML=Array.from({length:11},(_,i)=>'<span>'+String(8+i).padStart(2,'0')+':00</span>').join('');
  const events=[],add=e=>{if(e.start==null)return;const finish=e.end==null||e.end<=e.start?e.start+45:e.end;if(finish<startMin||e.start>endMin)return;events.push(Object.assign({},e,{end:finish}));};
- for(const c of homeData.courses||[])if(c.date===day)add({kind:'course',start:timelineTime(c.start_time),end:timelineTime(c.end_time),title:c.class_name||'课程',sub:[c.subject,c.room].filter(Boolean).join(' · '),period:c.period_no,className:c.class_name,subject:c.subject});
+ for(const c of homeTodayCourses)add({kind:'course',start:timelineTime(c.start_time),end:timelineTime(c.end_time),title:c.class_name||'课程',sub:[c.subject,c.room].filter(Boolean).join(' · '),period:c.period_no,className:c.class_name,subject:c.subject});
  for(const g of homeData.invigilations||[]){const date=g.date||String(g.start_at||'').slice(0,10);if(date===day)add({kind:'invig',start:timelineTime(g.start_time||g.start_at),end:timelineTime(g.end_time||g.end_at),title:g.exam_name||g.subject||'监考',sub:['监考',g.room||g.place].filter(Boolean).join(' · '),id:g.id});}
  for(const item of homeData.items||[])if(item.status!=='done'&&item.start_at&&String(item.start_at).slice(0,10)===day)add({kind:/教研|会议/.test(String(item.title||'')+' '+String(item.kind||''))?'meeting':'task',start:timelineTime(item.start_at),end:timelineTime(item.end_at),title:item.title||'待办',sub:item.kind||'待办',id:item.id});
  events.sort((a,b)=>a.start-b.start||a.end-b.end);const lanes=[-1,-1];
@@ -1423,11 +1365,6 @@ function renderTodayCourses(coursesOverride = null, lessonsOverride = null, date
   if (!box || !homeData) return;
   const date = dateOverride || homeData.date;
   const allCourses = Array.isArray(coursesOverride) ? coursesOverride : (homeData.courses || []);
-  if (!Array.isArray(homeCourseRows)) {
-    updateHomeDayHeadings(date, null, []);
-    box.innerHTML = '<div class="empty" style="padding:20px">课表数据暂时无法读取，请刷新首页重试</div>';
-    return;
-  }
   const list = getHomeTimetableCourses(allCourses, date);
   const lessonRows = Array.isArray(lessonsOverride) ? lessonsOverride : (homeData.lessons || []);
   updateHomeDayHeadings(date, null, list);
@@ -1446,16 +1383,16 @@ function renderTodayCourses(coursesOverride = null, lessonsOverride = null, date
     const end = String(course.end_time || '00:00').slice(0, 5).split(':').map(Number);
     const startMinute = (start[0] || 0) * 60 + (start[1] || 0);
     const endMinute = (end[0] || 0) * 60 + (end[1] || 0);
-    const status = dayRelation < 0 ? 'done' : dayRelation > 0 ? 'upcoming'
-      : nowMin < startMinute ? 'upcoming' : nowMin <= endMinute ? 'ongoing' : 'done';
-    const labels = { upcoming: '未开始', ongoing: '进行中', done: '已完成' };
+    const status = dayRelation < 0 ? 'done' : !course.start_time || !course.end_time ? 'unscheduled'
+      : dayRelation > 0 || nowMin < startMinute ? 'upcoming' : nowMin < endMinute ? 'ongoing' : 'done';
+    const labels = { unscheduled: '时间待设置', upcoming: '未开始', ongoing: '进行中', done: '已完成' };
     const recorded = lessonRows.some((row) =>
       String(row.date || '') === String(course.date || date)
       && Number(row.period_no) === Number(course.period_no)
       && String(row.class_name || '').trim() === String(course.class_name || '').trim()
       && String(row.subject || '').trim() === String(course.subject || '').trim()
     );
-    const action = status === 'upcoming'
+    const action = status === 'upcoming' || status === 'unscheduled'
       ? { type: 'timetable', label: '查看课表' }
       : status === 'ongoing'
         ? { type: 'add', label: '记进度' }
@@ -1466,7 +1403,7 @@ function renderTodayCourses(coursesOverride = null, lessonsOverride = null, date
       <span class="course-bar" style="background:${colorOf(course.class_name)}"></span>
       <span class="course-time">${esc(String(course.start_time || '').slice(0, 5))}<br><span class="muted">${esc(String(course.end_time || '').slice(0, 5))}</span></span>
       <div class="course-main">
-        <div class="course-name">${esc(clsShort(course.grade, course.class_name))} <span class="small muted">${esc(course.subject)} · 第${esc(course.period_no)}节</span></div>
+        <div class="course-name">${esc(clsShort(course.grade, course.class_name))} <span class="small muted">${esc(course.subject)} · ${esc(course.period_name || `第${course.period_no}节`)}</span></div>
         <div class="course-meta">
           <span class="course-room">${esc(course.room || '')}</span>
           <span class="course-state state-${status}">${labels[status]}</span>
@@ -1508,7 +1445,8 @@ function collectCdCands(now) {
     const t = it.start_at ? parseDT(it.start_at) : null;
     if (t && t > now) out.push({ title: it.title, at: t, type: '事项', id: it.id });
   }
-  for (const c of homeData.courses || []) {
+  for (const c of homeTodayCourses) {
+    if (!c.start_time) continue;
     const t = parseDT(`${c.date}T${c.start_time || '00:00'}`);
     if (t > now) out.push({ title: `${c.class_name} ${c.subject}`, at: t, type: '上课', id: c.course_id, period: c.period_no });
   }
@@ -1727,10 +1665,10 @@ async function loadDay(date) {
   }
   calState.dayData = dayData;
   const events = [];
-  for (const course of (dayData.courses || [])) events.push({
+  for (const course of getHomeTimetableCourses(dayData.courses, date)) events.push({
     s: course.start_time || '', e: course.end_time || '', k: 'course',
     title: `${course.class_name || ''} ${course.subject || '课程'}`.trim(),
-    sub: `第${course.period_no || ''}节${course.room ? ' · ' + course.room : ''}`,
+    sub: `${course.period_name || `第${course.period_no}节`}${course.room ? ' · ' + course.room : ''}`,
     color: 'var(--teal)', id: course.course_id,
   });
   for (const item of (dayData.items || [])) events.push({
@@ -1813,34 +1751,6 @@ function bindCalDayEvents(box, date) {
 }
 
 const mNum = (s) => Number(String(s).slice(5, 7));
-
-/* 消息
-   【第 24 条后这里只剩角标，不再渲染列表】
-   首页那块「消息中心」卡片整块去掉了，消息入口收成时钟旁边的一枚铃铛。
-   所以这个函数现在只负责把未读数刷到铃铛上——
-   不删函数是因为 renderHome() 和 refreshHome() 都在调它，
-   删了要改三处，留着只改一处更稳。 */
-async function loadHomeMsgs() {
-  const bell = document.querySelector('.msg-bell');
-  if (!state.user) return; // 未登录不请求，避免 401
-  const r = await api.get('/messages').catch(() => null);
-  if (!r) return;
-  const n = Number(r.unread) || 0;
-  state.unread = n;
-  /* 底部导航的红点由 paintUnread 统一画。以前这里只改了首页铃铛，
-     手机上「我的」那一项的红点不会跟着变——首页看到有 3 条未读，
-     点进「我的」角标却是旧的，两个数对不上。 */
-  paintUnread();
-  if (!bell) return;
-  let dot = bell.querySelector('.msg-bell-dot');
-  if (n <= 0) { if (dot) dot.remove(); return; }
-  if (!dot) {
-    dot = document.createElement('span');
-    dot.className = 'badge-dot msg-bell-dot';
-    bell.appendChild(dot);
-  }
-  dot.textContent = n > 99 ? '99+' : String(n);
-}
 
 /* ---------------- 全局搜索 ---------------- */
 /* 两档模式由用户自己定：
