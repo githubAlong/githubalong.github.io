@@ -1843,7 +1843,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
     for(const selectedGrade of selectedGrades){
       if(!stillNeeded())return null;
-      const list=people.filter(person=>person.grade&&(selection.grade ? sameGrade(person.grade,selectedGrade) : person.grade===selectedGrade)&&Number(person.active??1)===1);
+      const scopeList=people.filter(person=>person.grade&&(selection.grade ? sameGrade(person.grade,selectedGrade) : person.grade===selectedGrade)&&Number(person.active??1)===1);
+      /* 教研表按学科分组排列（用户 12-10 要求）：同一科目的老师排在一起，
+         科目之间按学校固定的学科顺序，组内保持原名单顺序。 */
+      const list = type === 'research'
+        ? [...scopeList].sort((a,b)=>subjectRank(String(a.subject||'').trim())-subjectRank(String(b.subject||'').trim()))
+        : scopeList;
       const gradeLeaves = scopedLeaves.filter(record => {
         if (!record.grade) return false;
         if (selection.grade) return sameGrade(record.grade, selectedGrade);
@@ -2275,7 +2280,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       return mark === 'y' || mark === 'n' || !!state.leave
         || !!String(entry.remark || state.remark || '').trim();
     };
-    const entries = type==='roster' ? visibleRoster().map(teacher=>({teacher}))
+    const rawEntries = type==='roster' ? visibleRoster().map(teacher=>({teacher}))
       /* 上课表的名单和坐班表一样全：没登记的人就是几格空白，
          不能因为「这条表还没记录」把整张表收成空（用户 11-22 要求）。
          只改这份显示名单，确认生成与导出仍走 worksheetEntries 的已登记口径。 */
@@ -2285,6 +2290,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         })
         .filter(({teacher})=>matchesSheetFilter(teacher))
         .filter(entry=>type !== 'research' || researchAll || researchMarked(entry));
+    /* 教研表按学科分组排列（用户 12-10 要求）：同科目的老师挨在一起，
+       科目之间走学校固定的学科顺序，同科目内保持原名单顺序。 */
+    const entries = type === 'research'
+      ? [...rawEntries].sort((a,b)=>subjectRank(String(a.teacher?.subject||'').trim())
+        - subjectRank(String(b.teacher?.subject||'').trim()))
+      : rawEntries;
     const listedTeachers=entries.map(({teacher})=>teacher);
     /* 教研表只留教研与请假两列（2026-12-10 用户要求）：
        坐班/上课/听课是别的表的账，教研表里不再重复展示。 */
@@ -3102,12 +3113,14 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const {headers,rows:loadedRows,recordIds,missingStatusRows,editTeacherIds} = allGradeView.data;
     const editRows=canEditDailyRows(tab) && isTopEditOpen(tab);
     /* 教研表全年级视图同样只列已勾选的人（用户 12-10 要求）：编辑时才摊开全名单。 */
-    const rows=tab==='class' && !editRows ? classSheetSelectedRows(headers,loadedRows)
+    let rows=tab==='class' && !editRows ? classSheetSelectedRows(headers,loadedRows)
       : tab==='research' && !editRows ? loadedRows.filter(row=>{
           const at=header=>{const i=headers.indexOf(header);return i<0?'':String(row[i]??'').trim();};
           return !!at('教研') || !!at('请假') || !!at('备注');
         })
       : loadedRows;
+    /* 收窄后的教研表重新从 1 编号，别沿用全名单里的序号（用户 12-10 反馈看着像跳号）。 */
+    if(tab==='research' && !editRows) rows=rows.map((row,index)=>[index+1,...row.slice(1)]);
     const visibleColumns=headers.map((header,index)=>({header,index})).filter(({header})=>
       !['seat','class','research','leave'].includes(tab) || !LEAVE_DETAIL_HEADERS.has(header) || (tab==='leave' && header==='请假时间'));
     const metrics = tab==='class' ? []
