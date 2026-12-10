@@ -414,7 +414,7 @@ export function mountExamCountdown(container, { policy } = {}) {
       } else {
         clearReminder();
       }
-      if (activePolicy.autoFull) openFullscreen();
+      /* 用户 12-11 裁决：自动全屏挪到「点开始」那一刻（resume 里），到点不再强制全屏 */
     } else {
       const triggers = countdown.triggers || (countdown.triggers = buildMidTriggers(countdown.seconds));
       const fired = countdown.fired || (countdown.fired = new Set());
@@ -434,6 +434,8 @@ export function mountExamCountdown(container, { policy } = {}) {
     countdown.endAt = Date.now() + countdown.remaining * 1000;
     clearInterval(interval);
     interval = setInterval(tick, 250);
+    /* 勾了「考试开始后自动进入全屏」：点「开始」这一下就铺满全屏（借用户手势才允许 requestFullscreen） */
+    if (activePolicy.autoFull && !fsOverlay.classList.contains('show')) openFullscreen();
     render();
   }
 

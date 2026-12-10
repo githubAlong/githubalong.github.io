@@ -124,7 +124,7 @@ export function renderCountdownSettings(container, { policy, savePolicy }) {
                 <div class="cda-rules-list" id="cd-rules-list" aria-label="考试提醒节点规则"></div>
 
                 <div class="cda-rules-foot">
-                  <label class="cda-inline"><input type="checkbox" id="cd-auto-full">考试结束时自动进入全屏</label>
+                  <label class="cda-inline" title="勾选后，老师点「开始」计时就自动铺满全屏"><input type="checkbox" id="cd-auto-full">考试开始后自动进入全屏</label>
                   <span class="cda-subtle">勾选「读提示语」后，铃响完会自动用普通话朗读；右上角次数指铃声 + 播报合计遍数，选 2 次即「铃→播报」走两遍。</span>
                 </div>
               </div>
