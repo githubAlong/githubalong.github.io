@@ -547,6 +547,18 @@ function leaveMonthsOf(record) {
   return Number(record.months ?? record.duration ?? 0);
 }
 
+/* 请假表「请假时间」列：年月日 + 24 小时制时分（精确到分钟），例如
+   2026-12-10 08:00 至 2026-12-10 12:30；历史记录没填钟点就只显示日期。 */
+export function formatLeaveRange(record) {
+  const clock = value => /^([01]\d|2[0-3]):[0-5]\d/.test(String(value || '')) ? String(value).slice(0, 5) : '';
+  const start = String(record?.start_date || record?.from || '').trim();
+  if (!start) return '';
+  const end = String(record?.end_date || record?.to || start).trim() || start;
+  const from = [start, clock(record?.start_time)].filter(Boolean).join(' ');
+  const to = [end, clock(record?.end_time)].filter(Boolean).join(' ');
+  return from === to ? from : from + ' 至 ' + to;
+}
+
 export function formatLeaveDuration(record) {
   const days = Number(record?.days) || 0;
   /* 时段按 24 小时制显示（用户 11-22 要求）：历史「上午/下午/整天」也换成作息表钟点段，
@@ -819,7 +831,7 @@ const EXPORT_HEADERS = Object.freeze({
   seat: ['序号','归属部门','归属年级','姓名','学科','坐班','上课','听课','教研','请假','备注'],
   class: ['序号','归属部门','归属年级','姓名','学科','班级','节次','上课时间','上课状态','听课教师','备注'],
   research: ['序号','归属部门','归属年级','姓名','学科','教研时间','地点','主持人','签到状态','备注'],
-  leave: ['序号','归属部门','归属年级','姓名','学科','请假类型','备注'],
+  leave: ['序号','归属部门','归属年级','姓名','学科','请假类型','请假时间','备注'],
 });
 
 const exportRowData = row => row?.data && typeof row.data === 'object' ? row.data : {};
@@ -1085,7 +1097,7 @@ export function buildAttendanceExportGrid({
       return [
         index + 1, teacher ? departmentOf(teacher) : (record.department || '高中部'),
         gradeOf(teacher, record), name, teacher?.subject || record.subject || '',
-        record.type || '请假', record.remark || '',
+        record.type || '请假', formatLeaveRange(record), record.remark || '',
       ];
     });
     /* 用户 11-15 需求：请假表只统计请假人员，不再补未请假名单 */

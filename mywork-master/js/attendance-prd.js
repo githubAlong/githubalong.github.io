@@ -17,7 +17,7 @@ import {
   splitAttendanceExportGrid, resolveSingleGridState, dailySummaryWithSnapshot, summaryCorrectionTime,
   SUMMARY_COUNT_FIELDS, attendanceSummaryTotals, attendanceSummaryMonthBounds, summarizeAttendanceMonth,
   updateAttendanceSummaryRow, importAttendanceSummary, leaveDayParts,
-  normalizeLeaveTime,
+  normalizeLeaveTime, formatLeaveRange,
 } from './attendance-prd-domain.mjs';
 
 /* 学科下拉/候选统一按纸表顺序排：语文 数学 英语 物理 化学 生物 历史 政治 地理 体育 美术 音乐 …
@@ -1481,12 +1481,26 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
   };
 
+  const HOURS_24 = Array.from({length:24},(_,i)=>String(i).padStart(2,'0'));
+  const MINUTES_60 = Array.from({length:60},(_,i)=>String(i).padStart(2,'0'));
   const openEditor = (title, fields, initial, onSave, setupForm) => {
     const dialog = document.createElement('div'); dialog.className='aprd-dialog';
     dialog.innerHTML = '<form class="aprd-editor"><h3>'+esc(title)+'</h3>'+
       fields.map(f=>{
         const value=initial[f.key]??'';
         const required=f.required?' required':'';
+        if(f.type==='datetime'){
+          const dVal=typeof value==='object'?String(value?.date||''):String(value).slice(0,10);
+          const tVal=typeof value==='object'?String(value?.time||''):String(value).slice(11,16);
+          const [hh,mm]=/^([01]\d|2[0-3]):([0-5]\d)$/.test(tVal)?tVal.split(':'):['08','00'];
+          return '<label>'+esc(f.label)
+            +'<span class="aprd-dt-row" style="display:grid;grid-template-columns:minmax(136px,1fr) auto auto auto;gap:6px;align-items:center">'
+            +'<input name="'+escAttr(f.key)+'_date" type="date" value="'+escAttr(dVal)+'"'+required+' aria-label="'+escAttr(f.label+'日期')+'">'
+            +'<select name="'+escAttr(f.key)+'_hour" aria-label="'+escAttr(f.label+'小时')+'">'+HOURS_24.map(h=>'<option value="'+h+'"'+(h===hh?' selected':'')+'>'+h+'时</option>').join('')+'</select>'
+            +'<span aria-hidden="true">:</span>'
+            +'<select name="'+escAttr(f.key)+'_minute" aria-label="'+escAttr(f.label+'分钟')+'">'+MINUTES_60.map(m=>'<option value="'+m+'"'+(m===mm?' selected':'')+'>'+m+'分</option>').join('')+'</select>'
+            +'</span></label>';
+        }
         const input=f.type==='select'?'<select name="'+escAttr(f.key)+'"'+required+'>'+f.options.map(o=>'<option '+(String(value)===String(o.value)?'selected':'')+' value="'+escAttr(o.value)+'">'+esc(o.label)+'</option>').join('')+'</select>'
           :f.type==='textarea'?'<textarea name="'+escAttr(f.key)+'">'+esc(value)+'</textarea>'
           /* combo：输入框 + datalist 候选。既能下拉选已有值，也能手动输入新值（用户 11-25 要求）。 */
@@ -1515,26 +1529,36 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const editLeaveRecord = (record = null, defaultTeacher = null, { fixedTeacher = false, onStage } = {}) => {
     const recordName=record?.name||record?.teacher||'';
     const startDate=record?.start_date||date;
+    const endDate=record?.end_date||startDate;
+    const [defaultStart,defaultEnd]=resolvePeriodRange(period,record?.grade||defaultTeacher?.grade||grade,startDate);
+    const cleanClock=value=>/^([01]\d|2[0-3]):[0-5]\d/.test(String(value||''))?String(value).slice(0,5):'';
+    const startClock=cleanClock(record?.start_time)||cleanClock(defaultStart)||'08:00';
+    const endClock=cleanClock(record?.end_time)||cleanClock(defaultEnd)||'17:45';
     openEditor(record?'修改请假记录':'登记请假',[
       /* 教师直接手输：全校名单太长，下拉翻半天反而慢 */
       {key:'teacher',label:'教师姓名',type:'text',required:true,readOnly:fixedTeacher},
       {key:'type',label:'类型',type:'select',required:!record,options:[
         {value:'',label:record?'取消请假':'请选择请假类型'},...LEAVE_TYPES.map(x=>({value:x,label:x})),
       ]},
-      {key:'start_date',label:'开始日期',type:'date'},
-      {key:'end_date',label:'结束日期',type:'date'},
+      {key:'start_dt',label:'开始时间（年-月-日 时:分）',type:'datetime',required:true},
+      {key:'end_dt',label:'结束时间（年-月-日 时:分）',type:'datetime',required:true},
       {key:'remark',label:'备注',type:'textarea'},
     ],{
       teacher:recordName||defaultTeacher?.name||'',
-      type:record?.type||'',start_date:startDate,end_date:record?.end_date||startDate,
+      type:record?.type||'',
+      start_dt:{date:startDate,time:startClock},
+      end_dt:{date:endDate,time:endClock},
       remark:record?.remark||'',
     },async data=>{
       const teacherName=String((fixedTeacher?defaultTeacher?.name:data.teacher)||'').trim();
       if(data.type && !teacherName)throw new Error('请填写教师姓名');
       if(!record && !data.type)throw new Error('请选择请假类型');
       const who=fixedTeacher ? defaultTeacher : (record?.grade ? rosterTeachers.filter(t=>sameGrade(t.grade,record.grade)) : teachers).find(x=>x.name===teacherName);
-      const start=data.start_date||date, end=data.end_date||start;
+      const start=String(data.start_dt_date||date).trim(), end=String(data.end_dt_date||start).trim();
+      const startTime=String(data.start_dt_hour||'08').padStart(2,'0')+':'+String(data.start_dt_minute||'00').padStart(2,'0');
+      const endTime=String(data.end_dt_hour||'17').padStart(2,'0')+':'+String(data.end_dt_minute||'45').padStart(2,'0');
       if(data.type && end < start)throw new Error('结束日期不能早于开始日期');
+      if(data.type && (end+'T'+endTime) <= (start+'T'+startTime))throw new Error('结束时间必须晚于开始时间');
       const recordId=record?.id??Date.now();
       await setGridLeaveMark(record,data.type||'');
       await queueSave(async()=>{
@@ -1545,7 +1569,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
             ...(fixedTeacher && who?.id != null ? {teacherId:who.id} : {}),
             name:teacherName,
             subject:(teacherName===recordName ? record?.subject : '')||who?.subject||record?.subject||'',
-            type:data.type,start_date:start,end_date:end,
+            type:data.type,start_date:start,end_date:end,start_time:startTime,end_time:endTime,
             status:record?.status||'已批',remark:data.remark||'',
           });
         }
@@ -1557,6 +1581,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       editConfirmedSheet();
       if(isTopEditOpen(tab)) {allGradeView=null;paint();}
       else await load();
+    },form=>{
+      const startInput=form.elements.namedItem('start_dt_date');
+      const endInput=form.elements.namedItem('end_dt_date');
+      startInput?.addEventListener('change',()=>{
+        if(startInput.value && (!endInput.value || endInput.value < startInput.value))endInput.value=startInput.value;
+      });
     });
   };
   const handleClassStatus = async teacher => {
@@ -2406,9 +2436,16 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const rows = entries.map(({record,teacher},index)=>{
       const name = record?.name || record?.teacher || teacher?.name || '';
       const department = teacher ? deptOf(teacher) : record?.department || '高中部';
+      const timeText = record ? formatLeaveRange(record) : '';
+      const timeCell = leaveEditable
+        ? (record
+          ? '<button type="button" class="aprd-select aprd-cell-edit" data-edit-leave="'+escAttr(record.id)+'" aria-label="'+escAttr(name+' 请假时间')+'">'+esc(timeText)+'</button>'
+          : '<button type="button" class="aprd-select aprd-cell-edit" data-register-leave="'+escAttr(teacher.id)+'" aria-label="'+escAttr(name+' 请假时间')+'"></button>')
+        : esc(timeText);
       return '<tr><td class="aprd-serial">'+(index+1)+'</td><td>'+esc(department)+'</td><td>'+esc(teacher?.grade||record?.grade||grade)+'</td>'
         +'<td>'+esc(name)+'</td><td>'+esc(record?.subject||teacher?.subject||'')+'</td>'
         +'<td>'+esc(record?.type || '')+'</td>'
+        +'<td>'+timeCell+'</td>'
         +'<td>'+(record && leaveEditable
           ? '<input type="text" class="aprd-note-input" data-leave-note="'+esc(record.id)+'" value="'+escAttr(record.remark||'')+'" aria-label="'+escAttr(name+' 备注')+'">'
           : '<span class="aprd-remark">'+esc(record?.remark||'')+'</span>')+'</td>'
@@ -2419,7 +2456,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }).join('');
     const emptyMessage = '当前筛选下暂无教师或请假记录';
     tabCorner = tabCornerHtml('', matchedTeachers.length);
-    const leaveColumns = ['序号','归属部门','归属年级','姓名','学科','请假类型','备注'];
+    const leaveColumns = ['序号','归属部门','归属年级','姓名','学科','请假类型','请假时间','备注'];
     const leaveTypeCount = name => records.filter(x => String(x.type || '').trim() === name).length;
     const leaveKpis = [
       ['请假教师', new Set(shown.map(({teacher,record})=>teacher
@@ -2665,7 +2702,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     }
     openEditor('选择请假记录 · '+teacher.name,[{
       key:'record',label:'请假记录',type:'select',required:true,
-      options:records.map((record,index)=>({value:index,label:[record.type,record.start_date,record.end_date].filter(Boolean).join(' · ')})),
+      options:records.map((record,index)=>({value:index,label:[record.type,formatLeaveRange(record)].filter(Boolean).join(' · ')})),
     }],{record:0},({record})=>editLeaveRecord(records[Number(record)],teacher,options));
   };
   const summaryHtml = () => {
@@ -3021,7 +3058,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const {headers,rows,recordIds,missingStatusRows,editTeacherIds} = allGradeView.data;
     const editRows=canEditDailyRows(tab) && isTopEditOpen(tab);
     const visibleColumns=headers.map((header,index)=>({header,index})).filter(({header})=>
-      !['seat','class','research','leave'].includes(tab) || !LEAVE_DETAIL_HEADERS.has(header));
+      !['seat','class','research','leave'].includes(tab) || !LEAVE_DETAIL_HEADERS.has(header) || (tab==='leave' && header==='请假时间'));
     const metrics = [[tab==='leave'?'请假记录':'当前筛选教师',rows.length]];
     if (viewPeriod==='day' && TYPE[tab]) {
       /* 用户 12-10：全年级视图同样要跟勾选联动 —— 草稿按当前节次先换算成
@@ -3055,6 +3092,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +visibleColumns.map(({header})=>'<th scope="col">'+esc(header)+'</th>').join('')+(editRows?'<th>操作</th>':'')+'</tr></thead><tbody>'
       +(rows.length ? rows.map((row,i)=>{
         const teacher=editRows && tab!=='leave' ? rosterTeachers.find(item=>String(item.id)===String(editTeacherIds[i])) : null;
+        const leaveRowId=editRows && tab==='leave' ? recordIds?.[i] : null;
         const cells=visibleColumns.map(({header,index})=>{
           const key=GRID_STATE_PRIORITY.find(item=>GRID_STATE_LABELS[item]===header);
           const value=row[index];
@@ -3065,10 +3103,16 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
             : cellEditor(teacher,'attendance',text);
           else if(teacher && ['请假','请假类型','请假时长'].includes(header)) cell=leaveField(teacher,text);
           else if(teacher && header==='备注' && TYPE[tab]) cell=remarkField(teacher,text);
+          else if(leaveRowId!=null && ['请假类型','请假时间'].includes(header)) {
+            cell='<button type="button" class="aprd-select aprd-cell-edit" data-edit-leave="'+escAttr(leaveRowId)+'" aria-label="'+escAttr('修改'+header)+'">'+esc(text)+'</button>';
+          } else if(leaveRowId!=null && header==='备注') {
+            cell='<input type="text" class="aprd-select aprd-cell-edit" data-leave-note="'+escAttr(leaveRowId)+'" aria-label="请假备注" value="'+escAttr(text)+'">';
+          }
           return '<td'+(header==='姓名'?' class="aprd-name"':header==='序号'?' class="aprd-serial"':'')+'>'+cell+'</td>';
         }).join('');
         const action=tab!=='leave' ? resetAttendanceButton(teacher)
-          : '<button type="button" class="aprd-op" data-edit-leave="'+escAttr(recordIds[i])+'">编辑</button>';
+          : '<div class="aprd-actions"><button type="button" class="aprd-op" data-edit-leave="'+escAttr(recordIds[i])+'">编辑</button>'
+            +'<button type="button" class="aprd-op danger" data-delete-leave="'+escAttr(recordIds[i])+'">删除</button></div>';
         return '<tr>'+cells+(editRows?'<td>'+action+'</td>':'')+'</tr>';
       }).join('')
         : '<tr><td class="aprd-empty" colspan="'+(visibleColumns.length+Number(editRows))+'">当前筛选下没有记录</td></tr>')
@@ -3567,6 +3611,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         const next=leaveRecords.map(item=>String(item.id)===input.dataset.leaveNote ? {...item,remark} : item);
         await savePrefs({leaves:next});
         leaveRecords=next;
+        allGradeView=null;
       });}
       catch(error){toast(error.message||'备注保存失败','err');}
     }));
