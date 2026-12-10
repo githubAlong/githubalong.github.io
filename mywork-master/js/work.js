@@ -200,7 +200,10 @@ registerView(async function materials(main, { tab }) {
     const m = await import('./selfstudy.js');
     /* 「通知」二级页必须和原来的 #/selfstudy 独立页完全一样：
        学生入口 + 教师通知管理（manage）。这里不能传 studentTab，
-       否则会切成学生签到面板，等于把原页面换掉了。 */
+       否则会切成学生签到面板，等于把原页面换掉了。
+       通知管理页自带页头（标题右侧要挂状态与发布按钮），外层页头必须移除，
+       否则同一个标题会出现两次。 */
+    headEl.remove();
     return m.renderSelfstudyBody(body);
   }
   if (t === 'textbook') return renderStudentModule(body, 'textbook');

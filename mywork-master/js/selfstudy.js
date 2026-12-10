@@ -7,7 +7,7 @@
    所以单独一张表、单独一页，口径各自独立，互不污染。 */
 import {
   api, el, esc, toast, sheet, confirmDialog, ymd, fmtDateTime, studentUrl, shortPath,
-  CLOCK24, validateClock24Inputs, normalizeClock24,
+  CLOCK24, validateClock24Inputs, normalizeClock24, WD_CN, parseDT,
 } from './core.js';
 import { registerView, icon, pageHead, state } from './ui.js';
 import { NOTICE_FONTS, NOTICE_ALIGNMENTS, normalizeNoticeDisplay, noticeTextStyle } from './notice-display.mjs';
@@ -18,34 +18,30 @@ import { load as loadLocalDB, save as saveLocalDB } from './localdb.js';
 /* 单独占一个视图名还保留着，是为了 #/selfstudy 这种老链接能落到正确的地方；
    实际渲染走 render() 里的 translate，这里只做兜底。 */
 registerView(async function selfstudy(main, ctx) {
-  main.innerHTML = pageHead('通知管理', '发布班级通知，学生端同步查看');
+  /* 页头由 renderSelfstudyBody 自己出（标题右边要挂发布按钮），这里不再套一层 */
   const box = el('<div id="ss-body"></div>');
   main.appendChild(box);
   return renderSelfstudyBody(box, ctx);
 });
 
 export async function renderSelfstudyBody(box, ctx = {}) {
-  /* 学生入口固定在通知管理页顶部；签到管理和教师自习记录仍可从原路由打开。 */
+  /* 通知管理页自己渲染页头（标题右侧要放「草稿状态 / 学生端预览 / 发布」），
+     所以外层不能再套一次 pageHead，否则标题会出现两遍。
+     签到管理和教师自习记录仍可从原路由打开。 */
   const mode = ctx.studentTab ? 'student' : (ctx.mode || 'manage');
-  const pane = el('<div></div>');
   box.innerHTML = '';
-  if (mode === 'manage') {
-    const entry = el('<div></div>');
-    box.appendChild(entry);
-    box.appendChild(pane);
-    return Promise.all([
-      renderStudentSelfstudy(entry, true),
-      renderSelfstudyManage(pane),
-    ]);
-  }
+  const pane = el('<div></div>');
   box.appendChild(pane);
   if (mode === 'student') return renderStudentSelfstudy(pane);
+  if (mode === 'manage') return renderSelfstudyManage(pane);
   return renderMySelfstudy(pane);
 }
 
 /* ---------- ① 通知管理（教师端发布页） ----------
-   对应设计稿：左栏编辑通知，右栏通知列表 + PC 端开关，标题区右侧是发布入口。
-   一条通知只对应一个班级样例己戌；需要发多个班就新建多条。 */
+   一屏三件事：上面是学生端入口，中间左边写、右边就是学生真看到的那个网页，下面是历史通知。
+   右侧不是示意图：标题 16px、正文按 noticeTextStyle(display)（默认 28px、黑体、居中、#172b4d）、
+   署名靠右，学生打开 student.html 看到的就是这个样子。
+   一条通知只对应一个班级；要发多个班就新建多条（班级从课表/名单里取，不提供手填）。 */
 function ssClsLabel(grade, cls) {
   const g = String(grade || '').trim();
   const c = String(cls || '').trim();
@@ -73,8 +69,8 @@ function ssTaskStatus(task) {
   return task && task.status === 'published' ? 'published' : 'draft';
 }
 
-function ssStudentCard(notice) {
-  const style = noticeTextStyle(loadLocalDB().meta?.studentTaskDisplay);
+function ssStudentCard(notice, display) {
+  const style = noticeTextStyle(display || loadLocalDB().meta?.studentTaskDisplay);
   return `<article class="card card-pad">
     <h2 class="st-card-title">${esc(notice.title || '通知')}</h2>
     <div style="${style}">${esc(notice.content)}</div>
@@ -82,78 +78,91 @@ function ssStudentCard(notice) {
   </article>`;
 }
 
+const NC_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+
+function ncWeekday(dateStr) {
+  const d = parseDT(dateStr);
+  return d && !isNaN(d) ? WD_CN[d.getDay()] : '';
+}
+
 async function renderSelfstudyManage(box) {
-  box.innerHTML = '<div class="empty">加载中…</div>';
+  box.innerHTML = pageHead(
+    '通知管理',
+    '左边改一个字，右边学生端跟着变；确认没问题，再发到学生手机上。',
+    '<div class="nc-headact" id="nc-headact"></div>',
+  );
+  const root = el('<div class="nc" id="nc-root"></div>');
+  box.appendChild(root);
+  root.innerHTML = '<div class="nc-card"><div class="nc-state">加载中…</div></div>';
+
   let tasks = [];
   let classes = [];
-  try {
-    const [rows, courses, rosters] = await Promise.all([
-      api.get('/selfstudy_tasks').catch(() => []),
-      api.get('/courses').catch(() => []),
-      api.get('/rosters').catch(() => []),
-    ]);
-    tasks = rows;
-    classes = ssClassOptions(courses, rosters);
-
-  } catch (e) {
-    box.innerHTML = `<div class="empty">${esc(e.message || '加载失败')}</div>`;
-    return;
-  }
-
-  const today = ymd(new Date());
+  let link = null;
+  let visible = true;
+  let display = normalizeNoticeDisplay(loadLocalDB().meta?.studentTaskDisplay);
   let editingId = null;
   let errors = {};
   let busy = false;
   let savedAt = 0;
-  let ddOpen = false;
-  const newNotice = () => ({
-    title: '班级通知', class_scope: 'all', class_label: '全部', date: today, content: '',
-  });
+  let styleOpen = false;
+  const today = ymd(new Date());
+  const newNotice = () => ({ title: '班级通知', class_scope: 'all', class_label: '全部', date: today, content: '' });
   let form = newNotice();
 
-  function resetEditor() {
-    editingId = null;
-    errors = {};
-    savedAt = 0;
-    ddOpen = false;
-    form = newNotice();
+  try {
+    const [rows, courses, rosters, links] = await Promise.all([
+      api.get('/selfstudy_tasks').catch(() => []),
+      api.get('/courses').catch(() => []),
+      api.get('/rosters').catch(() => []),
+      api.get('/links').catch(() => []),
+    ]);
+    tasks = Array.isArray(rows) ? rows : [];
+    classes = ssClassOptions(courses || [], rosters || []);
+    link = (Array.isArray(links) ? links : [])[0] || null;
+    visible = link?.modules?.selfstudy !== 0;
+    /* 学生端排版以 link.display 为准（student.html 读的就是它），
+       本机 meta 只是兜底：老师刚改完样式、云端还没同步时也能看到。 */
+    display = normalizeNoticeDisplay(link?.display || loadLocalDB().meta?.studentTaskDisplay);
+    /* 进来先打开最近一条通知：否则右边永远是空白的「班级通知」，
+       老师看不出这条页面到底长什么样，也容易手一抖就新建一条重复的。 */
+    const latest = tasks.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.id - a.id))[0];
+    if (latest) {
+      editingId = latest.id;
+      form = {
+        title: latest.title || '', class_scope: latest.class_scope || 'all',
+        class_label: latest.class_label || '全部', date: latest.date || today, content: latest.content || '',
+      };
+    }
+  } catch (e) {
+    root.innerHTML = `<div class="nc-card"><div class="nc-state"><b>加载失败</b>${esc(e.message || '请刷新页面重试')}
+      <div><button class="nc-btn" id="nc-retry">重新加载</button></div></div></div>`;
+    root.querySelector('#nc-retry').onclick = () => renderSelfstudyManage(box);
+    return;
   }
 
   const current = () => tasks.find((t) => String(t.id) === String(editingId)) || null;
   const isPublished = () => ssTaskStatus(current()) === 'published';
-  const editingTask = () => ({ ...form, creator: state.user?.nickname || '老师', id: editingId });
+  const creatorName = () => state.user?.nickname || '老师';
+  const siteName = () => (form.class_label && form.class_label !== '全部' ? form.class_label + ' · ' : '') + (link?.title || '班级资料站');
+  const urlPath = () => 'student.html?code=' + String(link?.code || '578fda0a').slice(0, 8);
+  const classText = (t) => (t.class_label && t.class_label !== '全部' ? t.class_label : '全部');
+
+  const resetEditor = () => {
+    editingId = null;
+    errors = {};
+    savedAt = 0;
+    form = newNotice();
+  };
 
   const loadTask = (t) => {
     editingId = t.id;
     errors = {};
     savedAt = 0;
-    ddOpen = false;
     form = {
       title: t.title || '', class_scope: t.class_scope || 'all', class_label: t.class_label || '全部',
       date: t.date || today, content: t.content || '',
     };
     paint();
-  };
-
-  const deleteTask = async (task) => {
-    if (busy || !task) return;
-    busy = true;
-    try {
-      const confirmed = await confirmDialog(
-        `删除「${task.title || '未命名通知'}」？删除后学生端将不再显示这条通知。`,
-        { title: '删除通知', okText: '删除', danger: true },
-      );
-      if (!confirmed) return;
-      await api.del('/selfstudy_tasks/' + encodeURIComponent(task.id));
-      tasks = tasks.filter((t) => t.id !== task.id);
-      if (editingId === task.id) resetEditor();
-      toast('已删除');
-    } catch (e) {
-      toast(e.message || '删除失败', 'err');
-    } finally {
-      busy = false;
-      paint();
-    }
   };
 
   const validate = () => {
@@ -167,7 +176,7 @@ async function renderSelfstudyManage(box) {
     else if (form.content.trim().length > 500) e.content = '通知内容最多 500 字';
     errors = e;
     paint();
-    const first = box.querySelector('.ssm-input.is-err');
+    const first = root.querySelector('.is-err');
     first?.focus();
     return !Object.keys(e).length;
   };
@@ -175,7 +184,7 @@ async function renderSelfstudyManage(box) {
   const payloadOf = (status) => ({
     title: form.title.trim(), class_scope: form.class_scope, class_label: form.class_label,
     date: form.date, content: form.content.trim(),
-    status, creator: state.user?.nickname || '老师',
+    status, creator: creatorName(),
   });
 
   const upsert = async (status) => {
@@ -189,210 +198,336 @@ async function renderSelfstudyManage(box) {
     errors = {};
   };
 
-  const openPreview = () => {
-    const body = el(ssStudentCard(editingTask()));
-    return sheet({ title: '学生端通知预览', body, wide: true });
+  const flashSaved = () => {
+    savedAt = Date.now();
+    paint();
+    setTimeout(() => { if (box.isConnected) paint(); }, 1500);
   };
 
-  function paint() {
-    const pub = isPublished();
-    /* 保存成功后按钮自己亮 1.4 秒「已保存」：toast('已保存') 会被全局静默，见 core.js */
-    const saved = Date.now() - savedAt < 1400;
-    const list = tasks.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.id - a.id));
-    const clsOptions = [{ label: '全部', scope: 'all' }, ...classes];
+  const doSave = async (status) => {
+    if (busy || !validate()) return;
+    busy = true;
+    paint();
+    try {
+      await upsert(status);
+      busy = false;
+      flashSaved();
+      if (status === 'published') toast('已发布到学生端');
+      else if (status === 'draft' && current()) toast('已保存为草稿，学生端不再显示');
+    } catch (e) {
+      busy = false;
+      toast(e.message || '保存失败', 'err');
+      paint();
+    }
+  };
 
-    box.innerHTML = `
-      <div class="ssm-head">
-        <div class="ssm-pub">
-          <span class="ssm-pub-label">发布到学生端</span>
-          <button class="ssm-pub-btn ${pub ? 'on' : ''}" id="ssm-pub">${pub ? '已发布' : '未发布'}</button>
+  const doDelete = async (task) => {
+    if (busy || !task) return;
+    busy = true;
+    try {
+      const confirmed = await confirmDialog(
+        `删除「${task.title || '未命名通知'}」？删除后学生端将不再显示这条通知。`,
+        { title: '删除通知', okText: '删除', danger: true },
+      );
+      if (!confirmed) return;
+      await api.del('/selfstudy_tasks/' + encodeURIComponent(task.id));
+      tasks = tasks.filter((t) => String(t.id) !== String(task.id));
+      if (String(editingId) === String(task.id)) resetEditor();
+      toast('已删除');
+    } catch (e) {
+      toast(e.message || '删除失败', 'err');
+    } finally {
+      busy = false;
+      paint();
+    }
+  };
+
+  /* 学生端预览（弹层）：按学生卡片的样子再给一遍，用来核对长文本换行 */
+  const openPreview = () => sheet({
+    title: '学生端通知预览',
+    body: el(ssStudentCard({ ...form, creator: creatorName() }, display)),
+    wide: true,
+  });
+
+  /* ---- 只刷新预览区：打字时整块重绘会把输入焦点弄丢 ---- */
+  function syncPreview() {
+    const t = root.querySelector('#nc-pv-title');
+    const b = root.querySelector('#nc-pv-body');
+    if (!t || !b) return;
+    const title = form.title.trim();
+    const content = form.content.trim();
+    t.textContent = title || '未填写标题';
+    b.textContent = content || '（正文为空）学生打开通知页看到的就是这块';
+    b.style.cssText = noticeTextStyle(display);
+    root.querySelector('#nc-pv-meta').textContent = `${creatorName()} · ${form.date || today}`;
+    root.querySelector('#nc-pv-date').textContent = `${form.date || today} ${ncWeekday(form.date || today)}`;
+    root.querySelector('#nc-pv-site').textContent = siteName();
+    const tc = root.querySelector('#nc-t-count');
+    if (tc) { tc.textContent = `${form.title.length}/20`; tc.classList.toggle('over', form.title.length > 20); }
+    const cc = root.querySelector('#nc-c-count');
+    if (cc) { cc.textContent = `${form.content.length}/500`; cc.classList.toggle('over', form.content.length > 500); }
+  }
+
+  function paint() {
+    if (!box.isConnected) return;
+    const pub = isPublished();
+    const saved = Date.now() - savedAt < 1500;
+    const list = tasks.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.id - a.id));
+    const clsOptions = [{ label: '全部', scope: 'all', value: '全部' }, ...classes.map((c) => ({ ...c, value: c.scope }))];
+
+    /* 页头右侧：状态 + 预览 + 发布 */
+    const act = box.querySelector('#nc-headact');
+    if (act) {
+      act.innerHTML = `
+        <span class="nc-pill ${pub ? 'ok' : 'draft'}"><i></i>${pub ? '已发布 · 学生可见' : '草稿 · 未发布'}</span>
+        <button class="nc-btn" id="nc-head-preview" ${busy ? 'disabled' : ''}>学生端预览</button>
+        <button class="nc-btn ${pub ? '' : 'primary'}" id="nc-head-pub" ${busy ? 'disabled' : ''}>${pub ? '关闭学生端显示' : '发布到学生端'}</button>`;
+      act.querySelector('#nc-head-preview').onclick = () => { if (validate()) openPreview(); };
+      act.querySelector('#nc-head-pub').onclick = async () => {
+        if (busy) return;
+        if (pub) {
+          busy = true;
+          try {
+            await upsert('closed');
+            toast('已关闭，学生端不再显示');
+          } catch (e) { toast(e.message || '操作失败', 'err'); }
+          busy = false;
+          paint();
+          return;
+        }
+        await doSave('published');
+      };
+    }
+
+    const rows = list.map((t) => {
+      const st = ssTaskStatus(t);
+      return `<tr data-task="${esc(t.id)}" class="${String(t.id) === String(editingId) ? 'on' : ''}">
+        <td class="t">${esc(t.title || '未命名通知')}</td>
+        <td>${esc(classText(t))}</td>
+        <td>${esc(t.date || '')}</td>
+        <td><span class="nc-dot ${st === 'published' ? 'ok' : ''}"></span>${st === 'published' ? '已发布' : '草稿'}</td>
+        <td><div class="nc-row-acts">
+          <button type="button" class="nc-btn xs" data-act="edit" ${busy ? 'disabled' : ''}>编辑</button>
+          <button type="button" class="nc-btn xs danger" data-act="del" ${busy ? 'disabled' : ''}>删除</button>
+        </div></td>
+      </tr>`;
+    }).join('');
+
+    root.innerHTML = `
+      <div class="nc-entry">
+        <div class="nc-entry-l">
+          <div class="nc-entry-ico">${icon('link', 15)}</div>
+          <div style="min-width:0">
+            <b>学生端入口</b>
+            <code>${link ? esc(shortPath(link.code)) : '还没有生成学生链接'}</code>
+          </div>
+        </div>
+        <div class="nc-entry-r">
+          ${link
+        ? `<button class="nc-btn" id="nc-copy">${icon('copy', 13)} 复制链接</button>
+               <a class="nc-btn" href="${esc(studentUrl(link.code, 'tab=selfstudy'))}" target="_blank" rel="noopener">打开看看</a>`
+        : '<button class="nc-btn primary" id="nc-mklink">生成一条</button>'}
+          <span style="width:1px;height:18px;background:var(--line)"></span>
+          <span>在学生端显示</span>
+          <button class="nc-switch ${visible ? 'on' : ''}" id="nc-visible" role="switch"
+                  aria-label="在学生端显示通知" aria-checked="${visible}" ${link && !busy ? '' : 'disabled'}></button>
+          <span class="nc-switch-t ${visible ? '' : 'off'}">${visible ? '已开启' : '已关闭'}</span>
         </div>
       </div>
-      <div class="ssm-grid">
-        <div class="ssm-card">
-          <div class="ssm-card-title">编辑通知</div>
 
-          <div class="ssm-field">
-            <label class="ssm-label">通知标题<span class="req">*</span></label>
-            <div class="ssm-ctl">
-              <input class="ssm-input ${errors.title ? 'is-err' : ''}" id="ssm-title" maxlength="20" value="${esc(form.title)}" placeholder="如：班级通知">
-              ${errors.title ? `<div class="ssm-err">${esc(errors.title)}</div>` : ''}
+      <div class="nc-grid">
+        <section class="nc-card nc-editor">
+          <header>
+            <h2>编辑通知</h2>
+            <span class="nc-pill ${pub ? 'ok' : 'draft'}"><i></i>${pub ? '已发布' : '草稿'}</span>
+            <span class="nc-saved">${saved ? '刚刚保存' : ''}</span>
+          </header>
+          <div class="nc-body">
+            <div class="nc-field">
+              <span>通知标题<em>*</em><span class="nc-count ${form.title.length > 20 ? 'over' : ''}" id="nc-t-count">${form.title.length}/20</span></span>
+              <div class="nc-ctl"><input id="nc-title" maxlength="20" value="${esc(form.title)}" placeholder="如：周三晚自习调整" class="${errors.title ? 'is-err' : ''}"></div>
+              ${errors.title ? `<div class="nc-err">${esc(errors.title)}</div>` : ''}
             </div>
-          </div>
 
-          <div class="ssm-field">
-            <label class="ssm-label">适用班级<span class="req">*</span></label>
-            <div class="ssm-ctl">
-              <div class="ssm-dd ${ddOpen ? 'open' : ''}" id="ssm-dd">
-                <button class="ssm-input ssm-dd-btn" id="ssm-dd-btn">
-                  <span>${esc(form.class_label === 'all' ? '全部' : (clsShort('', form.class_label) || '全部'))}</span>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9.5 6 6 6-6"/></svg>
-                </button>
-                <div class="ssm-dd-panel">
-                  ${clsOptions.map((o) => `<div class="ssm-dd-opt ${form.class_label === o.scope ? 'on' : ''}" data-cls="${esc(o.label)}" data-scope="${esc(o.scope)}">${esc(o.label)}</div>`).join('')}
-                  <div class="ssm-dd-foot">班级从课表中获取</div>
-                </div>
+            <div class="nc-two">
+              <div class="nc-field">
+                <span>适用班级<em>*</em></span>
+                <div class="nc-ctl"><select id="nc-class" class="${errors.class ? 'is-err' : ''}">
+                  ${clsOptions.map((o) => `<option value="${esc(o.value)}" ${form.class_label === o.value || (form.class_label === '全部' && o.value === '全部') ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+                </select></div>
+                ${errors.class ? `<div class="nc-err">${esc(errors.class)}</div>` : ''}
               </div>
-              ${errors.class ? `<div class="ssm-err">${esc(errors.class)}</div>` : ''}
-            </div>
-          </div>
-
-          <div class="ssm-field">
-            <label class="ssm-label">通知日期<span class="req">*</span></label>
-            <div class="ssm-ctl">
-              <div class="ssm-time">
-                <input class="ssm-input ${errors.time ? 'is-err' : ''}" id="ssm-date" type="date" value="${esc(form.date)}">
+              <div class="nc-field">
+                <span>通知日期<em>*</em></span>
+                <div class="nc-ctl"><input id="nc-date" type="date" value="${esc(form.date)}" class="${errors.time ? 'is-err' : ''}"></div>
+                ${errors.time ? `<div class="nc-err">${esc(errors.time)}</div>` : ''}
               </div>
-              ${errors.time ? `<div class="ssm-err">${esc(errors.time)}</div>` : ''}
+            </div>
+
+            <div class="nc-field grow">
+              <span>通知内容<em>*</em><span class="nc-count ${form.content.length > 500 ? 'over' : ''}" id="nc-c-count">${form.content.length}/500</span></span>
+              <div class="nc-ctl"><textarea id="nc-content" maxlength="500" class="${errors.content ? 'is-err' : ''}"
+                placeholder="学生打开通知页看到的就是这段文字">${esc(form.content)}</textarea></div>
+              ${errors.content ? `<div class="nc-err">${esc(errors.content)}</div>` : ''}
             </div>
           </div>
+          <footer>
+            ${editingId ? `<button type="button" class="nc-btn danger" id="nc-del" ${busy ? 'disabled' : ''}>删除</button>` : ''}
+            <span class="sp"></span>
+            <button class="nc-btn" id="nc-save" ${busy ? 'disabled' : ''}>${saved ? '已保存' : '保存草稿'}</button>
+            <button class="nc-btn primary" id="nc-publish" ${busy ? 'disabled' : ''}>保存并发布</button>
+          </footer>
+        </section>
 
-          <div class="ssm-field">
-            <label class="ssm-label">通知内容<span class="req">*</span></label>
-            <div class="ssm-ctl">
-              <textarea class="ssm-input ${errors.content ? 'is-err' : ''}" id="ssm-content" rows="4" maxlength="500"
-                placeholder="请输入要发送给学生的通知">${esc(form.content)}</textarea>
-              <div class="ssm-count ${form.content.length > 500 ? 'over' : ''}">${form.content.length} / 500</div>
-              ${errors.content ? `<div class="ssm-err">${esc(errors.content)}</div>` : ''}
+        <section class="nc-card nc-prev">
+          <header>
+            <h2>学生端预览</h2>
+            <span class="nc-live"><i></i>电脑网页 · 实时</span>
+            <span class="sp"></span>
+            <button class="nc-btn xs" id="nc-style-btn" style="height:26px;padding:0 10px;border:1px solid var(--line);border-radius:6px;color:var(--text-2);background:var(--card)">${styleOpen ? '收起' : '外观'}</button>
+          </header>
+          <div class="nc-browser">
+            <div class="nc-bbar">
+              <div class="nc-dots"><i></i><i></i><i></i></div>
+              <div class="nc-url">${NC_LOCK}<span>${esc(urlPath())}</span></div>
+            </div>
+            <div class="nc-page">
+              <div class="nc-site">
+                <b id="nc-pv-site">${esc(siteName())}</b>
+                <nav><span class="on">通知</span><span>教材</span><span>点名</span></nav>
+              </div>
+              <div class="nc-dhead"><h3>通知</h3><span id="nc-pv-date">${esc(form.date || today)} ${esc(ncWeekday(form.date || today))}</span></div>
+              <article class="nc-doc">
+                <h2 id="nc-pv-title">${esc(form.title.trim() || '未填写标题')}</h2>
+                <div class="nc-txt" id="nc-pv-body" style="${noticeTextStyle(display)}">${esc(form.content.trim() || '（正文为空）学生打开通知页看到的就是这块')}</div>
+                <div class="nc-meta" id="nc-pv-meta">${esc(creatorName())} · ${esc(form.date || today)}</div>
+              </article>
             </div>
           </div>
-
-          <div class="ssm-actions">
-            ${editingId ? `<button type="button" class="ssm-btn danger" id="ssm-del" ${busy ? 'disabled' : ''}>删除</button>` : ''}
-            <span style="flex:1"></span>
-            <button class="ssm-btn${saved ? ' ok' : ''}" id="ssm-save" ${busy || saved ? 'disabled' : ''}>${saved ? '已保存' : '保存通知'}</button>
-            <button class="ssm-btn primary" id="ssm-preview" ${busy ? 'disabled' : ''}>学生端预览</button>
+          <div class="nc-style ${styleOpen ? 'open' : ''}" id="nc-style">
+            <div class="nc-style-row">
+              <label>字体<select id="nc-ff">
+                ${Object.entries(NOTICE_FONTS).map(([k, f]) => `<option value="${k}" ${k === display.fontFamily ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}
+              </select></label>
+              <label>字号<input type="number" id="nc-fs" min="18" max="72" step="1" value="${display.fontSize}"></label>
+              <label>文字色<input type="color" id="nc-color" value="${esc(display.color)}"></label>
+              <label>对齐<select id="nc-align">
+                ${Object.entries(NOTICE_ALIGNMENTS).map(([k, label]) => `<option value="${k}" ${k === display.align ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+              </select></label>
+              <button class="nc-btn" id="nc-style-save">保存样式</button>
+            </div>
           </div>
+        </section>
+      </div>
+
+      <section class="nc-card nc-hist">
+        <header>
+          <h2>历史通知</h2><span class="nc-sum">共 ${list.length} 条</span>
+          <span class="sp"></span>
+          <button class="nc-btn" id="nc-new" ${busy ? 'disabled' : ''}>＋ 新建通知</button>
+        </header>
+        <div class="nc-twrap">
+          ${list.length ? `<table>
+            <colgroup><col style="width:44%"><col style="width:20%"><col style="width:15%"><col style="width:12%"><col style="width:9%"></colgroup>
+            <thead><tr><th>标题</th><th>适用班级</th><th>日期</th><th>状态</th><th style="text-align:right">操作</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>` : `<div class="nc-state"><b>还没有通知</b>写好左边内容，点「保存并发布」，学生打开通知页就能看到</div>`}
         </div>
+      </section>`;
 
-        <div>
-          <div class="ssm-card" style="margin-bottom:24px">
-            <div class="row between wrap" style="gap:10px">
-              <div class="ssm-card-title">通知列表</div>
-              <button class="ssm-btn" type="button" id="ssm-new" ${busy ? 'disabled' : ''}>新建通知</button>
-            </div>
-            <div class="ssm-list">
-              ${list.length ? list.map((t, index) => {
-                const st = ssTaskStatus(t);
-                return `<div class="ssm-item ${String(t.id) === String(editingId) ? 'on' : ''}" data-task="${esc(t.id)}">
-                  <div class="ssm-item-no">${index + 1}</div>
-                  <div class="ssm-item-ico">${icon('file', 16)}</div>
-                  <div class="ssm-item-copy">
-                    <div class="ssm-item-t">${esc(t.title || '未命名通知')}</div>
-                    <div class="ssm-item-d">${esc(t.date || '')}</div>
-                  </div>
-                  <div class="ssm-item-actions">
-                    <span class="ssm-tag ${st === 'published' ? 'pub' : 'draft'}">${st === 'published' ? '已发布' : '编辑中'}</span>
-                    <button type="button" class="ssm-btn" data-task-action="edit" ${busy ? 'disabled' : ''}>编辑</button>
-                    <button type="button" class="ssm-btn danger" data-task-action="delete" ${busy ? 'disabled' : ''}>删除</button>
-                  </div>
-                </div>`;
-              }).join('') : '<div class="empty" style="padding:20px">还没有通知，填好左侧内容后点「保存通知」</div>'}
-            </div>
-          </div>
-        </div>
-      </div>`;
+    /* ---- 绑定 ---- */
+    const q = (s) => root.querySelector(s);
+    q('#nc-title').oninput = (e) => { form.title = e.target.value; syncPreview(); };
+    q('#nc-content').oninput = (e) => { form.content = e.target.value; syncPreview(); };
+    q('#nc-date').onchange = (e) => { form.date = e.target.value; syncPreview(); };
+    q('#nc-class').onchange = (e) => {
+      const v = e.target.value;
+      form.class_scope = v;
+      form.class_label = v === 'all' ? '全部' : v;
+      syncPreview();
+    };
 
-    /* ---- 事件绑定 ---- */
-    box.querySelector('#ssm-new').onclick = () => {
+    q('#nc-save').onclick = () => doSave(isPublished() ? 'published' : 'draft');
+    q('#nc-publish').onclick = () => doSave('published');
+    q('#nc-del')?.addEventListener('click', () => doDelete(current()));
+    q('#nc-new').onclick = () => {
       if (busy) return;
       resetEditor();
       paint();
-      box.querySelector('#ssm-title').focus();
-    };
-    box.querySelector('#ssm-title').oninput = (e) => { form.title = e.target.value; };
-    box.querySelector('#ssm-content').oninput = (e) => {
-      form.content = e.target.value;
-      const c = box.querySelector('.ssm-count');
-      if (c) c.textContent = `${form.content.length} / 500`;
-      c?.classList.toggle('over', form.content.length > 500);
-    };
-    box.querySelector('#ssm-date').onchange = (e) => { form.date = e.target.value; };
-
-    box.querySelector('#ssm-dd-btn').onclick = (e) => {
-      e.stopPropagation();
-      ddOpen = !ddOpen;
-      box.querySelector('#ssm-dd').classList.toggle('open', ddOpen);
-    };
-    box.querySelectorAll('[data-cls]').forEach((n) => {
-      n.onclick = () => {
-        form.class_label = n.dataset.scope === 'all' ? '全部' : n.dataset.scope;
-        form.class_scope = n.dataset.scope;
-        ddOpen = false;
-        paint();
-      };
-    });
-
-    box.querySelector('#ssm-save').onclick = async () => {
-      if (busy || !validate()) return;
-      busy = true;
-      const btn = box.querySelector('#ssm-save');
-      btn.disabled = true; btn.textContent = '保存中…';
-      try {
-        await upsert(isPublished() ? 'published' : 'draft');
-        busy = false;
-        /* 保存成功不能只靠 toast：'已保存' 属于全局静默文案（core.js 的
-           SILENT_SAVE_MESSAGES），不弹提示，按钮又瞬间复原，用户会以为没点上。
-           这里让按钮自己变成绿色「已保存」，停留 1.4 秒再恢复。 */
-        savedAt = Date.now();
-        paint();
-        setTimeout(() => { if (box.isConnected) paint(); }, 1400);
-        return;
-      } catch (e) { toast(e.message || '保存失败', 'err'); }
-      busy = false;
-      paint();
+      root.querySelector('#nc-title')?.focus();
     };
 
-    box.querySelector('#ssm-preview').onclick = () => {
-      if (!validate()) return;
-      openPreview();
-    };
-
-    box.querySelector('#ssm-pub').onclick = async () => {
-      if (busy) return;
-      if (isPublished()) {
-        busy = true;
-        try {
-          await upsert('closed');
-          toast('已关闭，学生端不再显示');
-        } catch (e) { toast(e.message || '操作失败', 'err'); }
-        busy = false;
-        paint();
-        return;
-      }
-      if (!validate()) return;
-      busy = true;
-      try {
-        await upsert('published');
-        toast('已发布到学生端');
-      } catch (e) { toast(e.message || '发布失败', 'err'); }
-      busy = false;
-      paint();
-    };
-
-    box.querySelectorAll('[data-task]').forEach((n) => {
-      n.onclick = (e) => {
-        if (busy) return;
-        const t = tasks.find((x) => String(x.id) === String(n.dataset.task));
-        if (!t) return;
-        const action = e.target.closest('[data-task-action]')?.dataset.taskAction;
-        if (action === 'delete') return deleteTask(t);
-        if (current() !== t) loadTask(t);
-        if (action === 'edit') box.querySelector('#ssm-title').focus();
-      };
-    });
-
-    box.querySelector('#ssm-del')?.addEventListener('click', () => deleteTask(current()));
-
-    /* 下拉点空白收起：只在面板打开时挂一次，交给下一次点击自然结束 */
-    box.querySelector('#ssm-dd').addEventListener('click', (e) => e.stopPropagation());
-    if (ddOpen) {
-      setTimeout(() => {
-        const off = () => { ddOpen = false; box.querySelector('#ssm-dd')?.classList.remove('open'); document.removeEventListener('click', off); };
-        document.addEventListener('click', off);
-      }, 0);
+    q('#nc-style-btn').onclick = () => { styleOpen = !styleOpen; paint(); };
+    for (const id of ['#nc-ff', '#nc-fs', '#nc-color', '#nc-align']) {
+      q(id)?.addEventListener('input', () => {
+        display = normalizeNoticeDisplay({
+          fontSize: q('#nc-fs').value, fontFamily: q('#nc-ff').value,
+          color: q('#nc-color').value, align: q('#nc-align').value,
+        });
+        syncPreview();
+      });
     }
+    q('#nc-style-save')?.addEventListener('click', async () => {
+      const db = loadLocalDB();
+      if (!db.meta || typeof db.meta !== 'object') db.meta = {};
+      db.meta.studentTaskDisplay = { ...display, updatedAt: new Date().toISOString() };
+      if (!saveLocalDB()) { toast('保存失败，请检查本机存储空间', 'err'); return; }
+      try {
+        await syncMaterialSharing();
+        toast('已保存，学生端会自动更新');
+      } catch (error) {
+        toast('已保存到本机，学生端同步失败。' + (error.message || '请稍后重试'), 'err');
+      }
+    });
+
+    q('#nc-copy')?.addEventListener('click', async () => {
+      const url = studentUrl(link.code, 'tab=selfstudy');
+      try { await navigator.clipboard.writeText(url); toast('已复制，发到班级群就行'); } catch { prompt('复制下面的链接', url); }
+    });
+    q('#nc-mklink')?.addEventListener('click', async () => {
+      try {
+        await api.post('/links', { title: '班级资料站' });
+        link = (await api.get('/links').catch(() => []))[0] || null;
+        visible = link?.modules?.selfstudy !== 0;
+        paint();
+      } catch (e) { toast(e.message || '生成失败', 'err'); }
+    });
+
+    q('#nc-visible')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (!link) return;
+      const next = !visible;
+      btn.disabled = true;
+      try {
+        await api.patch('/links/' + link.id, { modules: { selfstudy: next ? 1 : 0 } });
+        visible = next;
+        link.modules = { ...(link.modules || {}), selfstudy: next ? 1 : 0 };
+        try {
+          await syncMaterialSharing();
+          if (navigator.onLine === false) toast('已保存到本机，联网后同步到学生端', 'warn');
+        } catch (error) {
+          toast('已保存到本机，学生端同步失败。' + (error.message || '请稍后重试'), 'err');
+        }
+        paint();
+      } catch (error) {
+        toast(error.message || '保存失败，请重试', 'err');
+        btn.disabled = false;
+      }
+    });
+
+    root.querySelectorAll('[data-task]').forEach((tr) => {
+      tr.onclick = (e) => {
+        if (busy) return;
+        const t = tasks.find((x) => String(x.id) === String(tr.dataset.task));
+        if (!t) return;
+        const act2 = e.target.closest('[data-act]')?.dataset.act;
+        if (act2 === 'del') { e.stopPropagation(); return doDelete(t); }
+        if (String(t.id) !== String(editingId)) loadTask(t);
+        if (act2 === 'edit') root.querySelector('#nc-title')?.focus();
+      };
+    });
   }
+
   paint();
 }
 

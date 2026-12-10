@@ -1,0 +1,159 @@
+/* ================= 小助手 / 通知管理 —— 教师端控制台 =================
+   一屏三件事：上面是学生端入口条，中间左写右看，下面是历史通知。
+   学生端是电脑网页（student.html），所以右侧预览画成浏览器窗口，
+   里面的标题/正文/署名按 noticeTextStyle() 的真实字号排版，所见即所得。
+
+   颜色全部走站点主题变量（--primary / --card / --line …），
+   换主题（暗色/绿/暖）时不用另写一套。
+   全部规则以 .nc 打头，避免和 app.css 里的通用 .card / table 打架。 */
+
+.nc{display:flex;flex-direction:column;gap:10px;min-width:0}
+.nc *{box-sizing:border-box}
+
+/* ── 页头右侧的操作 ─────────────────────────────── */
+.nc-headact{display:flex;align-items:center;gap:8px}
+
+/* 按钮（站内 .btn 已有样式，这里只补本页需要的尺寸与变体） */
+.nc-btn{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--text);font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;transition:.14s;white-space:nowrap}
+.nc-btn:hover{border-color:var(--line-2);box-shadow:var(--shadow-s)}
+.nc-btn[disabled]{opacity:.5;cursor:not-allowed}
+.nc-btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.nc-btn.primary:hover{filter:brightness(.94)}
+.nc-btn.danger{color:var(--red)}
+.nc-btn.danger:hover{background:var(--red-weak);border-color:var(--red-weak)}
+.nc-btn.xs{height:24px;padding:0 8px;font-size:11.5px;border-radius:5px;border-color:transparent;color:var(--text-2);background:none}
+.nc-btn.xs:hover{background:var(--bg);color:var(--text);box-shadow:none}
+.nc-btn.xs.danger:hover{background:var(--red-weak);color:var(--red)}
+.nc-btn svg{width:14px;height:14px;flex:0 0 14px}
+
+/* 状态胶囊 */
+.nc-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;font-size:11.5px;background:var(--bg);color:var(--text-2);white-space:nowrap}
+.nc-pill i{width:6px;height:6px;border-radius:50%;background:var(--text-3)}
+.nc-pill.ok{background:var(--green-weak);color:#067647}
+.nc-pill.ok i{background:var(--green)}
+.nc-pill.draft{background:var(--amber-weak);color:#B54708}
+.nc-pill.draft i{background:var(--amber)}
+
+/* ── 学生端入口条 ────────────────────────────────── */
+.nc-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;box-shadow:var(--shadow-s);flex-wrap:wrap}
+.nc-entry-l{display:flex;align-items:center;gap:10px;min-width:0}
+.nc-entry-ico{width:28px;height:28px;border-radius:7px;background:var(--primary-weak);color:var(--primary);display:grid;place-items:center;flex:0 0 28px}
+.nc-entry-ico svg{width:15px;height:15px}
+.nc-entry-l b{display:block;font-size:12.5px;line-height:1.2;font-weight:600}
+.nc-entry-l code{display:block;margin-top:1px;font:11.5px/1.4 var(--mono);color:var(--text-2);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 5px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nc-entry-r{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
+
+/* 开关 */
+.nc-switch{width:42px;height:24px;border-radius:999px;background:var(--line-2);position:relative;transition:.18s;flex:0 0 42px;border:0;cursor:pointer;padding:0}
+.nc-switch::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.2);transition:.18s}
+.nc-switch.on{background:var(--green)}
+.nc-switch.on::after{left:20px}
+.nc-switch-t{font-size:12px;font-weight:600;color:var(--green)}
+.nc-switch-t.off{color:var(--text-3);font-weight:400}
+
+/* ── 主体两栏 ────────────────────────────────────── */
+.nc-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(400px,46%);gap:12px;align-items:stretch;min-height:470px;min-width:0}
+
+.nc-card{background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-s);display:flex;flex-direction:column;min-height:0;min-width:0}
+.nc-card>header{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);min-height:44px}
+.nc-card>header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:.01em}
+.nc-card>header .sp{flex:1}
+.nc-saved{margin-left:auto;font-size:11.5px;color:var(--text-3)}
+
+/* 编辑卡 */
+.nc-editor{padding-bottom:0}
+.nc-editor .nc-body{padding:12px 14px;display:flex;flex-direction:column;gap:11px;flex:1;min-height:0}
+.nc-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.nc-field>span{font-size:12px;color:var(--text-2);font-weight:500;display:flex;align-items:center;gap:3px}
+.nc-field>span .nc-count{margin-left:auto;font-size:11px;color:var(--text-3);font-weight:400;font-variant-numeric:tabular-nums}
+.nc-field>span .nc-count.over{color:var(--red);font-weight:600}
+.nc-field em{font-style:normal;color:var(--red)}
+.nc-ctl{position:relative;display:flex;align-items:center}
+.nc-ctl input,.nc-ctl select,.nc-ctl textarea{width:100%;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:0 10px;height:34px;font-size:13px;color:var(--text);outline:none;transition:.14s;font-family:inherit}
+.nc-ctl textarea{padding:9px 10px 22px;resize:none;line-height:1.75;height:100%;flex:1;min-height:120px}
+.nc-ctl input:focus,.nc-ctl select:focus,.nc-ctl textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent)}
+.nc-ctl .is-err{border-color:var(--red)}
+.nc-err{font-size:11.5px;color:var(--red);margin-top:2px}
+.nc-ctl .nc-mid{position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--text-3);pointer-events:none;font-variant-numeric:tabular-nums}
+.nc-two{display:grid;grid-template-columns:1fr 190px;gap:10px}
+.nc-field.grow{flex:1;min-height:0}
+.nc-field.grow .nc-ctl{flex:1;min-height:0;align-items:stretch}
+.nc-editor footer{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
+.nc-editor footer .sp{flex:1}
+
+/* 预览卡：学生端是电脑网页，画成浏览器窗口 */
+.nc-prev>header{padding-right:10px}
+.nc-live{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-3);font-weight:400}
+.nc-live i{width:5px;height:5px;border-radius:50%;background:var(--green)}
+.nc-browser{flex:1;margin:10px;min-height:340px;position:relative;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:9px;background:var(--card);overflow:hidden;box-shadow:0 6px 20px rgba(16,24,40,.07)}
+.nc-browser::after{content:"";position:absolute;left:1px;right:1px;bottom:1px;height:34px;border-radius:0 0 8px 8px;background:linear-gradient(rgba(247,249,252,0),#F7F9FC 75%);pointer-events:none;z-index:2}
+.nc-bbar{flex:0 0 32px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.nc-dots{display:flex;gap:4px;flex:0 0 auto}
+.nc-dots i{width:7px;height:7px;border-radius:50%;background:var(--line-2)}
+.nc-url{flex:1;min-width:0;height:21px;display:flex;align-items:center;gap:5px;padding:0 8px;background:var(--card);border:1px solid var(--line);border-radius:5px;font:11px/1 var(--mono);color:var(--text-2)}
+.nc-url svg{width:10px;height:10px;flex:0 0 10px}
+.nc-url span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nc-page{flex:1;min-height:0;overflow:auto;background:#F7F9FC;zoom:.72}
+.nc-site{display:flex;align-items:center;justify-content:space-between;height:46px;padding:0 20px;background:#fff;border-bottom:1px solid #E4E7EC}
+.nc-site b{font-size:13px;font-weight:600;color:#101828;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nc-site nav{display:flex;gap:18px;font-size:13px;color:#667085;flex:0 0 auto;margin-left:12px}
+.nc-site nav span{position:relative;padding:13px 0}
+.nc-site nav span.on{color:#165DFF;font-weight:600}
+.nc-site nav span.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;background:#165DFF}
+.nc-dhead{display:flex;align-items:baseline;gap:9px;padding:14px 20px 2px}
+.nc-dhead h3{margin:0;font-size:16px;font-weight:700;color:#101828}
+.nc-dhead span{font-size:12px;color:#8C95A5}
+.nc-doc{margin:6px 18px 12px;display:flex;flex-direction:column;background:#fff;border:1px solid #E4E7EC;border-radius:10px;padding:20px 24px 14px}
+.nc-doc h2{margin:2px 0 14px;font-size:34px;line-height:1.2;font-weight:700;color:#101828;overflow-wrap:anywhere}
+.nc-doc .nc-txt{flex:0 1 auto;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.nc-doc .nc-meta{margin-top:16px;padding-top:10px;border-top:1px dashed #E4E7EC;font-size:12px;color:#8C95A5;text-align:right}
+.nc-doc .nc-empty{color:#98A2B3;font-size:13px}
+
+/* 外观面板 */
+.nc-style{display:none;border-top:1px solid var(--line);padding:8px 12px 10px}
+.nc-style.open{display:block}
+.nc-style-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:8px;align-items:end}
+.nc-style-row label{display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--text-2);min-width:0}
+.nc-style-row select,.nc-style-row input[type=number]{height:28px;border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:12px;background:var(--card);color:var(--text);font-family:inherit;width:100%}
+.nc-style-row input[type=color]{height:28px;width:100%;border:1px solid var(--line);border-radius:5px;padding:2px;background:var(--card);cursor:pointer}
+.nc-style-row .nc-btn{height:28px;padding:0 10px;font-size:12px}
+
+/* ── 历史通知 ────────────────────────────────────── */
+.nc-hist{max-height:224px;overflow:hidden}
+.nc-hist>header{padding:9px 14px}
+.nc-hist .nc-sum{font-size:11.5px;color:var(--text-3);font-weight:400;margin-left:2px}
+.nc-twrap{overflow:auto;flex:1;min-height:0}
+.nc table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed;min-width:620px}
+.nc th{position:sticky;top:0;background:var(--card-2);color:var(--text-2);font-weight:500;font-size:11.5px;text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+.nc td{padding:0 12px;height:38px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-2);font-size:12.5px}
+.nc tbody tr:last-child td{border-bottom:0}
+.nc tbody tr{cursor:pointer}
+.nc tbody tr:hover{background:var(--bg)}
+.nc tbody tr.on{background:var(--primary-weak)}
+.nc td.t{color:var(--text);font-weight:500}
+.nc td .nc-dot{display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:5px;vertical-align:1px;background:var(--amber)}
+.nc td .nc-dot.ok{background:var(--green)}
+.nc-row-acts{display:flex;gap:2px;justify-content:flex-end;opacity:.55;transition:.12s}
+.nc tbody tr:hover .nc-row-acts{opacity:1}
+
+/* 状态块（加载 / 空 / 错误） */
+.nc-state{padding:26px 16px;text-align:center;color:var(--text-2);font-size:12.5px}
+.nc-state b{display:block;color:var(--text);font-size:13px;margin-bottom:4px;font-weight:600}
+.nc-state .nc-btn{margin-top:10px}
+
+/* 窄屏：单列堆叠，预览固定高度，历史表不限高 */
+@media (max-width:1100px){
+  .nc-grid{grid-template-columns:minmax(0,1fr)}
+  .nc-browser{height:420px;flex:none}
+  .nc-hist{max-height:none}
+  .nc-two{grid-template-columns:1fr}
+  .nc-style-row{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .nc-style-row .nc-btn{grid-column:span 2}
+}
+@media (max-width:560px){
+  .nc-entry{align-items:flex-start}
+  .nc-entry-r{width:100%;justify-content:flex-start;flex-wrap:wrap;row-gap:8px}
+  .nc-entry-l code{max-width:60vw}
+  .nc-page{zoom:.55}
+  .nc-hist{max-height:none}
+}
