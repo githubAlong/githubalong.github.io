@@ -1,3 +1,4 @@
+import { studentTabModules, studentTabOrder } from './student-portal-settings.mjs';
 import { normalizeNoticeDisplay } from './notice-display.mjs';
 import { normalizeCountdownPolicy } from './exam-countdown-policy.mjs';
 import { isPrepType } from './prep-domain.mjs';
@@ -4577,12 +4578,8 @@ on('DELETE', '/attachments/:id', ({ params }) => {
 /* ---- 学生短链 ---- */
 /* 学生页各模块的可见开关，存在 links.modules 上。
    默认全开：老链接没有这个字段时，学生看到的还是原来的样子。 */
-const LINK_MODULE_KEYS = ['material', 'roll', 'punish', 'misconduct', 'bulletin', 'selfstudy'];
-function linkModules(l) {
-  const raw = safeJSON(l?.modules, {}) || {};
-  const out = {};
-  for (const k of LINK_MODULE_KEYS) out[k] = Number(raw[k]) === 0 ? 0 : 1;
-  return out;
+function linkModules(link) {
+  return studentTabModules(safeJSON(link?.modules, {}));
 }
 on('GET', '/links', () => (load().links || [])
   .filter((l) => !l.deleted_at)
@@ -4610,8 +4607,9 @@ on('PATCH', '/links/:id', ({ params, body }) => {
   for (const k of ['title', 'enabled']) if (k in (body || {})) l[k] = body[k];
   if (body?.grades) l.grades = JSON.stringify(body.grades);
   if (body?.modules && typeof body.modules === 'object') {
-    l.modules = JSON.stringify(linkModules({ modules: { ...linkModules(l), ...body.modules } }));
+    l.modules = JSON.stringify(studentTabModules({ ...linkModules(l), ...body.modules }));
   }
+  if (Array.isArray(body?.tab_order)) l.tab_order = studentTabOrder(body.tab_order);
   l.updated_at = nowISO();
   save();
   return l;
@@ -4794,7 +4792,7 @@ on('GET', '/public/link/:code', ({ params, query }) => {
   const taskDisplay = normalizeNoticeDisplay(db.meta?.studentTaskDisplay);
   const examCountdown = normalizeCountdownPolicy(db.meta?.user?.settings?.examCountdown);
   return {
-    link: { code: l.code, title: l.title, grades, modules: linkModules(l), display: taskDisplay, examCountdown },
+    link: { code: l.code, title: l.title, grades, modules: linkModules(l), tab_order: l.tab_order || null, display: taskDisplay, examCountdown },
     teacher: { nickname: u.nickname, subject: u.subject, school: u.school },
     materials: mats, categories: cats, rosters, classes: publicClassOptions(grades), punishments: punish, roll, date,
     selfstudyTasks: publicSelfstudyTasks(l),

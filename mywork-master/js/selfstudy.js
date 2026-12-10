@@ -13,6 +13,7 @@ import { registerView, icon, pageHead, state } from './ui.js';
 import { NOTICE_FONTS, NOTICE_ALIGNMENTS, normalizeNoticeDisplay, noticeTextStyle, noticeTitleStyle } from './notice-display.mjs';
 import { makeClsLabeler, clsShort } from './grade-class.mjs';
 import { syncMaterialSharing } from './material-sharing.mjs';
+import { STUDENT_TABS, studentTabModules, studentTabOrder } from './student-portal-settings.mjs';
 import { load as loadLocalDB, save as saveLocalDB } from './localdb.js';
 
 /* 单独占一个视图名还保留着，是为了 #/selfstudy 这种老链接能落到正确的地方；
@@ -126,7 +127,6 @@ async function renderSelfstudyManage(box) {
   let tasks = [];
   let classes = [];
   let link = null;
-  let visible = true;
   let display = normalizeNoticeDisplay(loadLocalDB().meta?.studentTaskDisplay);
   let editingId = null;
   let errors = {};
@@ -142,12 +142,11 @@ async function renderSelfstudyManage(box) {
       api.get('/selfstudy_tasks').catch(() => []),
       api.get('/courses').catch(() => []),
       api.get('/rosters').catch(() => []),
-      api.get('/links').catch(() => []),
+      api.get('/links'),
     ]);
     tasks = Array.isArray(rows) ? rows : [];
     classes = ssClassOptions(courses || [], rosters || []);
-    link = (Array.isArray(links) ? links : [])[0] || null;
-    visible = link?.modules?.selfstudy !== 0;
+    link = (Array.isArray(links) ? links : []).find(item=>Number(item.enabled)===1) || null;
     /* 学生端排版以 link.display 为准（student.html 读的就是它），
        本机 meta 只是兜底：老师刚改完样式、云端还没同步时也能看到。 */
     display = normalizeNoticeDisplay(link?.display || loadLocalDB().meta?.studentTaskDisplay);
@@ -297,6 +296,67 @@ async function renderSelfstudyManage(box) {
     if (cc) { cc.textContent = `${form.content.length}/500`; cc.classList.toggle('over', form.content.length > 500); }
   }
 
+  function openPortalSettings() {
+    const order = studentTabOrder(link.tab_order);
+    const modules = studentTabModules(link.modules);
+    const body = el('<form class="nc nc-portal-form"><div class="nc-portal-list"></div>'
+      +'<div class="nc-portal-actions"><button type="button" class="nc-btn" data-portal-cancel>取消</button>'
+      +'<button type="submit" class="nc-btn primary">保存设置</button></div></form>');
+    const dialog = sheet({title:'学生端栏目设置',body});
+    const list = body.querySelector('.nc-portal-list');
+    const renderRows = () => {
+      list.innerHTML = order.map((id,index)=>{
+        const label = STUDENT_TABS[id];
+        return '<div class="nc-portal-row"><label><input type="checkbox" role="switch" data-portal-tab="'+id+'"'
+          +(modules[id]?' checked':'')+'> '+label+'</label><div>'
+          +'<button type="button" class="nc-btn xs" data-portal-move="-1" data-id="'+id+'" aria-label="'+label+'上移"'
+          +(index===0?' disabled':'')+'>上移</button>'
+          +'<button type="button" class="nc-btn xs" data-portal-move="1" data-id="'+id+'" aria-label="'+label+'下移"'
+          +(index===order.length-1?' disabled':'')+'>下移</button></div></div>';
+      }).join('');
+    };
+    renderRows();
+    list.onchange = event => {
+      const id = event.target.dataset.portalTab;
+      if (id) modules[id] = Number(event.target.checked);
+    };
+    list.onclick = event => {
+      const button = event.target.closest('[data-portal-move]');
+      if (!button) return;
+      const index = order.indexOf(button.dataset.id);
+      const next = index + Number(button.dataset.portalMove);
+      [order[index],order[next]] = [order[next],order[index]];
+      renderRows();
+      const row = list.querySelector('[data-portal-tab="'+button.dataset.id+'"]').closest('.nc-portal-row');
+      (row.querySelector('[data-portal-move="'+button.dataset.portalMove+'"]:not(:disabled)') || row.querySelector('input')).focus();
+    };
+    body.querySelector('[data-portal-cancel]').onclick = dialog.close;
+    body.onsubmit = async event => {
+      event.preventDefault();
+      const submit = body.querySelector('[type="submit"]');
+      if (submit.disabled) return;
+      const fields = [...body.querySelectorAll('input,button')];
+      const disabled = fields.map(field=>field.disabled);
+      fields.forEach(field=>{field.disabled=true;});
+      try {
+        await api.patch('/links/' + link.id, { modules, tab_order:order });
+        link = { ...link, modules:{...modules}, tab_order:[...order] };
+        try {
+          await syncMaterialSharing();
+          toast(navigator.onLine===false ? '已保存，联网后同步到学生端' : '学生端栏目设置已保存');
+          dialog.close();
+          return;
+        } catch(error) {
+          toast('设置已保存，同步学生端失败。' + (error.message || '请稍后重试'), 'warn');
+        }
+      } catch(error) {
+        toast(error.message || '保存失败，请重试', 'err');
+      }
+      fields.forEach((field,index)=>{field.disabled=disabled[index];});
+      submit.focus();
+    };
+  }
+
   function paint() {
     if (!box.isConnected) return;
     const pub = isPublished();
@@ -348,19 +408,16 @@ async function renderSelfstudyManage(box) {
           <div class="nc-entry-ico">${icon('link', 15)}</div>
           <div style="min-width:0">
             <b>学生端入口</b>
-            <code>${link ? esc(shortPath(link.code)) : '还没有生成学生链接'}</code>
+            ${link ? `<input class="nc-entry-url" readonly aria-label="学生端入口地址" value="${esc(studentUrl(link.code))}">`
+              : '<span>还没有生成学生链接</span>'}
           </div>
         </div>
         <div class="nc-entry-r">
           ${link
         ? `<button class="nc-btn" id="nc-copy">${icon('copy', 13)} 复制链接</button>
-               <a class="nc-btn" href="${esc(studentUrl(link.code, 'tab=selfstudy'))}" target="_blank" rel="noopener">打开看看</a>`
-        : '<button class="nc-btn primary" id="nc-mklink">生成一条</button>'}
-          <span style="width:1px;height:18px;background:var(--line)"></span>
-          <span>在学生端显示</span>
-          <button class="nc-switch ${visible ? 'on' : ''}" id="nc-visible" role="switch"
-                  aria-label="在学生端显示通知" aria-checked="${visible}" ${link && !busy ? '' : 'disabled'}></button>
-          <span class="nc-switch-t ${visible ? '' : 'off'}">${visible ? '已开启' : '已关闭'}</span>
+               <a class="nc-btn" href="${esc(studentUrl(link.code))}" target="_blank" rel="noopener">打开看看</a>
+               <button class="nc-btn" id="nc-portal-settings" type="button">栏目设置</button>`
+        : '<button class="nc-btn primary" id="nc-mklink">生成入口地址</button>'}
         </div>
       </div>
 
@@ -545,39 +602,23 @@ async function renderSelfstudyManage(box) {
     });
 
     q('#nc-copy')?.addEventListener('click', async () => {
-      const url = studentUrl(link.code, 'tab=selfstudy');
-      try { await navigator.clipboard.writeText(url); toast('已复制，发到班级群就行'); } catch { prompt('复制下面的链接', url); }
+      const url = studentUrl(link.code);
+      try { await navigator.clipboard.writeText(url); toast('已复制入口地址'); } catch { prompt('复制入口地址', url); }
     });
-    q('#nc-mklink')?.addEventListener('click', async () => {
+    q('#nc-mklink')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
       try {
-        await api.post('/links', { title: '班级资料站' });
-        link = (await api.get('/links').catch(() => []))[0] || null;
-        visible = link?.modules?.selfstudy !== 0;
+        link = await api.post('/links', { title: '班级资料站' });
         paint();
-      } catch (e) { toast(e.message || '生成失败', 'err'); }
-    });
-
-    q('#nc-visible')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      if (!link) return;
-      const next = !visible;
-      btn.disabled = true;
-      try {
-        await api.patch('/links/' + link.id, { modules: { selfstudy: next ? 1 : 0 } });
-        visible = next;
-        link.modules = { ...(link.modules || {}), selfstudy: next ? 1 : 0 };
-        try {
-          await syncMaterialSharing();
-          if (navigator.onLine === false) toast('已保存到本机，联网后同步到学生端', 'warn');
-        } catch (error) {
-          toast('已保存到本机，学生端同步失败。' + (error.message || '请稍后重试'), 'err');
-        }
-        paint();
+        try { await syncMaterialSharing(); }
+        catch (error) { toast('入口已生成，同步学生端失败。' + (error.message || '请稍后重试'), 'warn'); }
       } catch (error) {
-        toast(error.message || '保存失败，请重试', 'err');
-        btn.disabled = false;
+        button.disabled = false;
+        toast(error.message || '生成失败', 'err');
       }
     });
+    q('#nc-portal-settings')?.addEventListener('click', openPortalSettings);
 
     root.querySelectorAll('[data-task]').forEach((tr) => {
       tr.onclick = (e) => {

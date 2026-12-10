@@ -184,6 +184,7 @@
 <script type="module">
 import './js/editable-choices.js';
 import { noticeTextStyle, noticeTitleStyle } from './js/notice-display.mjs';
+import { availableStudentTabs, STUDENT_TABS } from './js/student-portal-settings.mjs';
 /* 短链编码：有服务端时是 /s/<code>，从路径第二段取。
    静态版在 GitHub Pages 上，/s/<code> 这种「服务端路由」不存在（会 404），
    所以退一步：支持 ?code=xxx，以及 sessionStorage 记住上次的 code。
@@ -309,20 +310,8 @@ const todayStr = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-/* 教师端的显示开关决定模块页签，签到页签随进行中的场次出现。 */
 function visibleTabs() {
-  const mods = data?.link?.modules || {};
-  const on = (k) => Number(mods[k]) !== 0;
-  const list = [];
-  if (on('selfstudy')) list.push('selfstudy');
-  if (data?.roll && data.roll.length) list.push('checkin');
-  if (on('material')) list.push('material');
-  if (on('roll')) list.push('roll');
-  if (on('punish')) list.push('punish');
-  if (on('misconduct')) list.push('misconduct');
-  if (on('bulletin')) list.push('bulletin');
-  list.push('countdown');
-  return list;
+  return availableStudentTabs(data?.link, Boolean(data?.roll?.length));
 }
 
 async function init() {
@@ -477,13 +466,13 @@ function paintTools() {
 }
 function paintNav() {
   const nav = $('#s-nav');
-  const order = ['selfstudy', 'roll', 'checkin', 'material', 'bulletin', 'countdown', 'punish', 'misconduct'];
-  const shown = order.filter((id) => availTabs.includes(id) && (id !== 'checkin' || !availTabs.includes('roll')));
+  const separateCheckin = Array.isArray(data?.link?.tab_order) || !availTabs.includes('roll');
+  const shown = availTabs.filter(id=>id!=='checkin' || separateCheckin);
   nav.hidden = !shown.length;
   nav.innerHTML = shown.map((id) => {
-    const on = (tab || shown[0]) === id || (tab === 'checkin' && id === 'roll');
+    const on = (tab || shown[0]) === id || (!separateCheckin && tab === 'checkin' && id === 'roll');
     return '<button type="button" data-t="' + id + '"' + (on ? ' aria-current="page"' : '') + '>'
-      + TAB_DEF[id].icon + ' ' + TAB_DEF[id].label + '</button>';
+      + TAB_DEF[id].icon + ' ' + STUDENT_TABS[id] + '</button>';
   }).join('');
   nav.querySelectorAll('[data-t]').forEach((button) => {
     button.onclick = () => goTab(button.dataset.t);
@@ -500,11 +489,11 @@ function paint() {
   const back = $('#sd-back-home');
   if (back) back.onclick = () => goTab(null);
   const content = $('#s-content');
+  if (countdownView) { countdownView.unmount(); countdownView = null; }
   if (!availTabs.length) {
     content.innerHTML = '<div class="card card-pad empty" role="status">老师还没开放内容，稍后再来看看</div>';
     return;
   }
-  if (countdownView) { countdownView.unmount(); countdownView = null; }
   // 更换节点可以让尚未完成的教材请求识别出旧视图已离开。
   content.innerHTML = '<div id="s-body"></div>';
   if (tab === null) paintOverview();
@@ -596,12 +585,12 @@ function bindFlatRoutes(root) {
   });
 }
 function paintOverview() {
-  const tiles = [];
+  const tiles = new Map();
   if (availTabs.includes('selfstudy')) {
     const task = visibleTasks()[0];
     const deadline = task && (task.date || '');
     const description = task && String(task.content || '').split(/\r?\n/).find(line => line.trim());
-    tiles.push(flatTile('selfstudy', '通知',
+    tiles.set('selfstudy', flatTile('selfstudy', '通知',
       task ? '<h3>' + esc(task.title || '通知') + '</h3>'
         + (description ? '<p class="sd-flat-task-copy">' + esc(description) + '</p>' : '')
         + (deadline ? '<p class="sd-flat-meta">' + esc(deadline) + ' 截止</p>' : '')
@@ -609,19 +598,18 @@ function paintOverview() {
       task ? flatAction('selfstudy', '查看通知', { primary: true, task: task.id }) : '',
       task ? '<span class="sd-flat-status">已发布</span>' : ''));
   }
-  if (availTabs.includes('roll') || availTabs.includes('checkin')) {
+  if (availTabs.includes('roll')) {
+    const merged = !Array.isArray(data?.link?.tab_order) && availTabs.includes('checkin');
+    tiles.set('roll',flatTile('roll','课堂点名',
+      '<p class="sd-flat-meta">查看课堂点名</p>',
+      (merged ? flatAction('checkin','去签到',{primary:true}) : '') + flatAction('roll','打开点名')));
+  }
+  if (availTabs.includes('checkin') && (Array.isArray(data?.link?.tab_order) || !availTabs.includes('roll'))) {
     const session = data.roll?.[0];
-    const period = session?.period_no ? '第 ' + session.period_no + ' 节' : '';
-    tiles.push(flatTile('roll', '课堂点名',
-      session
-        ? '<h3>' + esc(session.subject ? session.subject + '课签到' : '课堂签到') + '</h3>'
-          + (period ? '<p class="sd-flat-meta">' + esc(period) + '</p>' : '')
-          + '<p class="sd-flat-status">签到进行中</p>'
+    tiles.set('checkin',flatTile('checkin','课堂签到',
+      session ? '<h3>'+esc(session.subject ? session.subject+'课签到' : '课堂签到')+'</h3><p class="sd-flat-status">签到进行中</p>'
         : '<p class="sd-flat-meta">当前没有进行中的签到</p>',
-      session
-        ? flatAction('checkin', '去签到', { primary: true })
-          + (availTabs.includes('roll') ? flatAction('roll', '打开点名') : '')
-        : flatAction('roll', '打开点名')));
+      flatAction('checkin','打开签到',{primary:true})));
   }
   if (availTabs.includes('material')) {
     const mats = (data.materials || []).slice(0, 2);
@@ -630,37 +618,37 @@ function paintOverview() {
       return flatRow('material', m.title || '教材', locked ? '需要口令' : m.descr,
         locked ? ICON.lockSm : SD_ICON.doc, ' data-material="' + esc(m.id) + '"');
     }).join('');
-    tiles.push(flatTile('material', '课堂教材',
+    tiles.set('material', flatTile('material', '课堂教材',
       list ? '<div class="sd-flat-list">' + list + '</div>' : '<p class="sd-flat-meta">老师还没有上传资料</p>',
       mats.length ? flatAction('material', '查看全部教材') : ''));
   }
   if (availTabs.includes('bulletin')) {
     const reply = recentReplies()[0];
     const when = reply?.replied_at ? new Date(reply.replied_at).toLocaleString('zh-CN', { hour12: false }) : '';
-    tiles.push(flatTile('bulletin', '留言板',
+    tiles.set('bulletin', flatTile('bulletin', '留言板',
       reply ? flatRow('bulletin', reply.reply, ['教师回复', when].filter(Boolean).join(' · '))
         : '<p class="sd-flat-meta">暂无教师回复</p>',
       flatAction('bulletin', '写留言')));
   }
   if (availTabs.includes('punish')) {
     const count = (data.punishments || []).length;
-    tiles.push(flatTile('punish', '课堂盲盒',
+    tiles.set('punish', flatTile('punish', '课堂盲盒',
       '<h3>今日课堂互动</h3><p class="sd-flat-meta">' + (count ? '可以参与抽取' : '老师还没设置任务') + '</p>',
       flatAction('punish', '查看盲盒')));
   }
   if (availTabs.includes('misconduct')) {
     const count = (data.misconduct || []).length;
-    tiles.push(flatTile('misconduct', '违纪记录',
+    tiles.set('misconduct', flatTile('misconduct', '违纪记录',
       '<p class="sd-flat-meta">选择年级和班级后登记课堂记录。</p>',
       flatAction('misconduct', '违纪登记'), '<span class="sd-flat-badge">' + count + ' 条记录</span>'));
   }
   if (availTabs.includes('countdown')) {
-    tiles.push(flatTile('countdown', '考试倒计时',
+    tiles.set('countdown', flatTile('countdown', '考试倒计时',
       '<h3>全屏大屏 · 多班通用</h3><p class="sd-flat-meta">支持快捷时长、按起止时间倒计时、15分钟提醒与自定义标语。</p>',
       flatAction('countdown', '打开倒计时', { primary: true })));
   }
   const body = $('#s-body');
-  body.innerHTML = '<div class="sd-flat-grid">' + tiles.join('') + '</div>';
+  body.innerHTML = '<div class="sd-flat-grid">' + availTabs.map(id=>tiles.get(id)||'').join('') + '</div>';
   bindFlatRoutes(body);
 }
 function paintCountdown() {
@@ -696,18 +684,21 @@ setInterval(async () => {
     const next = await api('/public/link/' + code);
     const changed = (key) => JSON.stringify(data[key] || []) !== JSON.stringify(next[key] || []);
     const tasksChanged = changed('selfstudyTasks');
+    const newCheckinSession = data.roll?.[0]?.id !== next.roll?.[0]?.id;
     const beforeDisplay = JSON.stringify(data.link?.display || {});
     const afterDisplay = JSON.stringify(next.link?.display || {});
     const overviewChanged = tasksChanged || ['roll', 'materials', 'bulletin', 'punishments', 'misconduct'].some(changed);
     const beforeTabs = availTabs.join(',');
+    const orderModeChanged = Array.isArray(data.link?.tab_order) !== Array.isArray(next.link?.tab_order);
     data = next;
     countdownView?.updatePolicy(next.link?.examCountdown);
     availTabs = visibleTabs();
-    const tabsChanged = beforeTabs !== availTabs.join(',');
+    const tabsChanged = orderModeChanged || beforeTabs !== availTabs.join(',');
     if ((tab !== null && !availTabs.includes(tab)) || (tab === null && tabsChanged)) paint();
     else {
       if (tabsChanged) paintNav();
       if (tab === null && availTabs.length && overviewChanged) paintOverview();
+      if (tab === 'checkin' && newCheckinSession) paintCheckin();
       if (tab === 'selfstudy' && (tasksChanged || beforeDisplay !== afterDisplay)) paintSelfstudy();
     }
     if (noticeScreen?.open && (tasksChanged || beforeDisplay !== afterDisplay || tabsChanged)) updateNoticeScreen();
