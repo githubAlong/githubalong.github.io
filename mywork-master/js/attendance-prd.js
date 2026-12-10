@@ -2771,11 +2771,17 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const matches=teachers.filter(t=>t.name===r.name && (!r.subject || t.subject===r.subject));
       return matches.length===1?matches[0]:null;
     };
+    /* 汇总表备注取值：花名册备注优先，历史行自带的备注兜底。 */
+    const summaryRemarkOf = (r, t) => String((t ? prefs.teacherMeta?.[String(t.id)]?.remark : '') || r.remark || '').trim();
     const rows=visible.map(({row:r,index})=>{const t=rowTeacher(r);
       return '<tr><td class="aprd-serial">'+r.serial+'</td><td>'+esc(t?deptOf(t):r.department||'高中部')+'</td><td>'+esc(t?.grade||r.grade||grade)+'</td>'
       +'<td>'+esc(r.name)+'</td><td>'+esc(r.subject)+'</td>'
       +SUMMARY_COUNT_FIELDS.map(([key])=>'<td>'+(showActions && !byMonth && t?cellEditor(t,'attendance',r[key]):esc(r[key]))+'</td>').join('')
       +'<td>'+(showActions && !byMonth && t?leaveField(t,summaryDuration(r)):esc(summaryDuration(r)))+'</td>'
+      /* 汇总表备注（用户 12-10 要求）：写进花名册备注，和花名册、其他表看到的是同一条。 */
+      +'<td>'+(showActions && !byMonth && t
+        ? '<input type="text" class="aprd-note-input" data-summary-note="'+esc(t.id)+'" value="'+escAttr(summaryRemarkOf(r,t))+'" placeholder="点击输入备注" aria-label="'+escAttr(r.name+' 备注')+'">'
+        : esc(summaryRemarkOf(r,t)))+'</td>'
       +(showActions?'<td>'+(byMonth?'<button type="button" class="aprd-op" data-summary-edit-row="'+index+'">编辑</button>'
         :resetAttendanceButton(t))+'</td>':'')+'</tr>';
     }).join('');
@@ -2783,7 +2789,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     tabCorner = tabCornerHtml('data-summary-import', summaryRows().length);
     topMeta = (range?range.start+' 至 '+range.end:date)+' · '+visible.length+' 位教师';
     return '<div class="aprd-kpis">'+kpis.map(([label,value])=>'<div class="aprd-kpi"><span>'+label+'</span><b>'+value+'</b></div>').join('')+'</div>'
-      +'<div class="aprd-table-wrap"><table><thead><tr>'+ATTENDANCE_COLUMNS.summary.map(c=>'<th>'+c+'</th>').join('')
+      +'<div class="aprd-table-wrap"><table><thead><tr>'+ATTENDANCE_COLUMNS.summary
+        .map(c=>'<th'+(c==='备注'?' class="aprd-remark-col"':'')+'>'+c+'</th>').join('')
       +(showActions?'<th>操作</th>':'')+'</tr></thead><tbody>'+(rows||'<tr><td class="aprd-empty" colspan="'+(ATTENDANCE_COLUMNS.summary.length+Number(showActions))+'">暂无统计记录</td></tr>')+'</tbody></table></div>';
   };
   const openSummaryImport = () => {
@@ -3482,6 +3489,15 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     root.querySelectorAll('[data-cell-remark]').forEach(input=>input.addEventListener('change',()=>{
       const teacher=findTeacher(input.dataset.cellRemark);
       if(teacher && !generating)stageMark(teacher,period,{remark:String(input.value??'').trim()});
+    }));
+    /* 汇总表备注直接写花名册备注（用户 12-10 要求）：不像表内格子那样按节次暂存。 */
+    root.querySelectorAll('[data-summary-note]').forEach(input=>input.addEventListener('change',async()=>{
+      const teacher=findTeacher(input.dataset.summaryNote);
+      if(!teacher || generating)return;
+      try{
+        await setTeacherMeta(teacher,{remark:String(input.value??'').trim()});
+        toast('备注已保存','ok');
+      }catch(error){toast(attendanceErrorText(error),'err');}
     }));
     root.querySelectorAll('[data-reset-attendance-row]').forEach(button=>button.onclick=()=>{
       if(generating || !isTopEditOpen(tab))return;

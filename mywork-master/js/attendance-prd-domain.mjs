@@ -25,7 +25,7 @@ export const ATTENDANCE_COLUMNS = {
   /* 2026-11-22：请假表与汇总表补上归属部门/归属年级，和花名册四表口径一致。
      summary 同时是导出表头，改这里要一起改 buildAttendanceExportGrid 的 summary 行。 */
   leave: ['归属部门', '归属年级', '姓名', '学科', '请假类型', '备注'],
-  summary: ['序号', '归属部门', '归属年级', '姓名', '学科', '坐班', '上课', '听课', '教研', '请假时长'],
+  summary: ['序号', '归属部门', '归属年级', '姓名', '学科', '坐班', '上课', '听课', '教研', '请假时长', '备注'],
 };
 
 export function nextTriState(value) {
@@ -1206,6 +1206,8 @@ export function buildAttendanceExportGrid({
       index + 1, departmentOf(rowTeacher(row)), gradeOf(rowTeacher(row), row),
       row.name, row.subject, row.seatPresent, row.classes, row.listens,
       row.research, formatLeaveDuration({ days: row.leaveDays, hours: row.leaveHours }),
+      /* 汇总表备注（2026-12-10 用户要求）：花名册里写过的备注优先，其次行内自带。 */
+      String(teacherMeta?.[String(row.teacherId)]?.remark || rowTeacher(row)?.remark || row.remark || '').trim(),
     ]);
     /* 用户 11-15 需求：导出统一去掉「应到人数」 */
     const statsLine = '坐班 ' + summary.seatPresent
