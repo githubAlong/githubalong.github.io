@@ -10,7 +10,7 @@ import {
   CLOCK24, validateClock24Inputs, normalizeClock24, WD_CN, parseDT,
 } from './core.js';
 import { registerView, icon, pageHead, state } from './ui.js';
-import { NOTICE_FONTS, NOTICE_ALIGNMENTS, normalizeNoticeDisplay, noticeTextStyle } from './notice-display.mjs';
+import { NOTICE_FONTS, NOTICE_ALIGNMENTS, normalizeNoticeDisplay, noticeTextStyle, noticeTitleStyle } from './notice-display.mjs';
 import { makeClsLabeler, clsShort } from './grade-class.mjs';
 import { syncMaterialSharing } from './material-sharing.mjs';
 import { load as loadLocalDB, save as saveLocalDB } from './localdb.js';
@@ -71,14 +71,42 @@ function ssTaskStatus(task) {
 
 function ssStudentCard(notice, display) {
   const style = noticeTextStyle(display || loadLocalDB().meta?.studentTaskDisplay);
+  const titleStyle = noticeTitleStyle(display || loadLocalDB().meta?.studentTaskDisplay);
   return `<article class="card card-pad">
-    <h2 class="st-card-title">${esc(notice.title || '通知')}</h2>
+    <h2 class="st-card-title" style="${titleStyle}">${esc(notice.title || '通知')}</h2>
     <div style="${style}">${esc(notice.content)}</div>
     <div class="tiny muted" style="margin-top:16px">${esc(notice.creator || '老师')} · ${esc(notice.date || '')}</div>
   </article>`;
 }
 
 const NC_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+
+/* 排版面板：标题、正文各一组。data-t 指明改哪块，data-k 指明改哪个属性。 */
+const NC_SWATCHES = ['#172b4d', '#000000', '#d92d20', '#0b7a4b', '#7a3cb8', '#946200'];
+const NC_ALIGN_LABEL = { left: '靠左', center: '居中', right: '靠右' };
+const NC_SIZE_RANGE = { title: [20, 48], body: [16, 40] };
+
+function ncStyleBox(kind, label, block) {
+  const [min, max] = NC_SIZE_RANGE[kind];
+  return `<div class="nc-sbox">
+    <h4>${label}</h4>
+    <div class="nc-srow">
+      <label class="nc-sf">字体<select data-t="${kind}" data-k="fontFamily">
+        ${Object.entries(NOTICE_FONTS).map(([k, f]) => `<option value="${k}"${k === block.fontFamily ? ' selected' : ''}>${esc(f.label)}</option>`).join('')}
+      </select></label>
+      <label class="nc-sf">字号<input type="number" data-t="${kind}" data-k="fontSize" min="${min}" max="${max}" step="1" value="${block.fontSize}"></label>
+    </div>
+    <div class="nc-srow">
+      <span class="nc-slab">颜色</span>
+      <input type="color" class="nc-scp" data-t="${kind}" data-k="color" value="${esc(block.color)}" aria-label="${label}文字颜色">
+      <div class="nc-swl">${NC_SWATCHES.map((c) => `<button type="button" class="nc-sw${c === block.color ? ' on' : ''}" data-t="${kind}" data-k="color" data-v="${c}" style="background:${c}" title="${c}"></button>`).join('')}</div>
+    </div>
+    <div class="nc-srow">
+      <span class="nc-slab">对齐</span>
+      <div class="nc-seg">${Object.entries(NC_ALIGN_LABEL).map(([k, text]) => `<button type="button" data-t="${kind}" data-k="align" data-v="${k}" class="${k === block.align ? 'on' : ''}">${text}</button>`).join('')}</div>
+    </div>
+  </div>`;
+}
 
 function ncWeekday(dateStr) {
   const d = parseDT(dateStr);
@@ -104,7 +132,7 @@ async function renderSelfstudyManage(box) {
   let errors = {};
   let busy = false;
   let savedAt = 0;
-  let styleOpen = false;
+  let styleOpen = true;
   const today = ymd(new Date());
   const newNotice = () => ({ title: '班级通知', class_scope: 'all', class_label: '全部', date: today, content: '' });
   let form = newNotice();
@@ -258,6 +286,7 @@ async function renderSelfstudyManage(box) {
     const content = form.content.trim();
     t.textContent = title || '未填写标题';
     b.textContent = content || '（正文为空）学生打开通知页看到的就是这块';
+    t.style.cssText = noticeTitleStyle(display);
     b.style.cssText = noticeTextStyle(display);
     root.querySelector('#nc-pv-meta').textContent = `${creatorName()} · ${form.date || today}`;
     root.querySelector('#nc-pv-date').textContent = `${form.date || today} ${ncWeekday(form.date || today)}`;
@@ -384,7 +413,7 @@ async function renderSelfstudyManage(box) {
             <h2>学生端预览</h2>
             <span class="nc-live"><i></i>电脑网页 · 实时</span>
             <span class="sp"></span>
-            <button class="nc-btn xs" id="nc-style-btn" style="height:26px;padding:0 10px;border:1px solid var(--line);border-radius:6px;color:var(--text-2);background:var(--card)">${styleOpen ? '收起' : '外观'}</button>
+            <button class="nc-btn xs" id="nc-style-btn" style="height:26px;padding:0 10px;border:1px solid var(--line);border-radius:6px;color:var(--text-2);background:var(--card)">${styleOpen ? '收起排版' : '排版设置'}</button>
           </header>
           <div class="nc-browser">
             <div class="nc-bbar">
@@ -398,23 +427,22 @@ async function renderSelfstudyManage(box) {
               </div>
               <div class="nc-dhead"><h3>通知</h3><span id="nc-pv-date">${esc(form.date || today)} ${esc(ncWeekday(form.date || today))}</span></div>
               <article class="nc-doc">
-                <h2 id="nc-pv-title">${esc(form.title.trim() || '未填写标题')}</h2>
+                <h2 id="nc-pv-title" style="${noticeTitleStyle(display)}">${esc(form.title.trim() || '未填写标题')}</h2>
                 <div class="nc-txt" id="nc-pv-body" style="${noticeTextStyle(display)}">${esc(form.content.trim() || '（正文为空）学生打开通知页看到的就是这块')}</div>
                 <div class="nc-meta" id="nc-pv-meta">${esc(creatorName())} · ${esc(form.date || today)}</div>
               </article>
             </div>
           </div>
           <div class="nc-style ${styleOpen ? 'open' : ''}" id="nc-style">
-            <div class="nc-style-row">
-              <label>字体<select id="nc-ff">
-                ${Object.entries(NOTICE_FONTS).map(([k, f]) => `<option value="${k}" ${k === display.fontFamily ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}
-              </select></label>
-              <label>字号<input type="number" id="nc-fs" min="18" max="72" step="1" value="${display.fontSize}"></label>
-              <label>文字色<input type="color" id="nc-color" value="${esc(display.color)}"></label>
-              <label>对齐<select id="nc-align">
-                ${Object.entries(NOTICE_ALIGNMENTS).map(([k, label]) => `<option value="${k}" ${k === display.align ? 'selected' : ''}>${esc(label)}</option>`).join('')}
-              </select></label>
-              <button class="nc-btn" id="nc-style-save">保存样式</button>
+            <div class="nc-shead">
+              <b>排版设置</b>
+              <span>标题、正文分开调，右边预览即时生效</span>
+              <span class="sp"></span>
+              <button class="nc-btn xs" id="nc-style-save">保存样式</button>
+            </div>
+            <div class="nc-sgrid">
+              ${ncStyleBox('title', '通知标题', display.title)}
+              ${ncStyleBox('body', '通知正文', display)}
             </div>
           </div>
         </section>
@@ -458,15 +486,51 @@ async function renderSelfstudyManage(box) {
     };
 
     q('#nc-style-btn').onclick = () => { styleOpen = !styleOpen; paint(); };
-    for (const id of ['#nc-ff', '#nc-fs', '#nc-color', '#nc-align']) {
-      q(id)?.addEventListener('input', () => {
-        display = normalizeNoticeDisplay({
-          fontSize: q('#nc-fs').value, fontFamily: q('#nc-ff').value,
-          color: q('#nc-color').value, align: q('#nc-align').value,
-        });
-        syncPreview();
+
+    /* 排版：改哪个控件就只更新对应的那块（标题 / 正文），不整块重绘，输入框不失焦 */
+    const styleBoxEl = q('#nc-style');
+    const setBlock = (kind, key, value) => {
+      if (kind === 'title') {
+        display = normalizeNoticeDisplay({ ...display, title: { ...display.title, [key]: value } });
+      } else {
+        display = normalizeNoticeDisplay({ ...display, [key]: value });
+      }
+    };
+    const refreshStyleState = () => {
+      styleBoxEl?.querySelectorAll('.nc-seg [data-v]').forEach((btn) => {
+        const cur = btn.dataset.t === 'title' ? display.title.align : display.align;
+        btn.classList.toggle('on', btn.dataset.v === cur);
       });
-    }
+      styleBoxEl?.querySelectorAll('.nc-sw').forEach((btn) => {
+        const cur = btn.dataset.t === 'title' ? display.title.color : display.color;
+        btn.classList.toggle('on', btn.dataset.v === cur);
+      });
+      styleBoxEl?.querySelectorAll('input[type="color"]').forEach((inp) => {
+        inp.value = inp.dataset.t === 'title' ? display.title.color : display.color;
+      });
+    };
+    styleBoxEl?.addEventListener('input', (e) => {
+      const el = e.target;
+      const kind = el.dataset?.t;
+      const key = el.dataset?.k;
+      if (!kind || !key) return;
+      if (key === 'fontSize') {
+        const [min, max] = NC_SIZE_RANGE[kind];
+        const n = Number(el.value);
+        /* 手输过程中会短暂出现 4、44 这种中间值：只有落进范围才应用，避免被回落成默认值 */
+        if (!Number.isFinite(n) || n < min || n > max) return;
+      }
+      setBlock(kind, key, key === 'fontSize' ? Number(el.value) : el.value);
+      refreshStyleState();
+      syncPreview();
+    });
+    styleBoxEl?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-v]');
+      if (!btn) return;
+      setBlock(btn.dataset.t, btn.dataset.k, btn.dataset.v);
+      refreshStyleState();
+      syncPreview();
+    });
     q('#nc-style-save')?.addEventListener('click', async () => {
       const db = loadLocalDB();
       if (!db.meta || typeof db.meta !== 'object') db.meta = {};

@@ -5,20 +5,46 @@ export const NOTICE_FONTS = Object.freeze({
 });
 export const NOTICE_ALIGNMENTS = Object.freeze({ left: '左对齐', center: '居中', right: '右对齐' });
 
-export function normalizeNoticeDisplay(value) {
-  const rawSize = value?.fontSize;
-  const size = typeof rawSize === 'number' || typeof rawSize === 'string' ? Number(rawSize) : NaN;
+/* 标题与正文各存一套排版：标题 block 放在 display.title 下，
+   顶层四个字段仍是正文（老数据、老调用点不用改）。 */
+const DEFAULT_BODY = Object.freeze({ fontSize: 28, fontFamily: 'sans', color: '#172b4d', align: 'center' });
+const DEFAULT_TITLE = Object.freeze({ fontSize: 34, fontFamily: 'sans', color: '#172b4d', align: 'center' });
+
+function pickSize(raw, fallback) {
+  const size = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN;
+  return Number.isFinite(size) && size >= 16 && size <= 72 ? Math.round(size) : fallback;
+}
+function pickFamily(raw, fallback) {
+  return typeof raw === 'string' && Object.hasOwn(NOTICE_FONTS, raw) ? raw : fallback;
+}
+function pickColor(raw, fallback) {
+  return typeof raw === 'string' && /^#[0-9a-f]{6}$/i.test(raw) ? raw.toLowerCase() : fallback;
+}
+function pickAlign(raw, fallback) {
+  return typeof raw === 'string' && Object.hasOwn(NOTICE_ALIGNMENTS, raw) ? raw : fallback;
+}
+function normalizeBlock(value, fallback) {
   return {
-    fontSize: Number.isFinite(size) && size >= 18 && size <= 72 ? Math.round(size) : 28,
-    fontFamily: typeof value?.fontFamily === 'string' && Object.hasOwn(NOTICE_FONTS, value.fontFamily) ? value.fontFamily : 'sans',
-    color: typeof value?.color === 'string' && /^#[0-9a-f]{6}$/i.test(value.color) && value.color.length === 7
-      ? value.color.toLowerCase() : '#172b4d',
-    align: typeof value?.align === 'string' && Object.hasOwn(NOTICE_ALIGNMENTS, value.align) ? value.align : 'center',
+    fontSize: pickSize(value?.fontSize, fallback.fontSize),
+    fontFamily: pickFamily(value?.fontFamily, fallback.fontFamily),
+    color: pickColor(value?.color, fallback.color),
+    align: pickAlign(value?.align, fallback.align),
   };
 }
 
+export function normalizeNoticeDisplay(value) {
+  return { ...normalizeBlock(value, DEFAULT_BODY), title: normalizeBlock(value?.title, DEFAULT_TITLE) };
+}
+
+function cssOf(block) {
+  return 'font-size:' + block.fontSize + 'px;font-family:' + NOTICE_FONTS[block.fontFamily].value.replaceAll('"', "'")
+    + ';color:' + block.color + ';text-align:' + block.align;
+}
+
 export function noticeTextStyle(value) {
-  const { fontSize, fontFamily, color, align } = normalizeNoticeDisplay(value);
-  return 'font-size:' + fontSize + 'px;font-family:' + NOTICE_FONTS[fontFamily].value.replaceAll('"', "'")
-    + ';color:' + color + ';text-align:' + align + ';white-space:pre-wrap;overflow-wrap:anywhere';
+  return cssOf(normalizeNoticeDisplay(value)) + ';white-space:pre-wrap;overflow-wrap:anywhere';
+}
+
+export function noticeTitleStyle(value) {
+  return cssOf(normalizeNoticeDisplay(value).title) + ';overflow-wrap:anywhere';
 }

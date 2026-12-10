@@ -183,7 +183,7 @@
 </main>
 <script type="module">
 import './js/editable-choices.js';
-import { noticeTextStyle } from './js/notice-display.mjs';
+import { noticeTextStyle, noticeTitleStyle } from './js/notice-display.mjs';
 /* 短链编码：有服务端时是 /s/<code>，从路径第二段取。
    静态版在 GitHub Pages 上，/s/<code> 这种「服务端路由」不存在（会 404），
    所以退一步：支持 ?code=xxx，以及 sessionStorage 记住上次的 code。
@@ -521,7 +521,7 @@ $('#sd-home').querySelector('.sd-flat-mark').innerHTML = SD_ICON.monitor;
 $('#sd-home').onclick = () => { if (data) goTab(null); };
 
 function noticeBodyHtml(notice) {
-  return `<h2 class="stu-notice-title">${esc(notice.title || '通知')}</h2>
+  return `<h2 class="stu-notice-title" style="${noticeTitleStyle(data?.link?.display)}">${esc(notice.title || '通知')}</h2>
     <div class="stu-notice-text" style="${noticeTextStyle(data.link?.display)}">${esc(notice.content || '')}</div>
     <div class="tiny muted stu-notice-meta">${esc(notice.creator || '老师')} · ${esc(notice.date || '')}</div>`;
 }

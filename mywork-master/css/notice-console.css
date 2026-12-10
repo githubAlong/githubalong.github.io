@@ -110,13 +110,30 @@
 .nc-doc .nc-empty{color:#98A2B3;font-size:13px}
 
 /* 外观面板 */
-.nc-style{display:none;border-top:1px solid var(--line);padding:8px 12px 10px}
+.nc-style{display:none;border-top:1px solid var(--line);padding:9px 12px 11px}
 .nc-style.open{display:block}
-.nc-style-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:8px;align-items:end}
-.nc-style-row label{display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--text-2);min-width:0}
-.nc-style-row select,.nc-style-row input[type=number]{height:28px;border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:12px;background:var(--card);color:var(--text);font-family:inherit;width:100%}
-.nc-style-row input[type=color]{height:28px;width:100%;border:1px solid var(--line);border-radius:5px;padding:2px;background:var(--card);cursor:pointer}
-.nc-style-row .nc-btn{height:28px;padding:0 10px;font-size:12px}
+.nc-shead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.nc-shead b{font-size:12px;color:var(--text);white-space:nowrap;flex:none}
+.nc-shead>span{font-size:11px;color:var(--text-3)}
+.nc-shead .nc-btn{height:26px;padding:0 10px;font-size:11.5px}
+.nc-sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.nc-sbox{border:1px solid var(--line);border-radius:8px;padding:8px 9px 9px;background:var(--card-2);min-width:0}
+.nc-sbox h4{margin:0 0 7px;font-size:11.5px;font-weight:600;color:var(--text-2);letter-spacing:.02em}
+.nc-srow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.nc-srow:first-of-type{margin-top:0}
+.nc-sf{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-2);min-width:0}
+.nc-sf select,.nc-sf input[type=number]{height:26px;border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:11.5px;background:var(--card);color:var(--text);font-family:inherit}
+.nc-sf select{min-width:62px}
+.nc-sf input[type=number]{width:54px}
+.nc-slab{font-size:11px;color:var(--text-2)}
+.nc-scp{width:28px;height:24px;padding:1px;border:1px solid var(--line);border-radius:5px;background:var(--card);cursor:pointer;flex:none}
+.nc-swl{display:flex;gap:5px;flex-wrap:wrap}
+.nc-sw{width:20px;height:20px;border-radius:5px;border:1px solid rgba(0,0,0,.12);cursor:pointer;padding:0;outline-offset:2px}
+.nc-sw.on{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--primary)}
+.nc-seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--card)}
+.nc-seg button{height:24px;padding:0 9px;border:0;background:transparent;color:var(--text-2);font-size:11px;font-family:inherit;cursor:pointer}
+.nc-seg button+button{border-left:1px solid var(--line)}
+.nc-seg button.on{background:var(--primary);color:#fff}
 
 /* ── 历史通知 ────────────────────────────────────── */
 .nc-hist{max-height:224px;overflow:hidden}
@@ -147,8 +164,7 @@
   .nc-browser{height:420px;flex:none}
   .nc-hist{max-height:none}
   .nc-two{grid-template-columns:1fr}
-  .nc-style-row{grid-template-columns:repeat(2,minmax(0,1fr));}
-  .nc-style-row .nc-btn{grid-column:span 2}
+  .nc-sgrid{grid-template-columns:1fr}
 }
 @media (max-width:560px){
   .nc-entry{align-items:flex-start}
@@ -156,4 +172,6 @@
   .nc-entry-l code{max-width:60vw}
   .nc-page{zoom:.55}
   .nc-hist{max-height:none}
+  .nc-shead>span{display:none}
+  .nc-shead .nc-btn{margin-left:auto}
 }
