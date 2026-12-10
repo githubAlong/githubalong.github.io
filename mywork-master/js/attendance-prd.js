@@ -17,7 +17,7 @@ import {
   splitAttendanceExportGrid, resolveSingleGridState, dailySummaryWithSnapshot, summaryCorrectionTime,
   CLASS_SHEET_COLUMNS, classSheetCounts, classSheetSelectedRows, classSheetStats, SUMMARY_COUNT_FIELDS, attendanceSummaryTotals, attendanceSummaryMonthBounds, summarizeAttendanceMonth,
   updateAttendanceSummaryRow, importAttendanceSummary, leaveDayParts,
-  normalizeLeaveTime, formatLeaveRange,
+  normalizeLeaveTime, formatLeaveRange, leaveTimeDisplay,
 } from './attendance-prd-domain.mjs';
 
 /* 学科下拉/候选统一按纸表顺序排：语文 数学 英语 物理 化学 生物 历史 政治 地理 体育 美术 音乐 …
@@ -2425,6 +2425,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       +'<div class="aprd-table-wrap"><table><thead><tr>'+columns.map(column=>'<th>'+column+'</th>').join('')
       +'</tr></thead><tbody>'+(rows||'<tr><td colspan="'+columns.length+'" class="aprd-empty">当前筛选下暂无在岗教师</td></tr>')+'</tbody></table></div>';
   };
+  /* 用户 12-10：请假时间列改成「主文本 + 时长小字」两行展示，导出格式不变。 */
+  const leaveTimeHtml = text => {
+    const { main, sub } = leaveTimeDisplay(text);
+    return '<span class="aprd-leave-time-main">'+esc(main)+'</span>'
+      +(sub ? '<span class="aprd-leave-time-sub">'+esc(sub)+'</span>' : '');
+  };
   const leaveHtml = () => {
     const leaveEditable = isTopEditOpen('leave');
     // A confirmed snapshot can predate corrections made from the all-grade view.
@@ -2451,11 +2457,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const name = record?.name || record?.teacher || teacher?.name || '';
       const department = teacher ? deptOf(teacher) : record?.department || '高中部';
       const timeText = record ? formatLeaveRange(record) : '';
+      const timeHtml = record ? leaveTimeHtml(timeText) : '';
       const timeCell = leaveEditable
         ? (record
-          ? '<button type="button" class="aprd-select aprd-cell-edit aprd-leave-time" data-edit-leave="'+escAttr(record.id)+'" aria-label="'+escAttr(name+' 请假时间')+'">'+esc(timeText)+'</button>'
+          ? '<button type="button" class="aprd-select aprd-cell-edit aprd-leave-time" data-edit-leave="'+escAttr(record.id)+'" aria-label="'+escAttr(name+' 请假时间')+'">'+timeHtml+'</button>'
           : '<button type="button" class="aprd-select aprd-cell-edit aprd-leave-time" data-register-leave="'+escAttr(teacher.id)+'" aria-label="'+escAttr(name+' 请假时间')+'"></button>')
-        : '<span class="aprd-leave-time">'+esc(timeText)+'</span>';
+        : '<span class="aprd-leave-time">'+timeHtml+'</span>';
       return '<tr><td class="aprd-serial">'+(index+1)+'</td><td>'+esc(department)+'</td><td>'+esc(teacher?.grade||record?.grade||grade)+'</td>'
         +'<td>'+esc(name)+'</td><td>'+esc(record?.subject||teacher?.subject||'')+'</td>'
         +'<td>'+esc(record?.type || '')+'</td>'
@@ -3122,15 +3129,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
           else if(teacher && ['请假','请假类型','请假时长'].includes(header)) cell=leaveField(teacher,text);
           else if(teacher && header==='备注' && TYPE[tab]) cell=remarkField(teacher,text);
           else if(leaveRowId!=null && ['请假类型','请假时间'].includes(header)) {
-            cell='<button type="button" class="aprd-select aprd-cell-edit'+(header==='请假时间'?' aprd-leave-time':'')+'" data-edit-leave="'+escAttr(leaveRowId)+'" aria-label="'+escAttr('修改'+header)+'">'+esc(text)+'</button>';
+            const editableText = header==='请假时间' ? leaveTimeHtml(text) : esc(text);
+            cell='<button type="button" class="aprd-select aprd-cell-edit'+(header==='请假时间'?' aprd-leave-time':'')+'" data-edit-leave="'+escAttr(leaveRowId)+'" aria-label="'+escAttr('修改'+header)+'">'+editableText+'</button>';
           } else if(leaveRowId!=null && header==='备注') {
             cell='<input type="text" class="aprd-select aprd-cell-edit" data-leave-note="'+escAttr(leaveRowId)+'" aria-label="请假备注" value="'+escAttr(text)+'">';
           } else if(tab==='leave' && header==='请假时间' && text) {
-            /* 起止各自不拆行，只在「至」处换行：2026-12-31 不能被劈成 2026-12- / 31 */
-            const at=String(text).indexOf(' 至 ');
-            cell=at<0 ? '<span class="aprd-nowrap">'+esc(text)+'</span>'
-              : '<span class="aprd-nowrap">'+esc(String(text).slice(0,at))+'</span> 至 '
-                +'<span class="aprd-nowrap">'+esc(String(text).slice(at+3))+'</span>';
+            cell=leaveTimeHtml(text);
           }
           const tdClass = header==='姓名' ? ' class="aprd-name"'
             : header==='序号' ? ' class="aprd-serial"'

@@ -1113,6 +1113,9 @@
   line-height: 1.45;
   word-break: break-word;
 }
+/* 用户 12-10：请假时间改成「主文本 + 时长小字」两行，不再把长串拆成多行 */
+.aprd-unified .aprd-panel .aprd-leave-time-main { display:block; font-weight:600; color:#134c70; }
+.aprd-unified .aprd-panel .aprd-leave-time-sub { display:block; margin-top:2px; font-size:12px; color:#64748b; line-height:1.35; }
 /* 折行只允许落在「至」和空格处，别把 2026-12-31 从中间劈开 */
 .aprd-unified .aprd-panel .aprd-table-wrap td.aprd-leave-time-cell {
   overflow-wrap: normal;
