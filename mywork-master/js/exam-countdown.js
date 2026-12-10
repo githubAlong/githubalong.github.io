@@ -1,5 +1,5 @@
-import { normalizeCountdownPolicy } from './exam-countdown-policy.mjs';
-import { enableCountdownBell, playCountdownBell, stopCountdownBell } from './countdown-bell.mjs';
+import { defaultMidRuleText, normalizeCountdownPolicy } from './exam-countdown-policy.mjs';
+import { enableCountdownBell, playCountdownBroadcast, stopCountdownBell } from './countdown-bell.mjs';
 
 const STORAGE_KEY = 'wb_exam_countdown_v1';
 const DEFAULT_SLOGAN = '沉着应考，全力以赴！';
@@ -156,6 +156,13 @@ export function mountExamCountdown(container, { policy } = {}) {
   toast.className = 'ecd-exam-toast';
   toast.id = 'ecd-exam-toast';
   toast.setAttribute('role', 'status');
+  const toastText = document.createElement('span');
+  const toastClose = document.createElement('button');
+  toastClose.type = 'button';
+  toastClose.className = 'ecd-toast-close';
+  toastClose.setAttribute('aria-label', '关闭提醒');
+  toastClose.textContent = '×';
+  toast.append(toastText, toastClose);
   document.body.appendChild(toast);
 
   const fsOverlay = document.createElement('div');
@@ -296,10 +303,38 @@ export function mountExamCountdown(container, { policy } = {}) {
     fsSlogan.textContent = managed || localSlogan;
   }
 
+  function buildMidTriggers(totalSeconds) {
+    const mids = (activePolicy.rules || []).filter(r => r.kind === 'mid' && r.enabled);
+    return mids.map((rule, idx) => {
+      const threshold = rule.mode === 'elapsed'
+        ? totalSeconds - rule.minutes * 60
+        : rule.minutes * 60;
+      return { id: `${rule.mode}:${rule.minutes}:${idx}`, threshold, rule };
+    }).filter(item => item.threshold > 0 && item.threshold < totalSeconds)
+      .sort((a, b) => b.threshold - a.threshold);
+  }
+
+  function broadcastRule(rule, fallbackText) {
+    const message = (rule?.text || fallbackText || '').trim();
+    if (message) showReminder(message);
+    if (!activePolicy.sound || !rule) return;
+    void playCountdownBroadcast({
+      bell: rule.bell,
+      count: rule.count,
+      speak: rule.speak,
+      text: message,
+      sound: activePolicy.sound,
+      voiceURI: activePolicy.voiceURI,
+      voiceRate: activePolicy.voiceRate,
+      customBellData: activePolicy.customBell?.dataUrl || '',
+    });
+  }
+
   function updatePolicy(next) {
     activePolicy = normalizeCountdownPolicy(next);
     reminderSeconds = [...activePolicy.reminders, ...(activePolicy.exam15 ? [15] : [])]
       .map(minutes => minutes * 60).sort((a, b) => a - b);
+    if (countdown) countdown.triggers = buildMidTriggers(countdown.seconds);
 
     const available = activePolicy.presets;
     if (!available.includes(quickMinutes)) quickMinutes = available[0];
@@ -358,12 +393,13 @@ export function mountExamCountdown(container, { policy } = {}) {
     clearTimeout(reminderTimeout);
     toast.classList.remove('show');
   }
+  toastClose.onclick = clearReminder;
 
   function showReminder(message) {
     clearTimeout(reminderTimeout);
-    toast.textContent = message;
+    toastText.textContent = message;
     toast.classList.add('show');
-    reminderTimeout = setTimeout(clearReminder, 8000);
+    reminderTimeout = setTimeout(clearReminder, 15000);
   }
 
   function tick() {
@@ -372,14 +408,20 @@ export function mountExamCountdown(container, { policy } = {}) {
     if (!remaining) {
       countdown.state = 'done';
       clearInterval(interval);
-      clearReminder();
-      if (activePolicy.sound) void playCountdownBell(activePolicy.bell, activePolicy.bellCount);
+      const endRule = (activePolicy.rules || []).find(r => r.kind === 'end');
+      if (!endRule || endRule.enabled) {
+        broadcastRule(endRule, activePolicy.endText || DEFAULT_END_TEXT);
+      } else {
+        clearReminder();
+      }
       if (activePolicy.autoFull) openFullscreen();
     } else {
-      const threshold = reminderSeconds.find(seconds => countdown.remaining > seconds && remaining <= seconds);
-      if (threshold !== undefined) {
-        showReminder(activePolicy.reminderText || `距离考试结束还有 ${threshold / 60} 分钟，请把握答题时间`);
-        if (activePolicy.sound) void playCountdownBell(activePolicy.bell, activePolicy.bellCount);
+      const triggers = countdown.triggers || (countdown.triggers = buildMidTriggers(countdown.seconds));
+      const fired = countdown.fired || (countdown.fired = new Set());
+      const hit = triggers.find(item => !fired.has(item.id) && countdown.remaining > item.threshold && remaining <= item.threshold);
+      if (hit) {
+        fired.add(hit.id);
+        broadcastRule(hit.rule, defaultMidRuleText(hit.rule.mode, hit.rule.minutes));
       }
     }
     countdown.remaining = remaining;
@@ -429,14 +471,24 @@ export function mountExamCountdown(container, { policy } = {}) {
     confirmed = selection;
     clearReminder();
     stopCountdownBell();
-    countdown = { subject: selection.subject, seconds: selection.seconds, remaining: selection.seconds };
+    countdown = {
+      subject: selection.subject,
+      seconds: selection.seconds,
+      remaining: selection.seconds,
+      triggers: buildMidTriggers(selection.seconds),
+      fired: new Set(),
+    };
     resume();
-    showReminder(activePolicy.startText || DEFAULT_START_TEXT);
+    const startRule = (activePolicy.rules || []).find(r => r.kind === 'start');
+    if (!startRule || startRule.enabled) {
+      broadcastRule(startRule, activePolicy.startText || DEFAULT_START_TEXT);
+    }
   }
 
   function pauseOrResume() {
     if (countdown?.state === 'paused') resume();
     else if (countdown?.state === 'running') {
+      stopCountdownBell();
       tick();
       if (countdown.state === 'running') countdown.state = 'paused';
       clearInterval(interval);
