@@ -2780,12 +2780,29 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     };
     /* 汇总表备注取值：花名册备注优先，历史行自带的备注兜底。 */
     const summaryRemarkOf = (r, t) => String((t ? prefs.teacherMeta?.[String(t.id)]?.remark : '') || r.remark || '').trim();
+    /* 请假次数（用户 12-10 要求，放请假时长前面）：和导出同一口径 —— 统计范围内未撤销的
+       请假记录条数，按姓名 + 学科对上人；请了 3 天算一次，分两次请算两次。 */
+    const leaveBounds = byMonth ? attendanceSummaryMonthBounds(summaryMonth) : { start: date, end: date };
+    const summaryLeaveCountOf = (r, t) => {
+      const name = String(r.name || t?.name || '').trim();
+      if (!name) return 0;
+      return (leaveRecords || []).filter(record => {
+        if (String(record.status || '') === '已撤销') return false;
+        if (String(record.name || record.teacher || '').trim() !== name) return false;
+        if (record.subject && t?.subject && String(record.subject) !== String(t.subject)) return false;
+        const start = String(record.start_date || record.date || '');
+        const end = String(record.end_date || start);
+        return (!start || start <= leaveBounds.end) && (!end || end >= leaveBounds.start);
+      }).length;
+    };
     const rows=visible.map(({row:r,index},position)=>{const t=rowTeacher(r);
       /* 按学科重排后序号跟着位置从 1 连续编号（用户 12-10 反馈过跳号），
          但「编辑」按钮仍按统计行自己的 index 定位，不吃这个新序号。 */
       return '<tr><td class="aprd-serial">'+(position+1)+'</td><td>'+esc(t?deptOf(t):r.department||'高中部')+'</td><td>'+esc(t?.grade||r.grade||grade)+'</td>'
       +'<td>'+esc(r.name)+'</td><td>'+esc(r.subject)+'</td>'
       +SUMMARY_COUNT_FIELDS.map(([key])=>'<td>'+(showActions && !byMonth && t?cellEditor(t,'attendance',r[key]):esc(r[key]))+'</td>').join('')
+      /* 请假次数（用户 12-10 要求）：自动按请假记录算，跟导出同一口径，不给手改。 */
+      +'<td>'+esc(summaryLeaveCountOf(r,t))+'</td>'
       +'<td>'+(showActions && !byMonth && t?leaveField(t,summaryDuration(r)):esc(summaryDuration(r)))+'</td>'
       /* 汇总表备注（用户 12-10 要求）：写进花名册备注，和花名册、其他表看到的是同一条。 */
       +'<td>'+(showActions && !byMonth && t
@@ -2798,7 +2815,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     tabCorner = tabCornerHtml('data-summary-import', summaryRows().length);
     topMeta = (range?range.start+' 至 '+range.end:date)+' · '+visible.length+' 位教师';
     return '<div class="aprd-kpis">'+kpis.map(([label,value])=>'<div class="aprd-kpi"><span>'+label+'</span><b>'+value+'</b></div>').join('')+'</div>'
-      +'<div class="aprd-table-wrap"><table><thead><tr>'+ATTENDANCE_COLUMNS.summary
+      +'<div class="aprd-table-wrap"><table class="aprd-summary-table"><thead><tr>'+ATTENDANCE_COLUMNS.summary
         .map(c=>'<th'+(c==='备注'?' class="aprd-remark-col"':'')+'>'+c+'</th>').join('')
       +(showActions?'<th>操作</th>':'')+'</tr></thead><tbody>'+(rows||'<tr><td class="aprd-empty" colspan="'+(ATTENDANCE_COLUMNS.summary.length+Number(showActions))+'">暂无统计记录</td></tr>')+'</tbody></table></div>';
   };
