@@ -2229,6 +2229,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
          坐班表自己就是总表，按 上课 > 坐班 > 听课 > 教研 裁决即可。 */
       if (!seatStates) return resolveSingleGridState(state, GRID_STATE_PRIORITY);
       const merged = { ...(seatStates.get(String(teacher.id)) || {}), listeners: state.listeners };
+      if (type === 'research') merged.leave = shownLeaveType(teacher, {leave:state.leave || merged.leave});
       /* 本表自己的列（连同记 y/n 的 *Status 变体）一律用本表数据：
          坐班表刚勾、还没确认生成时，子表这一格不能先显示成已登记。 */
       for (const key of nativeKeys) {

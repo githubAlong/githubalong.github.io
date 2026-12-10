@@ -827,6 +827,14 @@ const exportRowData = row => row?.data && typeof row.data === 'object' ? row.dat
    用户 11-12 裁决：导出要让每位教师的状态都能看到，空白表格没有意义。 */
 const exportStatusLabel = value => value === 'y' ? '✓' : value === 'n' ? '✗' : '未登记';
 const exportName = row => String(row?.name || row?.teacher || '').trim();
+// A research-sheet selection is saved in the leave register. Older grids can still have an empty leave field.
+const recordedResearchLeave = (teacher, leaves) => {
+  const matching = leaves.filter(record => record.type &&
+    (record.teacherId != null ? String(record.teacherId) === String(teacher.id)
+      : exportName(record) === exportName(teacher) && (!record.subject || record.subject === teacher.subject))
+    && (!record.grade || record.grade === teacher.grade));
+  return (matching.find(record => record.source === 'grid') || matching[0])?.type || '';
+};
 /**
  * 四个页签的导出都以「当前导出样例己戌内的全量教师名单」为准（用户 11-12 裁决，
  * 推翻了此前「只导出对应记录」的旧规则）：有记录的教师显示记录内容与状态，
@@ -949,8 +957,9 @@ export function buildAttendanceExportGrid({
       const meta = teacherMeta?.[String(teacher.id)] || {};
       /* 行内填写的请假类型优先；没填过才回退到请假页记录。
          没填就留空，不再写「无」（用户 11-15 裁决：空白代表没有请假）。 */
+      const recordedLeave = type === 'research' ? recordedResearchLeave(teacher, activeLeaves) : '';
       const leaveValue = seatLeaveByTeacher?.get(String(teacher.id))
-        ?? (gridLeave.value || (gridLeave.touched ? '' : leaveText));
+        ?? (recordedLeave || gridLeave.value || (gridLeave.touched ? '' : leaveText));
       const remarkValue = gridRemark.value || meta.remark || teacher.remark || teacher.note || '';
       const onLeave = !!leaveValue;
       const statusOf = {
@@ -1005,7 +1014,8 @@ export function buildAttendanceExportGrid({
         return !grade || recordGrade === String(grade);
       });
       const gridLeave = gridCell(teacher, 'leave');
-      const leaveValue = gridLeave.value || (gridLeave.touched ? ''
+      const recordedLeave = type === 'research' ? recordedResearchLeave(teacher, activeLeaves) : '';
+      const leaveValue = recordedLeave || gridLeave.value || (gridLeave.touched ? ''
         : leaves.map(item => item.type || '请假').join('；'));
       const onLeave = !!leaveValue;
       const statusOf = {
