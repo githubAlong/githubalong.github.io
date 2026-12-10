@@ -2266,15 +2266,25 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     const isWorksheet=type==='seat'||type==='class'||type==='research';
     const dirtyKeys = sheetDirtyKeys(type);
     const confirmedRows = new Map((result?.rows || []).map(entry=>[sheetRowKey(entry),entry]));
+    /* 教研表名单跟着编辑态走（用户 12-10 要求）：默认只列已勾了教研/请假的人，
+       点「编辑」摊开全年级名单方便逐个勾，点「确定」后又收回只看已勾选的。 */
+    const researchAll = type === 'research' && isTopEditOpen('research');
+    const researchMarked = entry => {
+      const state = entry.state || {};
+      const mark = state.researchStatus || state.research;
+      return mark === 'y' || mark === 'n' || !!state.leave
+        || !!String(entry.remark || state.remark || '').trim();
+    };
     const entries = type==='roster' ? visibleRoster().map(teacher=>({teacher}))
-      /* 上课表/教研表的名单和坐班表一样全：没登记的人就是几格空白，
-         不能因为「这条表还没记录」把整张表收成空（用户 11-22 要求三张表一模一样）。
+      /* 上课表的名单和坐班表一样全：没登记的人就是几格空白，
+         不能因为「这条表还没记录」把整张表收成空（用户 11-22 要求）。
          只改这份显示名单，确认生成与导出仍走 worksheetEntries 的已登记口径。 */
       : worksheetEntries(type,isEditing(type),true).map(entry=>{
           const saved=confirmedRows.get(sheetRowKey(entry));
           return saved ? {...saved,state:{...saved.state,leave:entry.state.leave,leave_time:entry.state.leave_time}} : entry;
         })
-        .filter(({teacher})=>matchesSheetFilter(teacher));
+        .filter(({teacher})=>matchesSheetFilter(teacher))
+        .filter(entry=>type !== 'research' || researchAll || researchMarked(entry));
     const listedTeachers=entries.map(({teacher})=>teacher);
     /* 教研表只留教研与请假两列（2026-12-10 用户要求）：
        坐班/上课/听课是别的表的账，教研表里不再重复展示。 */
@@ -2403,7 +2413,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       leave:['请假教师',state=>!!state.leave],
     };
     const summaryItems = [
-      ['当前筛选教师',listedTeachers.length],
+      [type === 'research' && !researchAll ? '已登记教师' : '当前筛选教师', listedTeachers.length],
       ...(activeStateKeys||[]).map(key=>{
         const [label,match]=kpiOf[key];
         return [label,currentStates.filter(match).length];
@@ -2426,7 +2436,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     topMeta = (type==='roster'?'':esc(date)+' · ')+esc(subject||'全部学科')+' · '+listedTeachers.length+' 位教师';
     return summaryStrip
       +'<div class="aprd-table-wrap"><table><thead><tr>'+columns.map(column=>'<th>'+column+'</th>').join('')
-      +'</tr></thead><tbody>'+(rows||'<tr><td colspan="'+columns.length+'" class="aprd-empty">当前筛选下暂无在岗教师</td></tr>')+'</tbody></table></div>';
+      +'</tr></thead><tbody>'+(rows||'<tr><td colspan="'+columns.length+'" class="aprd-empty">'
+        +(type==='research'&&!researchAll?'还没有登记教研或请假，点「编辑」即可录入':'当前筛选下暂无在岗教师')+'</td></tr>')+'</tbody></table></div>';
   };
   /* 用户 12-10：请假时间列改成「主文本 + 时长小字」两行展示，导出格式不变。 */
   const leaveTimeHtml = text => {
@@ -3090,10 +3101,17 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if (!allGradeView.data) return '<div class="aprd-empty" role="status">正在加载全年级…</div>';
     const {headers,rows:loadedRows,recordIds,missingStatusRows,editTeacherIds} = allGradeView.data;
     const editRows=canEditDailyRows(tab) && isTopEditOpen(tab);
-    const rows=tab==='class' && !editRows ? classSheetSelectedRows(headers,loadedRows) : loadedRows;
+    /* 教研表全年级视图同样只列已勾选的人（用户 12-10 要求）：编辑时才摊开全名单。 */
+    const rows=tab==='class' && !editRows ? classSheetSelectedRows(headers,loadedRows)
+      : tab==='research' && !editRows ? loadedRows.filter(row=>{
+          const at=header=>{const i=headers.indexOf(header);return i<0?'':String(row[i]??'').trim();};
+          return !!at('教研') || !!at('请假') || !!at('备注');
+        })
+      : loadedRows;
     const visibleColumns=headers.map((header,index)=>({header,index})).filter(({header})=>
       !['seat','class','research','leave'].includes(tab) || !LEAVE_DETAIL_HEADERS.has(header) || (tab==='leave' && header==='请假时间'));
-    const metrics = tab==='class' ? [] : [[tab==='leave'?'请假记录':'当前筛选教师',rows.length]];
+    const metrics = tab==='class' ? []
+      : [[tab==='leave'?'请假记录':tab==='research'&&!editRows?'已登记教师':'当前筛选教师',rows.length]];
     if(tab==='class' && viewPeriod!=='day')classSheetCounts(headers,rows).forEach((value,index)=>metrics.push([CLASS_SHEET_COLUMNS[index]+'教师',value]));
     if (viewPeriod==='day' && TYPE[tab]) {
       /* 用户 12-10：全年级视图同样要跟勾选联动 —— 草稿按当前节次先换算成
@@ -3160,7 +3178,8 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
             +'<button type="button" class="aprd-op danger" data-delete-leave="'+escAttr(recordIds[i])+'">删除</button></div>';
         return '<tr>'+cells+(editRows?'<td>'+action+'</td>':'')+'</tr>';
       }).join('')
-        : '<tr><td class="aprd-empty" colspan="'+(visibleColumns.length+Number(editRows))+'">当前筛选下没有记录</td></tr>')
+        : '<tr><td class="aprd-empty" colspan="'+(visibleColumns.length+Number(editRows))+'">'
+          +(tab==='research'&&!editRows?'还没有登记教研或请假，点「编辑」即可录入':'当前筛选下没有记录')+'</td></tr>')
       +'</tbody></table></div>';
   };
   const renderPage = () => {
