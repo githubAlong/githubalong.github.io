@@ -3280,8 +3280,17 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       if(generating || !isTopEditOpen(tab))return;
       const teacher=findTeacher(button.dataset.resetAttendanceRow);
       if(!teacher)return;
+      let hadDraft=false;
       for(const [key,entry] of pendingMarks) {
-        if(String(entry.teacher.id)===String(teacher.id) && entry.selectedDate===date)pendingMarks.delete(key);
+        if(String(entry.teacher.id)===String(teacher.id) && entry.selectedDate===date){pendingMarks.delete(key);hadDraft=true;}
+      }
+      /* 这一行没有未保存的修改时，「重置」以前什么都不发生，看起来像按钮坏了；
+         改成把本节已登记的状态和备注暂存为清空，点「完成编辑」才真正保存，点「取消」可撤销。 */
+      if(!hadDraft && !pendingRowLeaves.has(String(teacher.id))){
+        stageMark(teacher,period,{mark:'u',remark:''});
+        paint();
+        toast(teacher.name+'：本节状态与备注已清空，点「完成编辑」保存','ok');
+        return;
       }
       const originalLeaves=pendingRowLeaves.get(String(teacher.id));
       if(originalLeaves){
