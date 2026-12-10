@@ -5,6 +5,7 @@ import { NOTE_STATES, noteStatus, searchNotes, quickNote } from './sticky-notes-
 export async function renderStickyNotes(root) {
   let rows = [], query = '', mobileState = 'todo';
   const busy = new Set();
+  let draggedId = '';
   root.innerHTML = `<section class="sticky-page">
     <header class="sticky-header"><div><h1>便签</h1><p>生活里的小事，想到就记下来。</p></div><span class="sticky-save-state" role="status">已就绪</span></header>
     <form class="sticky-search" role="search"><label for="sticky-query">搜索全部便签</label>
@@ -48,12 +49,13 @@ export async function renderStickyNotes(root) {
     return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
   }
   function paint() {
+    clearDrag();
     const found = searchNotes(rows, query);
     page.querySelector('.sticky-result').textContent = query ? `找到 ${found.length} 条相关便签` : `共 ${rows.length} 条便签`;
     page.querySelector('.sticky-mobile-tabs').innerHTML = NOTE_STATES.map(state => `<button type="button" role="tab" aria-selected="${mobileState === state.value}" data-note-tab="${state.value}">${state.label}<span>${found.filter(note => noteStatus(note) === state.value).length}</span></button>`).join('');
     board.innerHTML = NOTE_STATES.map(state => {
       const notes = found.filter(note => noteStatus(note) === state.value);
-      return `<section class="sticky-column ${state.value}" data-note-column="${state.value}" data-mobile-active="${mobileState === state.value}" aria-label="${state.label}"><h2><i></i>${state.label}<span>${notes.length}</span></h2><div class="sticky-cards">${notes.length ? notes.map(note => `<article class="sticky-card ${state.value}" data-note-id="${esc(note.id)}">
+      return `<section class="sticky-column ${state.value}" data-note-column="${state.value}" data-mobile-active="${mobileState === state.value}" aria-label="${state.label}"><h2><i></i>${state.label}<span>${notes.length}</span></h2><div class="sticky-cards">${notes.length ? notes.map(note => `<article class="sticky-card ${state.value}" data-note-id="${esc(note.id)}" draggable="${!busy.has(String(note.id))}">
         <div class="sticky-card-head">${state.value === 'done' ? '<span class="sticky-done-icon" aria-label="已完成">' + icon('check', 16) + '</span>' : ''}<h3>${highlight(note.title)}</h3><details class="sticky-menu"><summary aria-label="更多操作">${icon('more', 18)}</summary><div><button type="button" data-note-edit="${esc(note.id)}">编辑</button><button type="button" data-note-delete="${esc(note.id)}">删除</button></div></details></div>
         ${note.content ? `<p class="sticky-card-content">${highlight(note.content)}</p>` : ''}<div class="sticky-card-footer"><time datetime="${esc(note.created_at || '')}">${esc(timestamp(note.created_at))}</time><label class="sr-only" for="sticky-state-${esc(note.id)}">${esc(note.title)}的状态</label><select id="sticky-state-${esc(note.id)}" data-note-state="${esc(note.id)}" ${busy.has(String(note.id)) ? 'disabled' : ''}>${NOTE_STATES.map(option => `<option value="${option.value}" ${state.value === option.value ? 'selected' : ''}>${option.label}</option>`).join('')}</select></div>
       </article>`).join('') : `<p class="sticky-empty">${query ? '没有匹配的便签' : state.value === 'todo' ? '想到什么，在上方记下来' : state.value === 'doing' ? '开始处理后，将便签移到这里' : '完成的小事，会收在这里'}</p>`}</div></section>`;
@@ -102,6 +104,47 @@ export async function renderStickyNotes(root) {
   }
   page.querySelector('.sticky-search').onsubmit = event => { event.preventDefault(); query = search.value.trim(); paint(); };
   page.querySelector('#sticky-reset').onclick = () => { search.value = ''; query = ''; paint(); search.focus(); };
+  function clearDrag() {
+    draggedId = '';
+    board.querySelector('.sticky-dragging')?.classList.remove('sticky-dragging');
+    board.querySelector('.sticky-drop-target')?.classList.remove('sticky-drop-target');
+  }
+  board.ondragstart = event => {
+    const card = event.target.closest('[data-note-id]');
+    if (!card?.draggable || !event.dataTransfer) return;
+    draggedId = card.dataset.noteId;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', draggedId);
+    card.classList.add('sticky-dragging');
+  };
+  board.ondragover = event => {
+    if (!draggedId) return;
+    const column = event.target.closest('[data-note-column]');
+    const note = rows.find(item => String(item.id) === draggedId);
+    const target = column && note && column.dataset.noteColumn !== noteStatus(note) ? column : null;
+    const previous = board.querySelector('.sticky-drop-target');
+    if (previous !== target) {
+      previous?.classList.remove('sticky-drop-target');
+      target?.classList.add('sticky-drop-target');
+    }
+    if (!target) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  };
+  board.ondragleave = event => {
+    const column = event.target.closest('.sticky-drop-target');
+    if (column && !column.contains(event.relatedTarget)) column.classList.remove('sticky-drop-target');
+  };
+  board.ondrop = event => {
+    const column = event.target.closest('[data-note-column]');
+    if (!column || !draggedId) return;
+    event.preventDefault();
+    const id = draggedId;
+    clearDrag();
+    changeState(id, column.dataset.noteColumn);
+  };
+  board.ondragend = clearDrag;
+
   input.oninput = () => { create.disabled = !input.value.trim(); };
   const addNote = async () => {
     if (create.disabled) return;

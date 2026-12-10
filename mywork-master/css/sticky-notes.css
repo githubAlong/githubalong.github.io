@@ -37,6 +37,9 @@
 .sticky-column h2>span{padding:1px 8px;border-radius:99px;background:color-mix(in srgb,var(--text) 7%,transparent);font-size:12px;font-weight:500}
 .sticky-cards{display:flex;flex-direction:column;gap:12px}
 .sticky-card{position:relative;min-width:0;border:1px solid var(--line);border-radius:10px;padding:16px;background:var(--card);box-shadow:0 2px 4px rgba(25,45,75,.025)}
+.sticky-card[draggable="true"]{cursor:grab}
+.sticky-card.sticky-dragging{opacity:.45;cursor:grabbing}
+.sticky-column.sticky-drop-target{outline:2px solid var(--primary);outline-offset:-2px}
 .sticky-card-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .sticky-card h3{flex:1;min-width:0;margin:0;color:var(--text);font-size:16px;font-weight:750;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
 .sticky-card.done h3{color:var(--text-2);text-decoration:line-through;text-decoration-thickness:1px}
