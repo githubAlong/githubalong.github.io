@@ -15,7 +15,7 @@ import {
   nextTriState, activeLeavesFor, deriveRosterState,
   matchesAttendancePeriod, deriveTableGridState, updateTeacherGrid, mergeTeacherGridRows, matchesGridTeacher, paginateExportGrid,
   splitAttendanceExportGrid, resolveSingleGridState, dailySummaryWithSnapshot, summaryCorrectionTime,
-  CLASS_SHEET_COLUMNS, classSheetCounts, SUMMARY_COUNT_FIELDS, attendanceSummaryTotals, attendanceSummaryMonthBounds, summarizeAttendanceMonth,
+  CLASS_SHEET_COLUMNS, classSheetCounts, classSheetSelectedRows, classSheetStats, SUMMARY_COUNT_FIELDS, attendanceSummaryTotals, attendanceSummaryMonthBounds, summarizeAttendanceMonth,
   updateAttendanceSummaryRow, importAttendanceSummary, leaveDayParts,
   normalizeLeaveTime, formatLeaveRange,
 } from './attendance-prd-domain.mjs';
@@ -140,7 +140,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   let viewPeriod = 'day', summaryMonth = date.slice(0,7), viewYear = date.slice(0,4);
   const viewPeriodFieldIds = {day:'aprd-date',month:'aprd-summary-month',year:'aprd-view-year'};
   let monthly = null, rangeState = null, allGradeView = null, dailyView = null;
-  const allGradeCache = { cache:new Map(), allGradeView:true };
+  const allGradeCache = { cache:new Map(), allGradeView:true, includeUncheckedClassRows:true };
   const isAllGradeSheet = () => allGrades && tab!=='roster';
   const usesExportGrid = () => isAllGradeSheet() || tab==='class';
   const summaryDrafts = new Map();
@@ -1927,14 +1927,23 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         missingStatusRows.push(...rows.map(row=>Boolean(stored) && statuses.every(index=>!row[index] || row[index]==='未登记')));
       }
     }
-    if(parts.length===1 && range==='day')return {fileBase,watermark,grid:parts[0],missingStatusRows,editTeacherIds};
+    if(parts.length===1 && range==='day'){
+      let grid=parts[0];
+      if(type==='class' && !session.includeUncheckedClassRows){
+        const {headings,headers,rows}=splitAttendanceExportGrid(grid);
+        const selected=classSheetSelectedRows(headers,rows);
+        grid=[...headings.slice(0,2).map(line=>[line]),[classSheetStats(headers,selected)],headers,...selected];
+      }
+      return {fileBase,watermark,grid,missingStatusRows,editTeacherIds};
+    }
     const sections=parts.map(splitAttendanceExportGrid);
     const headers=sections.find(section=>section.rows.length)?.headers||sections[0]?.headers
       || (type==='class'?['序号','归属部门','归属年级','姓名','学科',...CLASS_SHEET_COLUMNS,...(range==='day'?['备注']:[])]:['序号','姓名']);
-    const rows=sections.flatMap(section=>section.rows.map(row=>headers.map(header=>row[section.headers.indexOf(header)]??'')));
+    const merged=sections.flatMap(section=>section.rows.map(row=>headers.map(header=>row[section.headers.indexOf(header)]??'')));
+    const rows=type==='class' && !session.includeUncheckedClassRows
+      ? classSheetSelectedRows(headers,merged) : merged;
     rows.forEach((row,index)=>{row[0]=index+1;});
-    const counts=type==='class' ? classSheetCounts(headers,rows) : null;
-    const stats=counts ? CLASS_SHEET_COLUMNS.map((column,index)=>column+' '+counts[index]+' 人').join(' · ') : '共 '+rows.length+' 人';
+    const stats=type==='class' ? classSheetStats(headers,rows) : '共 '+rows.length+' 人';
     return {fileBase,watermark,missingStatusRows,editTeacherIds,grid:[[title],[range==='day'?start:start+' 至 '+end],[stats],headers,...rows]};
   };
   const exportDialogHtml = () => {
@@ -3059,8 +3068,9 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     if (allGradeView.error) return '<div class="aprd-empty" role="alert">'+esc(allGradeView.error)
       +' <button type="button" class="aprd-op" data-all-grade-retry>重新加载</button></div>';
     if (!allGradeView.data) return '<div class="aprd-empty" role="status">正在加载全年级…</div>';
-    const {headers,rows,recordIds,missingStatusRows,editTeacherIds} = allGradeView.data;
+    const {headers,rows:loadedRows,recordIds,missingStatusRows,editTeacherIds} = allGradeView.data;
     const editRows=canEditDailyRows(tab) && isTopEditOpen(tab);
+    const rows=tab==='class' && !editRows ? classSheetSelectedRows(headers,loadedRows) : loadedRows;
     const visibleColumns=headers.map((header,index)=>({header,index})).filter(({header})=>
       !['seat','class','research','leave'].includes(tab) || !LEAVE_DETAIL_HEADERS.has(header) || (tab==='leave' && header==='请假时间'));
     const metrics = tab==='class' ? [] : [[tab==='leave'?'请假记录':'当前筛选教师',rows.length]];
@@ -3091,7 +3101,10 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         },0)]);
       }
     }
-    return '<div class="aprd-kpis aprd-grid-summary">'+metrics.map(([label,value])=>
+    const visibleMetrics=tab==='class'
+      ? metrics.filter(([label,value])=>value>0 || !['听课教师','请假教师'].includes(label))
+      : metrics;
+    return '<div class="aprd-kpis aprd-grid-summary">'+visibleMetrics.map(([label,value])=>
       '<div class="aprd-kpi"><b>'+value+'</b><span>'+esc(label)+'</span></div>').join('')+'</div>'
       +'<div class="aprd-table-wrap"><table aria-label="全年级考勤"><thead><tr>'
       +visibleColumns.map(({header})=>'<th scope="col">'+esc(header)+'</th>').join('')+(editRows?'<th>操作</th>':'')+'</tr></thead><tbody>'

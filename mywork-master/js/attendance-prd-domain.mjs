@@ -827,11 +827,26 @@ export function paginateExportGrid(grid, rowsPerPage = 18) {
 }
 
 export const CLASS_SHEET_COLUMNS = Object.freeze(['上课','听课','请假']);
+const classSheetCellCounts = (column, value) => column === '请假'
+  ? Boolean(value) : value === '✓' || Number(value) > 0;
+
 export function classSheetCounts(headers, rows) {
   return CLASS_SHEET_COLUMNS.map(column => {
     const index = headers.indexOf(column);
-    return rows.filter(row => column === '请假' ? Boolean(row[index]) : row[index] === '✓' || Number(row[index]) > 0).length;
+    return rows.filter(row => classSheetCellCounts(column,row[index])).length;
   });
+}
+
+export function classSheetSelectedRows(headers, rows) {
+  const columns = CLASS_SHEET_COLUMNS.map(column => [column,headers.indexOf(column)]);
+  return rows.filter(row => columns.some(([column,index]) => classSheetCellCounts(column,row[index])))
+    .map((row,index) => [index+1,...row.slice(1)]);
+}
+
+export function classSheetStats(headers, rows) {
+  const counts = classSheetCounts(headers,rows);
+  return CLASS_SHEET_COLUMNS.flatMap((column,index) =>
+    index===0 || counts[index]>0 ? [column+' '+counts[index]+' 人'] : []).join(' · ');
 }
 
 const EXPORT_HEADERS = Object.freeze({
