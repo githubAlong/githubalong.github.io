@@ -2198,9 +2198,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   let topMeta = '';
   const tabCornerHtml = (importAction, count) => (importAction
     ? '<button type="button" class="aprd-op aprd-always-on" '+importAction+'>↑ 导入</button>' : '') + exportMenuHtml(count);
-  const attendanceRowStart = missing => missing
-    ? '<tr class="aprd-missing-status" title="已确认生成，尚未填写考勤状态">'
-    : '<tr>';
+  /* 用户 12-10：去掉「未勾选就整行标红」的提示逻辑，表格行一律常规样式。 */
   const rosterHtml = (type = 'roster') => {
     const result = isEditing(type) ? null : confirmedResult(type);
     /* 「编辑」按钮去掉后（用户 11-25），坐班/上课/教研不再分查看态和编辑态：
@@ -2310,9 +2308,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         if (key === 'research') return '<td>'+mark('research',research)+'</td>';
         return '<td>'+mark(key,shown[key])+'</td>';
       }).join('');
-      const missing = Boolean(result) && !shown.leave
-        && ![shown.sit,shown.class,listen,research].some(value=>value==='y' || value==='n');
-      return attendanceRowStart(missing)+'<td class="aprd-serial">'+(index+1)+'</td><td>'+esc(department||deptOf(teacher))+'</td><td>'+esc(teacher.grade||grade)+'</td>'
+      return '<tr><td class="aprd-serial">'+(index+1)+'</td><td>'+esc(department||deptOf(teacher))+'</td><td>'+esc(teacher.grade||grade)+'</td>'
         +'<td class="aprd-name">'+esc(teacher.name)+(dirtyKeys.has(sheetRowKey({teacher}))?'<span class="aprd-dirty">已修改</span>':'')+'</td><td>'+esc(teacher.subject||'')+'</td>'
         +stateCells+'<td>'+remark+'</td>'
         +(hideActionsCol?'':'<td>'+actionsOf(teacher)+'</td>')+'</tr>';
@@ -2991,7 +2987,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         }).join('');
         const action=tab!=='leave' ? resetAttendanceButton(teacher)
           : '<button type="button" class="aprd-op" data-edit-leave="'+escAttr(recordIds[i])+'">编辑</button>';
-        return attendanceRowStart(missingStatusRows?.[i])+cells+(editRows?'<td>'+action+'</td>':'')+'</tr>';
+        return '<tr>'+cells+(editRows?'<td>'+action+'</td>':'')+'</tr>';
       }).join('')
         : '<tr><td class="aprd-empty" colspan="'+(visibleColumns.length+Number(editRows))+'">当前筛选下没有记录</td></tr>')
       +'</tbody></table></div>';

@@ -713,8 +713,7 @@
 .aprd-unified .aprd-filter-row {
   display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;
 }
-.aprd-unified .aprd-table-wrap tr.aprd-missing-status > td {background:#fff1f0}
-.aprd-unified .aprd-table-wrap tr.aprd-missing-status > .aprd-name {color:#b42318;font-weight:700}
+/* 用户 12-10：取消「未勾选的人整行标红」，不再区分缺状态的行。 */
 .aprd-unified .aprd-ctrl-filters label,
 .aprd-unified .aprd-summary-period label {
   display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#60738d;white-space:nowrap;
