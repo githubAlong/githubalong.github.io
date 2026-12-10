@@ -8,6 +8,7 @@ import { dayTimeRange, sameGrade } from './attendance-day-periods.mjs';
 import { parseRosterFile, parseRosterText } from './roster-batch.mjs';
 import { readXlsx, readDelimited } from './xlsx-lite.js';
 import { ROSTER_SUBJECTS } from './roster-structure.mjs';
+import { subjectRank } from './att-parse.js';
 import { keeperForDailySlot, normalizeTeacherName, normalizeSubject } from './attendance-domain.mjs';
 import {
   DEFAULT_PERIODS, LEAVE_TYPES, ATTENDANCE_COLUMNS, buildAttendanceExportGrid, calculateLeaveDuration, formatLeaveDuration,
@@ -18,6 +19,20 @@ import {
   updateAttendanceSummaryRow, importAttendanceSummary, leaveDayParts,
   normalizeLeaveTime,
 } from './attendance-prd-domain.mjs';
+
+/* 学科下拉/候选统一按纸表顺序排：语文 数学 英语 物理 化学 生物 历史 政治 地理 体育 美术 音乐 …
+   项目里 att-parse.js 的 SUBJECT_ORDER 已经是这套顺序，直接复用；表外学科（如信息技术）落到后面。 */
+const SUBJECT_ALIAS_RANK = {
+  '信息技术': 12, '通用技术': 13, '心理健康': 14,
+  '劳动技术': 15, '综合实践': 16, '科学': 17,
+};
+const subjectSortRank = value => {
+  const text = String(value || '').trim();
+  const rank = subjectRank(text);
+  return rank < 99 ? rank : (SUBJECT_ALIAS_RANK[text] ?? 99);
+};
+const bySubjectOrder = (a, b) => subjectSortRank(a) - subjectSortRank(b)
+  || String(a).localeCompare(String(b), 'zh-Hans-CN');
 
 const TABS = [
   ['roster','花名册'],['seat','坐班表'],['class','上课表'],
@@ -838,12 +853,12 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const subjectList = () => [...new Set((Array.isArray(prefs.subjectLists?.[grade]) ? prefs.subjectLists[grade] : [])
     .map(item => String(item || '').trim()).filter(Boolean))];
   const teacherSubjects = () => [...new Set([...subjectList(),...orgSubjects,
-    ...[...teachers, ...(tab === 'leave' ? leaveRecords : [])].map(item => String(item.subject || '').trim())].filter(Boolean))].sort();
+    ...[...teachers, ...(tab === 'leave' ? leaveRecords : [])].map(item => String(item.subject || '').trim())].filter(Boolean))].sort(bySubjectOrder);
   const subjectFilterHtml = () => {
     const scope = (tab==='roster' ? rosterScope() : allGrades ? rosterTeachers.filter(isOnDuty) : teachers).filter(t=>!department || deptOf(t)===department);
     const counts = new Map();
     for(const t of scope){const name=t.subject || '未填学科';counts.set(name,(counts.get(name)||0)+1);}
-    const subjects=[...new Set([...counts.keys(),...teacherSubjects(),subject].filter(Boolean))].sort();
+    const subjects=[...new Set([...counts.keys(),...teacherSubjects(),subject].filter(Boolean))].sort(bySubjectOrder);
     const countLabel=count=>tab==='roster'||count===undefined?'':'（'+count+'）';
     return '<label>学科 <select id="aprd-subject"><option value="">全部学科'+countLabel(scope.length)+'</option>'
       +subjects.map(item=>'<option value="'+esc(item)+'" '+(subject===item?'selected':'')+'>'+esc(item)+countLabel(counts.get(item))+'</option>').join('')
@@ -886,7 +901,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
         +'<label>入职时间<input type="date" name="hireDate" value="'+DEFAULT_HIRE_DATE+'"></label>'
         +textField('手机号','phone','输入手机号','maxlength="20"')
         +noteField+datalist('aprd-create-departments',deptNames)+datalist('aprd-create-grades',grades)
-        +datalist('aprd-create-subjects',[...new Set([...teacherSubjects(),...ROSTER_SUBJECTS])]);
+        +datalist('aprd-create-subjects',[...new Set([...teacherSubjects(),...ROSTER_SUBJECTS])].sort(bySubjectOrder));
     };
     const selectKind = next => {
       if(saving||next===kind)return;
@@ -2726,7 +2741,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
   const openAddRecord = () => {
     const type = tab;
     const key = type === 'seat' ? 'sit' : type === 'class' ? 'class' : 'research';
-    const subjectOptions = [...new Set([...teacherSubjects(), ...ROSTER_SUBJECTS])].map(value => ({ value }));
+    const subjectOptions = [...new Set([...teacherSubjects(), ...ROSTER_SUBJECTS])].sort(bySubjectOrder).map(value => ({ value }));
     openEditor(ADD_ACTIONS[type][1] + ' · ' + grade, [
       { key: 'name', label: '教师姓名', required: true },
       { key: 'subject', label: '科目', type: 'combo', options: subjectOptions },
@@ -3463,7 +3478,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
     root.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
       const t=(tab==='roster'?rosterScope():allTeachers).find(x=>String(x.id)===b.dataset.edit);if(!t)return;
       /* 候选统一用下拉：与新增教师一致，避免浏览器自带候选浮层各弹各的。 */
-      const subjectOptions=[...new Set([...teacherSubjects(),String(t.subject||'').trim()].filter(Boolean))];
+      const subjectOptions=[...new Set([...teacherSubjects(),String(t.subject||'').trim()].filter(Boolean))].sort(bySubjectOrder);
       const gradeOptions=[...new Set([...grades,String(t.grade||grade).trim()].filter(Boolean))];
       openEditor('编辑教师',[{key:'name',label:'姓名',required:true},{key:'subject',label:'学科',type:'select',required:true,options:subjectOptions.map(value=>({value,label:value}))},{key:'grade',label:'归属年级',type:'select',required:true,options:gradeOptions.map(value=>({value,label:value}))},{key:'department',label:'归属部门'},{key:'duty',label:'在职状态',type:'select',required:true,options:[{value:'1',label:'在职'},{value:'rest',label:'休假'},{value:'left',label:'离职'},{value:'0',label:'停用'}]},{key:'hireDate',label:'入职时间',type:'date'},{key:'phone',label:'手机号'},{key:'remark',label:'备注'}],{name:t.name,subject:t.subject,grade:t.grade||grade,department:deptOf(t),duty:isOnDuty(t)?(prefs.teacherMeta?.[String(t.id)]?.employmentStatus==='休假'?'rest':'1'):(prefs.teacherMeta?.[String(t.id)]?.employmentStatus==='离职'?'left':'0'),hireDate:hireDateOf(t),phone:phoneOf(t),remark:noteOf(t)},async d=>{
         const target=String(d.grade||'').trim();if(!target||target.length>12)throw new Error('归属年级必须为1至12字');
