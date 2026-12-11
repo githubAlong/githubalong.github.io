@@ -25,6 +25,16 @@ const COLORS = [
 ];
 const DEFAULT_COLOR_ID = 'mono';
 
+/* 手动输入模式的时间下拉：开始时间给整点/半点，结束时间按开始时间加常见考试时长 */
+const START_CLOCK_STEP = 30;
+const START_CLOCK_OPTIONS = Array.from({ length: (24 * 60) / START_CLOCK_STEP }, (_, i) => i * START_CLOCK_STEP);
+const END_MINUTE_STEPS = [30, 40, 45, 60, 75, 90, 120, 150];
+
+function clockText(minutes) {
+  const total = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
 function format(seconds) {
   const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
   return time.map(value => String(value).padStart(2, '0')).join(':');
@@ -129,16 +139,19 @@ export function mountExamCountdown(container, { policy } = {}) {
             <div class="ecd-panel" id="ecd-manual-panel" role="tabpanel" aria-labelledby="ecd-manual-tab" hidden inert>
               <div class="ecd-fields">
                 <label class="ecd-field ecd-wide">考试科目
-                  <input class="ecd-input" id="ecd-manual-subject" maxlength="16" placeholder="输入科目，例如 数学">
+                  <input class="ecd-input" id="ecd-manual-subject" maxlength="16" list="ecd-subject-options" autocomplete="off" placeholder="输入或点右侧箭头选科目，例如 数学">
                 </label>
                 <label class="ecd-field">开始时间
-                  <input class="ecd-input" id="ecd-exam-start" inputmode="numeric" maxlength="5" placeholder="09:00" aria-describedby="ecd-clock-format">
+                  <input class="ecd-input" id="ecd-exam-start" inputmode="numeric" maxlength="5" list="ecd-start-options" autocomplete="off" placeholder="09:00" aria-describedby="ecd-clock-format">
                 </label>
                 <label class="ecd-field">结束时间
-                  <input class="ecd-input" id="ecd-exam-end" inputmode="numeric" maxlength="5" placeholder="10:20" aria-describedby="ecd-clock-format">
+                  <input class="ecd-input" id="ecd-exam-end" inputmode="numeric" maxlength="5" list="ecd-end-options" autocomplete="off" placeholder="10:20" aria-describedby="ecd-clock-format">
                 </label>
-                <p class="ecd-clock-format ecd-wide" id="ecd-clock-format">使用 24 小时制，例如 14:30。</p>
+                <p class="ecd-clock-format ecd-wide" id="ecd-clock-format">科目可从下拉里挑，也能直接打字；时间按 24 小时制，结束时间下拉会按开始时间列出 +30～150 分钟等常用时长。</p>
               </div>
+              <datalist id="ecd-subject-options"></datalist>
+              <datalist id="ecd-start-options"></datalist>
+              <datalist id="ecd-end-options"></datalist>
             </div>
           </div>
           <section class="ecd-color-settings" aria-labelledby="ecd-color-title">
@@ -243,10 +256,39 @@ export function mountExamCountdown(container, { policy } = {}) {
   const bellSpeak = $('#ecd-bell-text');
   const bellBadge = $('#ecd-bell-badge');
   const bellTest = $('#ecd-bell-test');
+  const subjectDatalist = $('#ecd-subject-options');
+  const startDatalist = $('#ecd-start-options');
+  const endDatalist = $('#ecd-end-options');
 
   manualSubject.value = saved.manualSubject ?? saved.subject ?? '';
   manualStart.value = saved.startTime || '';
   manualEnd.value = saved.endTime || '';
+
+  startDatalist.replaceChildren(...START_CLOCK_OPTIONS.map(minutes => {
+    const option = new Option(clockText(minutes));
+    option.label = minutes % 60 === 0 ? '整点' : '半点';
+    return option;
+  }));
+
+  function syncEndOptions() {
+    const start = timeInMinutes(manualStart.value);
+    if (start === null) {
+      /* 还没填开始时间时，结束时间也给整点/半点，随便挑一个也能用 */
+      endDatalist.replaceChildren(...START_CLOCK_OPTIONS.map(minutes => {
+        const option = new Option(clockText(minutes));
+        option.label = minutes % 60 === 0 ? '整点' : '半点';
+        return option;
+      }));
+      return;
+    }
+    endDatalist.replaceChildren(...END_MINUTE_STEPS.map(step => {
+      const option = document.createElement('option');
+      option.value = clockText(start + step);
+      option.label = `+${step} 分钟`;
+      return option;
+    }));
+  }
+  syncEndOptions();
 
   bellSelect.append(new Option('跟随教师端', ''));
   for (const [id, name] of Object.entries(COUNTDOWN_BELL_NAMES)) bellSelect.append(new Option(name, id));
@@ -491,6 +533,10 @@ export function mountExamCountdown(container, { policy } = {}) {
         : names.find(name => Number.isInteger(activePolicy.subjectDurations[name])) || names[0] || '';
     }
     presetSubject.disabled = !names.length;
+    if (subjectDatalist.children.length !== names.length
+      || names.some((name, index) => subjectDatalist.children[index].value !== name)) {
+      subjectDatalist.replaceChildren(...names.map(name => new Option(name)));
+    }
     updateSlogan();
     applyColor();
     syncBellPanel();
@@ -659,7 +705,8 @@ export function mountExamCountdown(container, { policy } = {}) {
     renderDraft();
   };
   presetSubject.onchange = () => { savePrefs({ presetSubject: presetSubject.value }); renderDraft(); };
-  for (const input of [manualSubject, manualStart, manualEnd]) input.oninput = renderDraft;
+  manualStart.oninput = () => { syncEndOptions(); renderDraft(); };
+  for (const input of [manualSubject, manualEnd]) input.oninput = renderDraft;
   slogan.oninput = () => {
     if (slogan.readOnly) return;
     localSlogan = slogan.value.trim();
