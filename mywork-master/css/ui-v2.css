@@ -182,7 +182,8 @@ html[data-theme] .app > .sidebar .nav-subitem {
   background: transparent;
   box-shadow: none;
 }
-#main:has(> #work-body > .attendance-prd.aprd-unified) {
+#main:has(> #work-body > .attendance-prd.aprd-unified),
+#main:has(> #work-body > .org) {
   margin: 0 auto;
   padding: 20px 26px 28px;
   /* 去掉 2000px 居中上限：2K/2560 屏上它会在六张表左右各压出约 400px 白条，
