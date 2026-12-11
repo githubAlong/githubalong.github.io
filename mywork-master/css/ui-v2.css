@@ -182,6 +182,9 @@ html[data-theme] .app > .sidebar .nav-subitem {
   background: transparent;
   box-shadow: none;
 }
+/* 数据页（学生端小助手各模块）与考勤、基础库同宽：去掉 2000px 上限。
+   首页是卡片宫格，拉满反而每个卡都空，所以首页保留居中。 */
+#main:has(> #materials-body),
 #main:has(> #work-body > .attendance-prd.aprd-unified),
 #main:has(> #work-body > .org) {
   margin: 0 auto;
@@ -678,3 +681,77 @@ html[data-theme] .app > .sidebar .nav-subitem {
 #main .tt-lunch-content { color: var(--text-3); font-size: 12.5px; }
 #main .tt-lunch-content strong { color: var(--text-2); font-weight: 600; }
 #main .tt-lunch-content svg { opacity: .55; }
+
+/* ============ 点名页（学生端 pick）============ */
+.pk { display: flex; flex-direction: column; gap: 14px; }
+
+/* 顶部指标条：一行 4 段，指标 + 右侧操作，替代原来的三张大卡 */
+.pk-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  align-items: center;
+  gap: 0;
+  background: #fff;
+  border: 1px solid #E9EFF9;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(23, 43, 77, .04);
+  padding: 12px 4px;
+}
+.pk-kpi { padding: 2px 22px; min-width: 0; }
+.pk-kpi + .pk-kpi { border-left: 1px solid #EFF3FA; }
+.pk-kpi .pk-k { display: block; font-size: 12px; color: #7D8CA6; letter-spacing: .2px; }
+.pk-kpi b { display: block; font-size: 23px; line-height: 30px; font-weight: 700; color: #1B2A45; font-variant-numeric: tabular-nums; }
+.pk-kpi em { display: block; font-style: normal; font-size: 11.5px; color: #9AA8BE; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-kpi-act { padding-right: 14px; display: flex; gap: 8px; align-items: center; }
+
+/* 名单区 */
+.pk-sec {
+  background: #fff;
+  border: 1px solid #E9EFF9;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(23, 43, 77, .04);
+  padding: 14px 16px 16px;
+}
+.pk-sec-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 0 0 12px; }
+.pk-sec-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: #1B2A45; display: inline-flex; align-items: center; gap: 6px; }
+.pk-sec-head h3 svg { color: #6B7C99; }
+.pk-hint { font-size: 12px; color: #9AA8BE; }
+
+/* 班级卡片网格 */
+.pk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(316px, 1fr)); gap: 12px; }
+.pk-card {
+  border: 1px solid #E9EFF9;
+  border-radius: 11px;
+  padding: 13px 14px 10px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color .16s, box-shadow .16s, transform .16s;
+}
+.pk-card:hover { border-color: #CFE0FB; box-shadow: 0 4px 14px rgba(47, 100, 190, .09); transform: translateY(-1px); }
+.pk-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pk-cls { font-size: 16px; font-weight: 700; color: #1B2A45; letter-spacing: .2px; }
+.pk-cnt { font-size: 12px; font-weight: 600; color: #2F64BE; background: #EEF4FF; border: 1px solid #DFE9FB; border-radius: 999px; padding: 1px 9px; font-variant-numeric: tabular-nums; }
+.pk-card-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: #8A97AD; }
+.pk-dot { width: 6px; height: 6px; border-radius: 50%; background: #D5DDEA; display: inline-block; }
+.pk-dot.on { background: #34B37E; }
+.pk-names {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #66748C;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 22px;
+}
+.pk-card-foot { display: flex; align-items: center; gap: 4px; border-top: 1px solid #F2F5FB; padding-top: 8px; margin-top: 4px; }
+.pk-card-foot .btn { padding: 3px 9px; height: 26px; font-size: 12px; }
+.pk-del { margin-left: auto; border: 0; background: none; color: #C9595E; font-size: 12px; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+.pk-del:hover { background: #FDEEEF; }
+@media (max-width: 1100px) {
+  .pk-bar { grid-template-columns: 1fr 1fr; row-gap: 10px; }
+  .pk-kpi:nth-child(3) { border-left: 0; }
+  .pk-kpi-act { grid-column: 1 / -1; padding-left: 22px; }
+}

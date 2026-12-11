@@ -2791,37 +2791,44 @@ async function renderStudentModule(box, key) {
     /* —— 点名 —— */
     const clsLabelR = makeClsLabeler(rosters);
     const totalNames = rosters.reduce((s, r) => s + (parseNames(r.names).length || Number(r.count) || 0), 0);
+    const openRoll = rollSess.filter((s) => s.status === 'open').length;
     inner.innerHTML = `
-      <div class="rp-stats mod-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
-        <div class="card card-pad"><div class="tiny muted">可点班级</div>
-          <div style="font-size:24px;font-weight:700">${rosters.length}</div>
-          <div class="tiny muted">${rosters.slice(0, 2).map((r) => esc(clsShort(r.grade, r.class_name))).join('、') || '没有名单也能按号码点'}</div></div>
-        <div class="card card-pad"><div class="tiny muted">名单人数</div>
-          <div style="font-size:24px;font-weight:700">${totalNames}</div>
-          <div class="tiny muted">没名单就只能按号码</div></div>
-        <div class="card card-pad"><div class="tiny muted">进行中的签到</div>
-          <div style="font-size:24px;font-weight:700">${rollSess.filter((s) => s.status === 'open').length}</div>
-          <div class="tiny muted">点名不需要签到</div></div>
-      </div>
-      <div class="row wrap" style="gap:8px;margin:16px 0 10px">
-        <button class="btn primary sm" id="pk-try">${icon('dice', 15)} 在这里试点一次</button>
-        <button class="btn ghost sm" id="pk-ros">${icon('users', 15)} 管理班级名单</button>
-      </div>
-      <div class="card card-pad">
-        <div class="card-title">${icon('users', 16)} 班级名单</div>
-        <div class="tiny muted" style="margin:6px 0 10px">名单只影响「按名单名字点」这一个选项。没有名单，学生页照样能按 1~50 号点。</div>
-        ${rosters.length ? `<div class="pb-list">${rosters.map((r) => {
+      <section class="pk">
+        <div class="pk-bar">
+          <div class="pk-kpi"><span class="pk-k">可点班级</span><b>${rosters.length}</b><em>有名单的班</em></div>
+          <div class="pk-kpi"><span class="pk-k">名单人数</span><b>${totalNames}</b><em>姓名合计</em></div>
+          <div class="pk-kpi"><span class="pk-k">进行中签到</span><b>${openRoll}</b><em>点名本身不用签到</em></div>
+          <div class="pk-kpi pk-kpi-act">
+            <button class="btn primary sm" id="pk-try">${icon('dice', 15)} 试点一次</button>
+            <button class="btn ghost sm" id="pk-ros">${icon('users', 15)} 管理名单</button>
+          </div>
+        </div>
+        <div class="pk-sec">
+          <div class="pk-sec-head">
+            <h3>${icon('users', 16)} 班级名单</h3>
+            <span class="pk-hint">名单只影响「按名字点」；没有名单，学生页照样能按 1~50 号点。</span>
+          </div>
+          ${rosters.length ? `<div class="pk-grid">${rosters.map((r) => {
       const n = parseNames(r.names);
-      return `<div class="pb-row ros-row">
-            <span class="chip blue">${esc(clsLabelR(r.grade, r.class_name))}</span>
-            <span class="pb-text">${n.length ? `${n.length} 个名字` : `未导入姓名（按号码点 ${r.count || 40} 人）`}</span>
-            <span class="tiny muted ros-preview" data-names="${esc(n.join('、'))}"><span class="ros-names"></span><span class="ros-more"></span></span>
-            <button class="btn ghost sm" data-ros-view="${r.id}">查看</button>
-            <button class="btn ghost sm" data-ros-edit="${r.id}">修改</button>
-            <button class="btn ghost sm" data-ros-del="${r.id}" style="color:#d64545">删除</button>
-          </div>`;
-    }).join('')}</div>` : '<div class="empty" style="padding:16px">还没有班级名单</div>'}
-      </div>`;
+      const cap = Number(r.count) || 40;
+      const brief = n.length ? n.slice(0, 9).join('、') + (n.length > 9 ? ' 等' : '') : '';
+      return `<article class="pk-card">
+              <div class="pk-card-top">
+                <span class="pk-cls">${esc(clsLabelR(r.grade, r.class_name))}</span>
+                <span class="pk-cnt">${n.length ? `${n.length} 人` : `${cap} 号`}</span>
+              </div>
+              <div class="pk-card-tag">${n.length ? '<i class="pk-dot on"></i>已导入姓名' : '<i class="pk-dot"></i>未导入姓名'}</div>
+              <p class="pk-names">${n.length ? esc(brief) : `按号码 1~${cap} 点，可在「修改」里补姓名`}</p>
+              <div class="pk-card-foot">
+                <button class="btn primary sm" data-ros-pick="${r.id}">${icon('dice', 13)} 点名</button>
+                <button class="btn ghost sm" data-ros-view="${r.id}">名单</button>
+                <button class="btn ghost sm" data-ros-edit="${r.id}">修改</button>
+                <button class="pk-del" data-ros-del="${r.id}">删除</button>
+              </div>
+            </article>`;
+    }).join('')}</div>` : '<div class="empty" style="padding:24px">还没有班级名单，点右上「管理名单」新建一个</div>'}
+        </div>
+      </section>`;
 
     const reloadPick = () => renderStudentModule(box, key);
     const findRoster = (id) => rosters.find((x) => String(x.id) === String(id));
@@ -2879,6 +2886,10 @@ async function renderStudentModule(box, key) {
 
     inner.querySelector('#pk-try')?.addEventListener('click', () => pickStudentDialog(rosters));
     inner.querySelector('#pk-ros')?.addEventListener('click', () => openRosterDialog(rosters, reloadPick));
+    /* 卡片上的「点名」：只把这一个班交给试点对话框，省掉再选一次班 */
+    inner.querySelectorAll('[data-ros-pick]').forEach((b) => {
+      b.onclick = () => { const r = findRoster(b.dataset.rosPick); if (r) pickStudentDialog([r]); };
+    });
     inner.querySelectorAll('[data-ros-view]').forEach((b) => {
       b.onclick = () => { const r = findRoster(b.dataset.rosView); if (r) rosterViewDialog(r); };
     });
