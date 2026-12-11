@@ -37,8 +37,9 @@
 .home-redesign #home-grid > .hg-item[data-hcard="calendar"] { transform: none; }
 .home-redesign #home-grid > .hg-item { align-self: stretch; }
 
-/* ---------- 1. 大屏 ≥1600：限宽居中，卡片不被拉散 ---------- */
-@media (min-width: 1600px) {
+/* ---------- 1. 大屏 ≥1280：限宽居中，卡片不被拉散 ----------
+   v7：桌面断点从 1600 降到 1280，和三列布局的 JS 断点对齐。 */
+@media (min-width: 1280px) {
   body:not(.is-wide) .home-redesign #home-grid {
     max-width: 1800px;
     margin-inline: auto;
@@ -46,8 +47,8 @@
   }
 }
 
-/* ---------- 2. 小屏 1101–1599：侧栏收窄后主区宽度交给 flex 自算 ---------- */
-@media (min-width: 1101px) and (max-width: 1599px) {
+/* ---------- 2. 小屏 1101–1279：侧栏收窄后主区宽度交给 flex 自算 ---------- */
+@media (min-width: 1101px) and (max-width: 1279px) {
   .home-redesign-app > .sidebar.home-sidebar { width: 250px; flex: 0 0 250px; }
   .app:has(#home-grid) > .main.home-redesign {
     width: auto;

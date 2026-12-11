@@ -374,3 +374,304 @@ html[data-theme] .app > .sidebar .nav-subitem {
 #main .tt-grid-title strong { font-weight: 650; }
 #main .tt-grid-title-icon { color: var(--primary); }
 #main .tt-grid-title-note { color: var(--text-3); }
+
+/* ==========================================================================
+   10. 首页
+   teacher-ui.css 给首页每张卡都叠了一层 hero-scene.webp 背景图 + 渐变，
+   再配 18px 圆角和 space-between 大留白。放大到三列后，这些背景图
+   互相抢、卡片边界也糊了，所以统一收回纯白卡。
+   ========================================================================== */
+
+/* 10.1 顶部搜索条：76px 高的一条白卡太占地方，压到 44px */
+.home-redesign .home-topbar { margin: 0 0 14px; }
+.home-redesign .home-topbar .searchbar {
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--shadow-s);
+}
+.home-redesign .home-topbar .searchbar input { height: 42px; font-size: 13px; }
+.home-redesign .home-topbar .searchbar .sb-go { width: 32px; height: 32px; border-radius: 7px; }
+
+/* 10.2 卡片：去掉背景图与渐变，统一白底 12 圆角 */
+.home-redesign .home-dashboard-grid > .hg-item > .card,
+.home-redesign .home-dashboard-grid > .hg-item > .welcome-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  background-image: none;
+  box-shadow: var(--shadow-s);
+}
+.home-redesign .home-welcome-card,
+.home-redesign .home-weather-card,
+.home-redesign .home-course-card,
+.home-redesign .home-todo-card,
+.home-redesign .home-calendar-card,
+.home-redesign .home-timeline-card {
+  background: var(--card) !important;
+  background-image: none !important;
+}
+.home-redesign .home-welcome-card { padding: 14px 16px 12px !important; }
+.home-redesign .home-weather-card { padding: 12px 14px 10px !important; }
+.home-redesign .home-todo-card { padding: 12px 14px 10px !important; }
+.home-redesign .home-course-card { padding: 12px 14px 10px !important; }
+.home-redesign .home-calendar-card { padding: 12px 14px 10px !important; }
+
+/* 10.3 名片卡：问候语与每日一句别再被 space-between 拉到两端，
+   中间空出一大块。.home-quote 自带 margin-top:auto（实测 190px），
+   这里改成固定 12px，名言紧跟在姓名后面。 */
+.home-redesign .home-welcome-card { justify-content: flex-start; gap: 10px; }
+.home-redesign .home-welcome-card .home-quote { margin-top: 12px !important; }
+.home-redesign .home-welcome-card .clk-greet { font-size: 19px; font-weight: 650; letter-spacing: -.2px; }
+.home-redesign .home-welcome-card .clk-greet-sub { font-size: 12px; color: var(--text-2); }
+.home-redesign .home-welcome-card .clk-greet,
+.home-redesign .home-welcome-card .clock { font-family: var(--font); color: var(--text); }
+
+/* ==========================================================================
+   11. 基础库（部门 / 年级 / 教师 / 科目）
+   旧结构是「页面头 20px『基础库』→ kicker → 20px『部门管理』→ 副标题」，
+   同一屏里两行 20px 标题，用户第一眼分不清哪个才是这一页的名字。
+   这里把内层标题降到 15px 区块级、隐藏重复的 kicker 与副标题，
+   页签从四条等宽大 tab 收成分段控件，统计卡从大图标块收成紧凑 KPI。
+   ========================================================================== */
+.org { gap: 12px; padding: 0 0 24px; }
+
+.org .org-tabs {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--bg-sunken);
+  box-shadow: none;
+}
+.org .org-tab {
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.org .org-tab:hover { background: transparent; color: var(--text); }
+.org .org-tab.on {
+  background: var(--card);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-s);
+}
+
+.org .org-head { align-items: center; gap: 12px; padding: 0; }
+.org .org-kicker { display: none; }
+.org .org-head-sub { display: none; }
+.org .org-title { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text); }
+.org .org-badge {
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.org .org-head .org-btn,
+.org .org-btn { height: 32px; margin-top: 0; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+.org .org-head .org-btn { margin-left: auto; }
+.org .org-btn.primary { background: var(--primary); box-shadow: none; }
+.org .org-btn.primary:hover { background: var(--primary-deep); }
+
+.org .org-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 190px)); gap: 10px; }
+.org .org-stat {
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border-color: var(--line);
+  box-shadow: none;
+}
+.org .org-stat-ico { width: 28px; height: 28px; border-radius: 7px; background: var(--primary-weak); }
+.org .org-stat-ico svg { width: 15px; height: 15px; }
+.org .org-stat-lb { font-size: 11.5px; color: var(--text-3); line-height: 1.4; }
+.org .org-stat-num { font-size: 19px; font-weight: 650; color: var(--text); }
+
+.org .org-card { border-radius: 12px; border-color: var(--line); box-shadow: var(--shadow-s); }
+.org .org-card-head { margin-bottom: 8px; }
+.org .org-card-title { font-size: 14px; font-weight: 600; }
+.org .org-card-hint { font-size: 11.5px; color: var(--text-3); }
+.org .org-foot { border-top: 0; color: var(--text-3); font-size: 11.5px; }
+
+/* ==========================================================================
+   12. 备课 / 笔记：页头不要做成一张卡
+   旧结构是 .prep-page / .kb-page 里首尾相接的三张白卡（页头卡、筛选卡、
+   表格卡），卡与卡之间 0 间距，看起来像一整块 940px 高的白板，页头被
+   关在板子里。这里给容器补 12px 间距，页头卡降级成普通标题行。
+   ========================================================================== */
+.prep-page,
+.kb-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+.prep-card.prep-head-card,
+.kb-card.kb-head {
+  padding: 0 2px 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.prep-card,
+.kb-card {
+  border-color: var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+}
+.prep-card.prep-filter-card,
+.kb-card.kb-filter { padding: 12px 14px; }
+
+/* ==========================================================================
+   13. 维修：五块满色 KPI 是全站最抢眼的元素
+   深灰/橙/蓝/绿/红整块铺满、白字 40px，和「数字 21/650 深色 + 标签 11.5
+   灰」的 KPI 语言完全冲突。改成白卡 + 标签前一个小色点保留状态含义。
+   ========================================================================== */
+.rp-ledger-stats { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.rp-ledger-stat {
+  min-height: 0;
+  align-items: flex-start;
+  gap: 0;
+  padding: 10px 12px;
+  color: var(--text) !important;
+  background: var(--card) !important;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: none;
+  text-align: left;
+}
+.rp-ledger-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.rp-ledger-stat-label::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.rp-ledger-stat-total .rp-ledger-stat-label::before { background: #64748b; }
+.rp-ledger-stat-blue .rp-ledger-stat-label::before { background: #2563eb; }
+.rp-ledger-stat-sky .rp-ledger-stat-label::before { background: #0ea5e9; }
+.rp-ledger-stat-green .rp-ledger-stat-label::before { background: #10b981; }
+.rp-ledger-stat-orange .rp-ledger-stat-label::before { background: #f59e0b; }
+.rp-ledger-stat-red .rp-ledger-stat-label::before { background: #ef4444; }
+.rp-ledger-stat-grey .rp-ledger-stat-label::before { background: #94a3b8; }
+.rp-ledger-stat-num {
+  display: inline;
+  margin: 2px 0 0;
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -.2px;
+  color: var(--text);
+}
+.rp-ledger-stat-unit { margin-left: 3px; font-size: 11.5px; font-weight: 500; color: var(--text-3); }
+
+.rp-ledger { display: flex; flex-direction: column; gap: 12px; }
+.rp-ledger-reminders {
+  padding: 10px 12px;
+  color: var(--text-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.rp-ledger-reminders-title { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.rp-ledger-table-wrap { border-radius: 12px; border-color: var(--line); box-shadow: var(--shadow-s); }
+.rp-ledger-foot { color: var(--text-3); font-size: 11.5px; }
+
+/* ==========================================================================
+   14. 便签看板
+   三列原先是整列铺色的（浅蓝 / 米黄 / 浅绿），其中浅蓝和页面底色几乎
+   同色，第一列看起来"没有列"；三列拼在一起又像三块彩色卡纸。
+   改成白底细框的三列，状态只留在列头那一个小圆点上。
+   ========================================================================== */
+.sticky-search,
+.sticky-compose {
+  padding: 12px 14px;
+  border-color: var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+}
+.sticky-search { margin-bottom: 10px; }
+.sticky-search label { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.sticky-search p { margin: 6px 0 0; font-size: 11.5px; color: var(--text-3); }
+.sticky-search-row { gap: 8px; }
+
+.sticky-board { gap: 12px; }
+.sticky-column {
+  background: var(--card) !important;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+  padding: 12px 12px 16px;
+}
+.sticky-column-head,
+.sticky-column h3 { font-size: 13px; font-weight: 600; }
+
+/* ==========================================================================
+   15. 小助手 / 我的 / 回收站：统一卡片语言
+   ========================================================================== */
+.me-section-title { gap: 0; margin-bottom: 12px; font-size: 15px; font-weight: 600; }
+.me-section-title::before { display: none; }
+.me-setting-card {
+  min-height: 0;
+  gap: 0;
+  padding: 14px 16px;
+  border-color: var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+}
+.me-setting-card:hover { border-color: var(--primary); box-shadow: var(--shadow-m); transform: none; }
+.me-setting-card-top { margin-bottom: 10px; }
+.me-setting-card > strong { font-size: 14px; font-weight: 600; }
+.me-setting-card p,
+.me-setting-card small { font-size: 12px; color: var(--text-3); }
+
+/* ==========================================================================
+   16. 课表：今日提醒从「大白卡」压成一条提示
+   没课时这张卡仍然占 140px 高、标题 26px、右侧还挂着一个「—」的倒计时，
+   而下面整张课表才是这一页的主体。这里只保留状态 + 一句话，高度收到 60 上下。
+   ========================================================================== */
+#main .tt-focus-card,
+#main .tt-reminder.tt-focus-card {
+  min-height: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  box-shadow: var(--shadow-s);
+}
+#main .tt-focus-kicker { font-size: 11px; font-weight: 600; }
+#main .tt-focus-empty { margin: 2px 0 0; font-size: 14px; font-weight: 600; letter-spacing: 0; }
+#main .tt-focus-meta { margin-top: 2px; font-size: 11.5px; }
+#main .tt-focus-pair { gap: 8px; }
+#main .tt-focus-class { font-size: 14px; }
+#main .tt-focus-time { font-size: 13px; }
+#main .tt-focus-date { font-size: 11.5px; }
+#main .tt-focus-countdown-label { font-size: 11px; }
+#main .tt-focus-countdown { font-size: 16px; }
+#main .tt-reminder.free .tt-focus-countdown { display: none; }
+
+/* 午休整行：米黄通栏换成中性灰，去掉"另一套配色"的感觉 */
+#main .tt-lunch-row td,
+#main .tt-lunch-row .tt-lunch-cell { background: var(--bg-sunken) !important; }
+#main .tt-lunch-content { color: var(--text-3); font-size: 12.5px; }
+#main .tt-lunch-content strong { color: var(--text-2); font-weight: 600; }
+#main .tt-lunch-content svg { opacity: .55; }

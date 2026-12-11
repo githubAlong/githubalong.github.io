@@ -34,13 +34,19 @@ const ROW_H = 52;      /* 新首页卡片基准行高；h=4 约为一张标准�
 const GAP = 14;        /* 卡片间距，和 CSS 里的 gap 必须一致 */
 
 /* 首页响应式统一断点，与 css/home-responsive.css 的媒体查询共用同一组数值：
-     1600 及以上 = 大屏，用 desktop 三列布局整屏平铺；
-     860–1599   = 小屏 / 平板，用 tablet 两列布局自然纵向滚动；
+     1280 及以上 = 大屏，用 desktop 三列布局整屏平铺；
+     860–1279   = 小屏 / 平板，用 tablet 两列布局自然纵向滚动；
      860 以下    = 手机，强制单列按序堆叠；
      520 以下    = 极窄屏微调（纯 CSS）。
    1100 是 app.css 的全局「侧栏折成抽屉 + 顶部二级条 + 底部导航」档位，
-   只由 CSS 处理，JS 不需要在这一档重画，避免拖窗口时重复重排。 */
-export const HOME_BP = Object.freeze({ desktop: 1600, tablet: 860, narrow: 520 });
+   只由 CSS 处理，JS 不需要在这一档重画，避免拖窗口时重复重排。
+
+   【2026-12 v7：桌面断点 1600 → 1280】
+   原来 1600 才进三列，而常见笔记本是 1440 / 1536 宽，扣掉侧栏只剩 1200 左右，
+   于是绝大多数人看到的是 tablet 两列默认布局 —— 天气卡被拉成整行宽、
+   下面大片留白，这就是「首页那张天气卡为什么这么空」的来源。
+   1280 起改用三列后，1520 的屏幕正好一屏放下六张卡。 */
+export const HOME_BP = Object.freeze({ desktop: 1280, tablet: 860, narrow: 520 });
 const BP = { desktop: HOME_BP.desktop, tablet: HOME_BP.tablet };
 
 /* 卡片清单。顺序 = 卡片管理面板里的顺序 = 默认布局顺序 */
@@ -72,11 +78,11 @@ const DEFAULTS = {
   ],
   tablet: [
     ['profile', 0, 0, 6, 4], ['timeline', 6, 0, 6, 4],
-    ['weather', 0, 4, 12, 5],
-    ['todayTodo', 0, 9, 6, 7], ['todayCourse', 6, 9, 6, 7],
-    ['calendar', 0, 16, 12, 7],
-    ['weekLessons', 0, 20, 6, 2], ['invigilation', 6, 20, 6, 2],
-    ['prepDeadline', 0, 22, 6, 2], ['recentNotes', 6, 22, 6, 2],
+    /* v7：天气不再 span 12 铺满整行，改成与「今日事项」并排两列，高度也收到 5 行 */
+    ['weather', 0, 4, 6, 5], ['todayTodo', 6, 4, 6, 7],
+    ['todayCourse', 0, 9, 6, 7], ['calendar', 6, 9, 6, 7],
+    ['weekLessons', 0, 16, 6, 2], ['invigilation', 6, 16, 6, 2],
+    ['prepDeadline', 0, 18, 6, 2], ['recentNotes', 6, 18, 6, 2],
   ],
   mobile: [
     ['profile', 0, 0, 12, 4], ['timeline', 0, 4, 12, 4],
@@ -96,7 +102,7 @@ function defaultSeg(bp) {
 
 export function defaultState() {
   return {
-    version: 6,
+    version: 7,
     /* 【为什么这里是空串而不是 new Date()】
        updatedAt 用来判断「云端和本地谁更新」。如果默认状态取"现在"，
        那一个从没排过布局的新设备，其本地时间永远比云端那次保存更晚，
@@ -215,15 +221,16 @@ function normalize(raw) {
   const out = defaultState();
   if (!raw || typeof raw !== 'object' || !raw.breakpoints) return out;
   const rawVersion = Number(raw.version) || 1;
-  /* v5 首页重排：旧布局只迁移辅助卡片的隐藏偏好，核心六张卡片恢复为参考图默认布局。
-     只更新展示布局，不触碰课程、事项、天气或其他业务数据。 */
-  if (rawVersion < 6) {
+  /* v7 首页重排：桌面断点从 1600 降到 1280、平板断点取消「天气铺满整行」。
+     旧布局在这两个断点下都会摆成两列 + 天气全宽，所以统一回到新的默认排布；
+     只迁移辅助卡片的隐藏偏好，不触碰课程、事项、天气或其他业务数据。 */
+  if (rawVersion < 7) {
     const auxiliary = new Set(['weekLessons', 'invigilation', 'prepDeadline', 'recentNotes']);
     const oldHidden = (raw.breakpoints.desktop?.hidden || []).map(String).filter((id) => auxiliary.has(id));
     const hidden = [...new Set([...DEFAULT_HIDDEN, ...oldHidden])];
     for (const bp of Object.keys(out.breakpoints)) out.breakpoints[bp].hidden = hidden;
     out.updatedAt = raw.updatedAt || '';
-    out.version = 6;
+    out.version = 7;
     return out;
   }
   out.version = rawVersion;
