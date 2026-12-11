@@ -253,6 +253,14 @@ export async function renderClassRecords(root) {
         .cr-records-head h3{margin:0;font-size:18px;font-weight:750;color:var(--text,#1d2129)}
         .cr-records-head p{margin:5px 0 0;font-size:12px;color:var(--text-3,#86909c)}
         .cr-record-count{font-size:12px;color:var(--text-3,#86909c);white-space:nowrap}
+        .cr-records-side{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+        .cr-auto-switch{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2,#4e5969);cursor:pointer;white-space:nowrap}
+        .cr-auto-switch input{position:absolute;width:0;height:0;opacity:0}
+        .cr-auto-switch i{position:relative;width:34px;height:19px;border-radius:10px;background:#dfe3ea;transition:background .15s}
+        .cr-auto-switch i:after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.2);transition:transform .15s}
+        .cr-auto-switch input:checked + i{background:var(--primary,#4f46e5)}
+        .cr-auto-switch input:checked + i:after{transform:translateX(15px)}
+        .cr-auto-switch input:focus-visible + i{box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#4f46e5) 18%,transparent)}
         .cr-filter-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
         .cr-filter-bar select,.cr-search{height:38px;min-width:125px;padding:0 11px;border:1px solid var(--line,#e5e6eb);border-radius:9px;background:var(--card,#fff);color:var(--text-2,#4e5969);font:inherit;font-size:12px}
         .cr-search{display:flex;align-items:center;gap:8px;flex:1 1 210px;min-width:180px}
@@ -366,7 +374,10 @@ export async function renderClassRecords(root) {
       <section class="cr-records-section">
         <div class="cr-records-head">
           <div><h3>我的上课记录</h3><p>按月份查看，列表顺序与新增表单保持一致</p></div>
-          <span class="cr-record-count" id="cr-record-count">共 0 条记录</span>
+          <div class="cr-records-side">
+            <label class="cr-auto-switch" title="每节课下课后按课表自动补一条「正常上课」记录，代课、换课自己改"><input type="checkbox" id="cr-auto-toggle"><i></i><span>按课表自动登记</span></label>
+            <span class="cr-record-count" id="cr-record-count">共 0 条记录</span>
+          </div>
         </div>
         <div class="cr-filter-bar">
           <select id="cr-filter-subject" aria-label="按学科筛选"><option value="">全部学科</option></select>
@@ -412,6 +423,104 @@ export async function renderClassRecords(root) {
     month = next;
     page = 1;
     paint();
+  };
+
+  /* ---------- 按课表自动登记 ----------
+     开关默认开，只在打开本页时补一次，不后台跑。
+     补登范围：本月 1 号到今天；当天只补「这一节已经下课」的课，
+     拿不到节次结束时间就跳过、等第二天再补，避免把正在上的课提前登记。
+     去重键 = 日期 + 班级 + 学科；用户删掉的记录进忽略表，不会再被补回来。 */
+  const AUTO_ON_KEY = 'wb_cr_auto_on';
+  const AUTO_IGNORE_KEY = 'wb_cr_auto_ignore';
+  const readJson = (value, fallback) => {
+    if (value && typeof value === 'object') return value;
+    try { return JSON.parse(value || ''); } catch { return fallback; }
+  };
+  const autoOn = () => localStorage.getItem(AUTO_ON_KEY) !== '0';
+  /* 键里去掉空格和年级前缀：「高二6班」和课表里的「6班」要算同一条。 */
+  const autoKey = (date, cls, subject) => [
+    date,
+    String(cls || '').replace(/\s+/g, '').replace(/^高[一二三]/, ''),
+    String(subject || '').replace(/\s+/g, ''),
+  ].join('|');
+  const ignoreKeys = () => new Set(readJson(localStorage.getItem(AUTO_IGNORE_KEY), []) || []);
+  const rememberIgnore = (key) => {
+    const keys = ignoreKeys();
+    keys.add(key);
+    localStorage.setItem(AUTO_IGNORE_KEY, JSON.stringify([...keys].slice(-800)));
+  };
+  const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+  const autoEnroll = async () => {
+    if (!autoOn()) return 0;
+    let periods = []; let courses = []; let me = null;
+    try {
+      [periods, courses, me] = await Promise.all([api.get('/periods'), api.get('/courses'), api.get('/me')]);
+    } catch { return 0; }
+    const list = (Array.isArray(courses) ? courses : []).filter((c) => c && Number.isFinite(Number(c.weekday)));
+    if (!list.length) return 0;
+
+    const preference = readJson(localStorage.getItem('wb_timetable_view_v1'), {});
+    const scheduleType = preference.type === '冬令时课表' ? '冬令时课表' : '夏令时课表';
+    const periodTimes = readJson(readJson(me?.settings, {}).timetable, {}).periodTimes || {};
+    const endOf = (periodNo) => {
+      const override = (periodTimes[scheduleType] || {})[String(periodNo)] || {};
+      const period = (Array.isArray(periods) ? periods : []).find((p) => Number(p.period_no) === Number(periodNo)) || {};
+      return cleanPeriodTime(override.end_time) || cleanPeriodTime(period.end_time) || '';
+    };
+
+    const now = new Date();
+    const today = ymd(now);
+    const exists = new Set(rows.map((r) => {
+      const t = splitClassTime(r.class_time);
+      return autoKey(t.date, normClass(r.class_name, r.grade) || r.class_name, r.subject);
+    }));
+    const ignored = ignoreKeys();
+    const fresh = [];
+
+    for (let cursor = new Date(now.getFullYear(), now.getMonth(), 1); cursor <= now; cursor.setDate(cursor.getDate() + 1)) {
+      const day = new Date(cursor);
+      const date = ymd(day);
+      const weekday = day.getDay();
+      for (const course of list) {
+        if (Number(course.weekday) % 7 !== weekday) continue;
+        if (date === today) {
+          const end = endOf(course.period_no);
+          const [hh, mm] = end.split(':').map(Number);
+          if (!Number.isFinite(hh)) continue;
+          const deadline = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm || 0, 0, 0);
+          if (now < deadline) continue;
+        }
+        const cls = normClass(course.class_name, course.grade) || String(course.class_name || '').trim();
+        if (!cls) continue;
+        const key = autoKey(date, cls, course.subject);
+        if (exists.has(key) || ignored.has(key)) continue;
+        exists.add(key);
+        fresh.push({ date, cls, course, periodNo: Number(course.period_no) });
+      }
+    }
+    if (!fresh.length) return 0;
+
+    for (const item of fresh) {
+      await api.post('/class_records', {
+        class_type: classTypeForStorage('正常上课'),
+        subject: String(item.course.subject || '').trim() || null,
+        class_name: item.cls,
+        grade: normGrade(item.course.grade) || inferGrade(item.course.class_name) || null,
+        teacher: null,
+        class_time: item.date + (item.periodNo ? ' 第' + item.periodNo + '节' : ''),
+        related_person: null,
+        amount: TYPE_DEFAULTS['正常上课'].amount,
+        pay_time: null,
+        pay_status: TYPE_DEFAULTS['正常上课'].status,
+        remark: '自动登记',
+        class_month: parseMonth(item.date),
+      }).catch(() => null);
+    }
+    rows = await api.get('/class_records').catch(() => rows);
+    paint();
+    toast('已按课表补登 ' + fresh.length + ' 条上课记录');
+    return fresh.length;
   };
 
   const paint = () => {
@@ -707,6 +816,9 @@ export async function renderClassRecords(root) {
     if (!row) return;
     const ok = await confirmDialog(`确定删除「${row.subject} · ${row.class_name || '未填写班级'}」这条上课记录吗？`, { title: '删除上课记录', okText: '确认删除', danger: true });
     if (!ok) return;
+    /* 删过的这天这节不再被自动补回来；只记键，不影响其它记录。 */
+    const removedTime = splitClassTime(row.class_time);
+    rememberIgnore(autoKey(removedTime.date, normClass(row.class_name, row.grade) || row.class_name, row.subject));
     await api.del('/class_records/' + id);
     toast('已删除');
     await load();
@@ -773,9 +885,18 @@ export async function renderClassRecords(root) {
   q('#cr-page-size').onchange = () => { pageSize = Number(q('#cr-page-size').value) || 10; page = 1; paint(); };
   q('#cr-page-prev').onclick = () => { page = Math.max(1, page - 1); paint(); };
   q('#cr-page-next').onclick = () => { page += 1; paint(); };
+  q('#cr-auto-toggle').checked = autoOn();
+  q('#cr-auto-toggle').onchange = async (e) => {
+    localStorage.setItem(AUTO_ON_KEY, e.target.checked ? '1' : '0');
+    if (!e.target.checked) { toast('已关闭按课表自动登记'); return; }
+    const added = await autoEnroll().catch(() => 0);
+    if (!added) toast('已开启，本月暂时没有需要补的课');
+  };
   q('#cr-add').onclick = () => openEditor();
   q('#cr-export').onclick = exportMonth;
   await load();
+  await autoEnroll().catch(() => {});
 }
+
 
 
