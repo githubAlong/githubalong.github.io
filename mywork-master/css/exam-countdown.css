@@ -143,6 +143,11 @@
   font-size: 12px; font-weight: 650; line-height: 1.7; max-width: 100%; overflow-wrap: anywhere;
 }
 .ecd-bell-badge[data-state="off"] { background: #f4f1f7; color: #776d86; }
+.ecd-bell-reset {
+  margin-left: auto; padding: 2px 8px; border: 1px solid #ddd3ee; border-radius: 7px;
+  background: #fff; color: #5635a7; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.ecd-bell-reset:hover { background: #f7f2ff; }
 .ecd-bell-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ecd-bell-row .ecd-inline { display: inline-flex; align-items: center; gap: 6px; color: var(--ecd-muted); font-size: 13px; font-weight: 650; }
 .ecd-bell-row .ecd-inline input { accent-color: var(--ecd-accent); }

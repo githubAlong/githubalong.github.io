@@ -349,7 +349,51 @@ export function listMandarinVoices() {
   return [...zh].sort((a, b) => rank(b) - rank(a));
 }
 
-export function speakCountdownText(text, { voiceURI = '', rate = 0.96 } = {}) {
+/* 音色匹配三级降级：
+   1) voiceURI / 名字完全一致 —— 同一台机器上最准；
+   2) 名字去掉 Microsoft / Online / Natural 之类前后缀后近似 —— 换机器后
+      「Microsoft Xiaoxiao」在别人的浏览器里可能叫「Xiaoxiao」，得能认出来；
+   3) 都认不出来时按 lang 取第一个普通话语音，并明确告诉调用方「没用上老师选的音色」，
+      让学生端能提示「本机缺该音色」，而不是静悄悄换成另一个声音。 */
+function normalizeVoiceName(value) {
+  return String(value || '')
+    .replace(/microsoft|google|apple|online|natural|\(.*?\)|-|_/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function pickVoice({ voiceURI = '', voiceName = '' } = {}) {
+  const voices = listMandarinVoices();
+  if (!voices.length) return { voice: null, exact: false };
+  const wanted = [voiceURI, voiceName].filter(Boolean);
+  for (const key of wanted) {
+    const hit = voices.find(v => v.voiceURI === key || v.name === key);
+    if (hit) return { voice: hit, exact: true };
+  }
+  for (const key of wanted) {
+    const norm = normalizeVoiceName(key);
+    if (!norm) continue;
+    const hit = voices.find(v => normalizeVoiceName(v.name).includes(norm) || norm.includes(normalizeVoiceName(v.name)));
+    if (hit) return { voice: hit, exact: true };
+  }
+  /* 还认不出来时，如果老师选的名字里带明确性别/风格线索，就按线索挑一个 */
+  const hint = normalizeVoiceName(wanted.join(' '));
+  const gendered = /xiaoxiao|xiaoyi|xiaohan|huihui|yaoyao|tingting|female|女/.test(hint) ? 'female'
+    : /yunxi|yunjian|kangkang|male|男/.test(hint) ? 'male' : '';
+  if (gendered) {
+    const pool = voices.filter(v => {
+      const name = normalizeVoiceName(v.name);
+      return gendered === 'female'
+        ? /xiaoxiao|xiaoyi|xiaohan|huihui|yaoyao|tingting|female/.test(name)
+        : /yunxi|yunjian|kangkang|male/.test(name);
+    });
+    if (pool.length) return { voice: pool[0], exact: false };
+  }
+  return { voice: voices[0], exact: false };
+}
+
+export function speakCountdownText(text, { voiceURI = '', voiceName = '', rate = 0.96 } = {}) {
   const clean = String(text || '').trim();
   const synth = globalThis.speechSynthesis;
   const Utter = globalThis.SpeechSynthesisUtterance;
@@ -363,11 +407,8 @@ export function speakCountdownText(text, { voiceURI = '', rate = 0.96 } = {}) {
       utter.rate = Number.isFinite(rate) ? Math.min(1.3, Math.max(0.7, rate)) : 0.96;
       utter.pitch = 1.0;
       utter.volume = 1.0;
-      const voices = listMandarinVoices();
-      const matched = voiceURI
-        ? voices.find(v => v.voiceURI === voiceURI || v.name === voiceURI)
-        : voices[0];
-      if (matched) utter.voice = matched;
+      const { voice } = pickVoice({ voiceURI, voiceName });
+      if (voice) utter.voice = voice;
       let settled = false;
       const finish = ok => {
         if (settled) return;
@@ -392,6 +433,7 @@ export async function playCountdownBroadcast({
   text = '',
   sound = true,
   voiceURI = '',
+  voiceName = '',
   voiceRate = 0.96,
   customBellData = '',
 } = {}) {
@@ -425,7 +467,7 @@ export async function playCountdownBroadcast({
       stopCountdownBell();
     }
     if (doSpeak) {
-      await speakCountdownText(cleanText, { voiceURI, rate: voiceRate });
+      await speakCountdownText(cleanText, { voiceURI, voiceName, rate: voiceRate });
     }
     if (round < rounds - 1) {
       await new Promise(resolve => { sequenceTimer = setTimeout(resolve, 380); });

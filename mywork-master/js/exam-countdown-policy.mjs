@@ -230,6 +230,11 @@ export function normalizeCountdownPolicy(value) {
     reminders: remainOthers,
     rules,
     voiceURI: typeof policy.voiceURI === 'string' ? policy.voiceURI.trim().slice(0, 120) : '',
+    /* 音色只存 voiceURI 是不够的：voiceURI 是「教师那台电脑」给这个语音起的标识，
+       换一台机器（教室大屏、学生平板）大概率对不上，只能退回浏览器默认音色，
+       听感就和老师试听时不是一个人。所以同时存一份可读的名字，
+       课堂端按 name 再匹配一次，命中的概率高得多。 */
+    voiceName: typeof policy.voiceName === 'string' ? policy.voiceName.trim().slice(0, 120) : '',
     voiceRate: Number.isFinite(policy.voiceRate)
       ? Math.min(1.3, Math.max(0.7, Number(Number(policy.voiceRate).toFixed(2))))
       : 0.96,

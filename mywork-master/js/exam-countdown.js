@@ -1,7 +1,12 @@
 import { COUNTDOWN_BELL_NAMES, MAX_BELL_REPEATS, defaultMidRuleText, normalizeCountdownPolicy } from './exam-countdown-policy.mjs';
-import { enableCountdownBell, playCountdownBroadcast, stopCountdownBell } from './countdown-bell.mjs';
+import { enableCountdownBell, pickVoice, playCountdownBroadcast, stopCountdownBell } from './countdown-bell.mjs';
 
 const STORAGE_KEY = 'wb_exam_countdown_v1';
+/* 课堂端「本机试听」覆盖原来是写进 localStorage 的，一旦点过试听，
+   下一场考试、第二天再打开仍然生效，教师端改了铃声/次数/提示语也压不过它，
+   表现就是用户说的「铃声播报没有从后台获取」。
+   现在改成只活在当前标签页的 sessionStorage：关了页面就自动回到教师端配置。 */
+const LOCAL_BELL_KEY = 'wb_exam_countdown_bell_session';
 const DEFAULT_SLOGAN = '沉着应考，全力以赴！';
 const DEFAULT_START_TEXT = '考试开始，请开始答题';
 const DEFAULT_END_TEXT = '考试结束，请停止作答';
@@ -52,8 +57,30 @@ function timeInMinutes(text) {
 }
 
 function loadPrefs() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {}; }
-  catch { return {}; }
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
+    /* 一次性清掉老版本遗留在 localStorage 里的 bellLocal，
+       否则升级后它还会继续压着教师端下发的那一套。 */
+    if (raw.bellLocal) {
+      delete raw.bellLocal;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(raw)); } catch {}
+    }
+    return raw;
+  } catch { return {}; }
+}
+
+function loadSessionBell() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(LOCAL_BELL_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch { return {}; }
+}
+
+function saveSessionBell(value) {
+  try {
+    if (value && Object.keys(value).length) sessionStorage.setItem(LOCAL_BELL_KEY, JSON.stringify(value));
+    else sessionStorage.removeItem(LOCAL_BELL_KEY);
+  } catch {}
 }
 
 function savePrefs(patch) {
@@ -66,8 +93,8 @@ export function mountExamCountdown(container, { policy } = {}) {
   let activePolicy = normalizeCountdownPolicy(policy);
   let localSlogan = saved.slogan ?? DEFAULT_SLOGAN;
   let localColor = COLORS.find(color => color.id === saved.digitColor)?.id;
-  /* 课堂端本机铃声覆盖：{} 表示全按教师端下发；只写本机 localStorage，不动云端 */
-  let localBell = saved.bellLocal && typeof saved.bellLocal === 'object' ? { ...saved.bellLocal } : {};
+  /* 课堂端本机铃声覆盖：{} 表示全按教师端下发；只写在 sessionStorage，关页即失效 */
+  let localBell = loadSessionBell();
   let quickMinutes = activePolicy.presets[0];
   let mode = 'quick';
   let reminderSeconds = [];
@@ -175,6 +202,7 @@ export function mountExamCountdown(container, { policy } = {}) {
             <div class="ecd-bell-head">
               <h4 id="ecd-bell-title">铃声播报</h4>
               <span class="ecd-bell-badge" id="ecd-bell-badge">跟随教师端</span>
+              <button type="button" class="ecd-bell-reset" id="ecd-bell-reset">恢复教师端</button>
             </div>
             <div class="ecd-bell-row">
               <label class="ecd-inline"><input type="checkbox" id="ecd-bell-sound">开启声音播报</label>
@@ -191,7 +219,8 @@ export function mountExamCountdown(container, { policy } = {}) {
                 <select class="ecd-input" id="ecd-bell-text"></select>
               </label>
             </div>
-            <p class="ecd-bell-hint" id="ecd-bell-hint">改完即时生效、只影响本机课堂播放，不用点「确定」。提示语下拉列的是教师端各节点的话，挑一句再点「试听整套」就能听这一句；它只用于试听，不会改考场上的正式播报。</p>
+            <p class="ecd-bell-hint" id="ecd-bell-hint">默认完全跟随教师端下发的铃声、次数和提示语。这里改动只影响本机、且只在当前页面有效，关掉页面自动回到教师端配置；想立刻恢复，点右上角「恢复教师端」。</p>
+            <p class="ecd-bell-hint" id="ecd-bell-voicefit" hidden></p>
           </section>
           <p class="ecd-feedback" id="ecd-feedback" role="alert"></p>
           <div class="ecd-exam-foot"><button type="button" class="ecd-apply-btn" id="ecd-confirm-btn">确定</button></div>
@@ -269,6 +298,7 @@ export function mountExamCountdown(container, { policy } = {}) {
   const bellSpeak = $('#ecd-bell-text');
   const bellBadge = $('#ecd-bell-badge');
   const bellTest = $('#ecd-bell-test');
+  const bellResetBtn = $('#ecd-bell-reset');
   const subjectDatalist = $('#ecd-subject-options');
 
   manualSubject.value = saved.manualSubject ?? saved.subject ?? '';
@@ -479,7 +509,7 @@ export function mountExamCountdown(container, { policy } = {}) {
     const id = effectiveBell();
     const name = id === 'none' ? '不响铃' : (COUNTDOWN_BELL_NAMES[id] || '自定义铃声');
     const touched = Object.keys(localBell).length > 0;
-    return `${touched ? '本机调整 · ' : ''}${name} · 共${effectiveCount()}次`;
+    return `${touched ? '本机试听 · ' : ''}${name} · 共${effectiveCount()}次`;
   }
 
   function syncBellPanel() {
@@ -514,6 +544,20 @@ export function mountExamCountdown(container, { policy } = {}) {
     bellTest.disabled = false;
     bellBadge.textContent = bellSummary();
     bellBadge.dataset.state = on ? 'on' : 'off';
+    if (bellResetBtn) bellResetBtn.hidden = Object.keys(localBell).length === 0;
+
+    /* 教师端选的音色是那台电脑上的语音标识，教室大屏/学生平板未必装着同一个。
+       这里提前算一次匹配结果，说不通就明说，免得老师以为「又没读后台」。 */
+    const wanted = activePolicy.voiceURI || activePolicy.voiceName;
+    const picked = wanted ? pickVoice({ voiceURI: activePolicy.voiceURI, voiceName: activePolicy.voiceName }) : { exact: true };
+    const voiceFit = $('#ecd-bell-voicefit');
+    if (voiceFit) {
+      const missing = Boolean(wanted) && Boolean(picked.voice) && !picked.exact;
+      voiceFit.hidden = !missing;
+      voiceFit.textContent = missing
+        ? `本机没有安装教师端选的那个播音员音色，播报已自动匹配最接近的普通话播音（提示语内容不受影响）。`
+        : '';
+    }
   }
 
   function updateSlogan() {
@@ -546,6 +590,7 @@ export function mountExamCountdown(container, { policy } = {}) {
       text: message,
       sound: true,
       voiceURI: activePolicy.voiceURI,
+      voiceName: activePolicy.voiceName,
       voiceRate: activePolicy.voiceRate,
       customBellData: activePolicy.customBell?.dataUrl || '',
     });
@@ -769,8 +814,14 @@ export function mountExamCountdown(container, { policy } = {}) {
     applyColor();
   };
 
-  /* 课堂端铃声播报：只写本机 localStorage，不改教师端下发策略 */
-  const persistBell = () => { savePrefs({ bellLocal: localBell }); syncBellPanel(); };
+  /* 课堂端铃声播报：本机试听设置只写 sessionStorage，不改教师端下发策略 */
+  const persistBell = () => { saveSessionBell(localBell); syncBellPanel(); };
+  const clearLocalBell = () => {
+    localBell = {};
+    persistBell();
+    showReminder('已恢复为教师端下发的铃声与播报设置');
+  };
+  if (bellResetBtn) bellResetBtn.onclick = clearLocalBell;
   bellSound.onchange = () => {
     if (bellSound.checked) localBell.sound = true;
     else { localBell.sound = false; stopCountdownBell(); }
@@ -820,6 +871,7 @@ export function mountExamCountdown(container, { policy } = {}) {
         text,
         sound: true,
         voiceURI: activePolicy.voiceURI,
+        voiceName: activePolicy.voiceName,
         voiceRate: activePolicy.voiceRate,
         customBellData: activePolicy.customBell?.dataUrl || '',
       });

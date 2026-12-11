@@ -182,7 +182,7 @@ export function renderCountdownSettings(container, { policy, savePolicy }) {
       options.push(new Option(label, v.voiceURI || v.name));
     }
     if (current && !options.some(opt => opt.value === current)) {
-      options.push(new Option(current, current));
+      options.push(new Option(`${draft.voiceName || current}（本机未安装）`, current));
     }
     voiceSelect.replaceChildren(...options);
     voiceSelect.value = current;
@@ -513,7 +513,14 @@ export function renderCountdownSettings(container, { policy, savePolicy }) {
   field('slogan').oninput = e => { draft.slogan = e.target.value; updateSlogan(); change(); };
   field('sound').onchange = e => { draft.sound = e.target.checked; change(); };
   field('auto-full').onchange = e => { draft.autoFull = e.target.checked; change(); };
-  voiceSelect.onchange = () => { draft.voiceURI = voiceSelect.value; change(); };
+  voiceSelect.onchange = () => {
+    draft.voiceURI = voiceSelect.value;
+    /* 同时记下可读名字：课堂端换一台电脑后 voiceURI 对不上，
+       还能靠名字（如 Xiaoxiao / Yunxi）认出同一个音色。 */
+    const option = voiceSelect.selectedOptions?.[0];
+    draft.voiceName = voiceSelect.value ? String(option?.textContent || '').trim() : '';
+    change();
+  };
   voiceRateSelect.onchange = () => { draft.voiceRate = Number(voiceRateSelect.value) || 0.96; change(); };
   field('stop-audio').onclick = () => { stopCountdownBell(); setPlayingHint(''); };
 
