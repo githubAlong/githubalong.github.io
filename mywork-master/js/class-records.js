@@ -220,24 +220,23 @@ export async function renderClassRecords(root) {
         .cr-ov-pill button{width:16px;height:16px;padding:0;border:0;border-radius:5px;background:color-mix(in srgb,var(--primary,#4f46e5) 15%,#fff);color:inherit;font-size:10px;line-height:1;cursor:pointer}
         .cr-ov-range{margin-left:auto;font-size:12px;color:var(--text-3,#86909c);font-variant-numeric:tabular-nums;white-space:nowrap}
         .cr-ov-body{padding:0 20px 16px}
-        .cr-ov-label{display:flex;align-items:center;gap:7px;margin:6px 0 8px 1px;font-size:11.5px;color:var(--text-3,#86909c)}
+        /* 总览改成竖排列表：类型、学科各一栏，一行一项，不再横着铺一串小格子 */
+        #cr-ov-flow{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
+        .cr-ov-col{min-width:0}
+        .cr-ov-label{display:flex;align-items:center;gap:7px;margin:0 0 8px 1px;font-size:11.5px;color:var(--text-3,#86909c)}
         .cr-ov-label i{flex:1;height:1px;background:var(--line,#eef0f3)}
         .cr-ov-label em{font-style:normal}
-        .cr-ov-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px}
-        .cr-ov-grid + .cr-ov-label{margin-top:14px}
-        .cr-ov-cell{position:relative;display:flex;flex-direction:column;justify-content:space-between;height:64px;min-width:0;padding:8px 10px 9px;border:1px solid #eef0f4;border-radius:10px;background:var(--card,#fff);font:inherit;text-align:left;cursor:pointer;overflow:hidden;transition:border-color .12s,box-shadow .12s,background .12s}
-        .cr-ov-cell:before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:0 3px 3px 0;background:var(--c,#86909c);opacity:.9}
+        .cr-ov-grid{display:grid;grid-template-columns:1fr;gap:6px}
+        .cr-ov-cell{position:relative;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:14px;height:42px;min-width:0;padding:0 13px;border:1px solid #eef0f4;border-radius:9px;background:var(--card,#fff);font:inherit;text-align:left;cursor:pointer;overflow:hidden;transition:border-color .12s,box-shadow .12s,background .12s}
+        .cr-ov-cell:before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--c,#86909c);opacity:.9}
         .cr-ov-cell:hover{border-color:color-mix(in srgb,var(--primary,#4f46e5) 28%,#eef0f4);box-shadow:0 1px 4px rgba(31,35,41,.06)}
         .cr-ov-top{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--text-2,#4e5969);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .cr-ov-top i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--c,#86909c)}
-        .cr-ov-num{display:flex;align-items:baseline;gap:3px;min-width:0}
-        .cr-ov-num b{font-size:20px;font-weight:750;line-height:1;letter-spacing:-.02em;color:var(--text,#1d2129);font-variant-numeric:tabular-nums}
+        .cr-ov-num{display:flex;align-items:baseline;gap:3px;min-width:0;margin-left:auto;flex:none}
+        .cr-ov-num b{font-size:17px;font-weight:750;line-height:1;letter-spacing:-.02em;color:var(--text,#1d2129);font-variant-numeric:tabular-nums}
         .cr-ov-num s{text-decoration:none;font-size:10.5px;color:var(--text-3,#86909c)}
-        .cr-ov-num u{text-decoration:none;margin-left:auto;font-size:11px;color:var(--text-3,#86909c);font-variant-numeric:tabular-nums}
-        .cr-ov-cell.wide{flex-direction:row;align-items:center;justify-content:space-between;gap:16px;padding:0 16px}
-        .cr-ov-cell.wide .cr-ov-num{margin-left:auto}
-        .cr-ov-cell.wide .cr-ov-num b{font-size:22px}
-        .cr-ov-cell.wide .cr-ov-top{font-size:12.5px}
+        .cr-ov-num u{text-decoration:none;margin-left:8px;min-width:52px;text-align:right;font-size:11.5px;color:var(--text-3,#86909c);font-variant-numeric:tabular-nums}
+        @media (max-width: 960px){ #cr-ov-flow{grid-template-columns:1fr;gap:16px} }
         .cr-ov-cell.zero{background:#fbfcfe;border-color:#eef1f6}
         .cr-ov-cell.zero:before{display:none}
         .cr-ov-cell.zero .cr-ov-top{color:#aeb6c2}
@@ -367,10 +366,14 @@ export async function renderClassRecords(root) {
         </div>
         <div class="cr-ov-body" id="cr-ov-body">
           <div id="cr-ov-flow">
-            <div class="cr-ov-label">按上课类型<i></i></div>
-            <div class="cr-ov-grid" id="cr-ov-types"></div>
-            <div class="cr-ov-label">按学科<i></i><em id="cr-ov-subj-count"></em></div>
-            <div class="cr-ov-grid" id="cr-ov-subjects"></div>
+            <div class="cr-ov-col">
+              <div class="cr-ov-label">按上课类型<i></i></div>
+              <div class="cr-ov-grid" id="cr-ov-types"></div>
+            </div>
+            <div class="cr-ov-col">
+              <div class="cr-ov-label">按学科<i></i><em id="cr-ov-subj-count"></em></div>
+              <div class="cr-ov-grid" id="cr-ov-subjects"></div>
+            </div>
           </div>
           <div class="cr-ov-blank">本月还没有上课记录，新增后这里会按类型和学科汇总</div>
         </div>
@@ -598,16 +601,14 @@ export async function renderClassRecords(root) {
       total.amount += Number(row.amount) || 0;
       subjectMap.set(name, total);
     }
-    /* 学科格子跟着学科数量走：只有一两科时铺开整行、横排显示，
-       不再缩成 1/8 宽的小格缩在左边（和类型格子同一套样式，同属一个模块）。 */
+    /* 竖排列表：一项一行，学科多少都不影响排版 */
     const subjRows = [...subjectMap].sort((a, b) => b[1].count - a[1].count);
-    const subjCols = Math.min(Math.max(subjRows.length, 1), 8);
     const subjGrid = q('#cr-ov-subjects');
-    subjGrid.style.gridTemplateColumns = 'repeat(' + subjCols + ', minmax(0, 1fr))';
+    subjGrid.style.gridTemplateColumns = '';
     subjGrid.innerHTML = subjRows.length
       ? subjRows.map(([name, total], i) => {
         const sel = subject === name;
-        const cls = [sel ? 'sel' : '', subject && !sel ? 'dim' : '', subjCols <= 4 ? 'wide' : ''].filter(Boolean).join(' ');
+        const cls = [sel ? 'sel' : '', subject && !sel ? 'dim' : ''].filter(Boolean).join(' ');
         return '<button type="button" class="cr-ov-cell ' + cls + '" data-ov-subject="' + esc(name) + '" style="--c:' + OV_SUBJ_COLORS[i % OV_SUBJ_COLORS.length] + '">'
           + '<span class="cr-ov-top"><i></i>' + esc(name) + '</span>'
           + '<span class="cr-ov-num"><b>' + total.count + '</b><s>次</s><u>¥' + money(total.amount) + '</u></span>'
