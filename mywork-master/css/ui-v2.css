@@ -1,0 +1,164 @@
+/* ==========================================================================
+   UI v2 · 全站设计基线（2026-12-12）
+   对应设计稿 design-app-v4.html。本文件在 wb:booted 之后最后加载，
+   只做「变量 + 骨架组件」的覆盖，不改任何页面结构；
+   页面级重排放在后续批次里逐页进行。
+
+   为什么单独开一个文件、而不是改 app.css：
+   app.css 有 5000+ 行、几十处互相覆盖的旧规则，且在 4178 行还有一份
+   .sidebar / .side-nav 的重复定义。在中间改很容易被后面的规则压掉。
+   这里用「最后加载 + 同选择器覆盖」的方式，把改动收敛在一个文件里，
+   回滚也只需删一行 <link>。
+   ========================================================================== */
+
+/* ---------- 1. 圆角与阴影：全主题统一 ---------- */
+:root,
+html[data-theme="dark"],
+html[data-theme="green"],
+html[data-theme="warm"],
+html[data-theme="pink"],
+html[data-theme="ocean"] {
+  /* 旧值 10 / 16 / 22 / 28 偏大：22px 的卡片圆角在小模块里显得松散 */
+  --r-s: 8px;
+  --r-m: 12px;
+  --r-l: 14px;
+  --r-xl: 18px;
+  --shadow-s: 0 1px 2px rgba(20, 26, 45, .05);
+  --shadow-m: 0 2px 8px rgba(20, 26, 45, .06);
+  --shadow-l: 0 12px 32px rgba(18, 26, 48, .16);
+}
+
+/* ---------- 2. 色板：只重做浅色（默认）主题 ----------
+   深色 / 绿 / 暖 / 粉 / 海蓝都保留原色相，只吃上面的圆角与阴影，
+   避免一次改动把五套主题全部带偏。 */
+html:not([data-theme]) {
+  --bg: #f5f6fa;
+  --bg-elev: #ffffff;
+  --bg-sunken: #f0f1f6;
+  --card: #ffffff;
+  --card-2: #fafbfd;
+  --text: #14161c;
+  --text-2: #5b6270;
+  --text-3: #949aa8;
+  --line: #e8eaf1;
+  --line-2: #d8dce7;
+  --primary: #2563eb;
+  --primary-weak: #eef3ff;
+  --primary-deep: #1d4ed8;
+  --red-weak: #fdeeee;
+  --nav-bg: rgba(255, 255, 255, .94);
+  --side-bg: #fbfbfd;
+}
+
+/* ---------- 3. 侧栏骨架：236px，行高收紧 ----------
+   【必须带 .app > .sidebar 前缀】
+   workbench-unified.css 用 `.app > .sidebar .nav-item`（0,3,2）把行高锁在 39px，
+   只写 `.nav-item`（0,1,0）根本压不动它 —— 第一版就是这么失效的。
+   这里用同特异性 + 更晚加载取胜；`html[data-theme]` 那条（0,4,2，teacher-ui 1640 行）
+   在有主题属性时更凶，所以两套选择器都写一遍。 */
+.app > .sidebar,
+html[data-theme] .app > .sidebar {
+  width: 236px;
+  flex: 0 0 236px;
+  background: var(--side-bg, var(--card));
+  padding: 14px 10px 12px;
+  gap: 2px;
+}
+.app > .sidebar .brand { padding: 2px 6px 12px; gap: 9px; margin: 0 0 8px; }
+.app > .sidebar .brand-logo { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 8px; font-size: 15px; background: var(--primary); }
+.app > .sidebar .brand-name { font-size: 13.5px; font-weight: 650; letter-spacing: .1px; }
+.app > .sidebar .brand-sub { font-size: 10.5px; margin-top: 2px; }
+
+/* 一级导航：13.5px / 高 39 → 12.9px / 高 31。
+   18 个平铺项一屏放不下是旧版最直观的「乱」，收紧行高 + 分组标签一起解决。 */
+.app > .sidebar .nav-item,
+html[data-theme] .app > .sidebar .nav-item {
+  min-height: 31px;
+  margin: 1px 0;
+  padding: 6px 10px;
+  gap: 9px;
+  border-radius: 7px;
+  font-size: 12.9px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.app > .sidebar .nav-item .ni { width: 17px; height: 17px; flex: 0 0 17px; }
+.app > .sidebar .nav-item .ni svg { width: 16px; height: 16px; }
+.app > .sidebar .nav-item.active,
+html[data-theme] .app > .sidebar .nav-item.active {
+  color: var(--primary);
+  background: var(--primary-weak);
+  box-shadow: none;
+  font-weight: 600;
+}
+.app > .sidebar .nav-item .badge-dot { min-width: 16px; height: 16px; font-size: 10px; border-radius: 8px; }
+
+/* 二级导航：竖线 + 缩进保留，行高再收一档 */
+.app > .sidebar .nav-sub { margin: 1px 0 2px 19px; padding-left: 7px; border-left: 1px solid var(--line); gap: 0; }
+.app > .sidebar .nav-subitem,
+html[data-theme] .app > .sidebar .nav-subitem {
+  min-height: 27px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12.3px;
+  font-weight: 500;
+  gap: 7px;
+}
+.app > .sidebar .nav-subitem svg { width: 14px; height: 14px; }
+.app > .sidebar .nav-sub3 { margin: 1px 0 2px 12px; padding-left: 7px; }
+.app > .sidebar .nav-subitem.lv3 { font-size: 12px; padding: 5px 8px; }
+
+/* 分组标签：教学 / 考勤 / 行政 / 个人。
+   旧版 18 项平铺没有任何分隔，用户要一行行读才知道「监考」和「上课」不是一类。 */
+.nav-group-label {
+  padding: 13px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: .8px;
+  color: var(--text-3);
+  user-select: none;
+}
+.nav-group-label:first-child { padding-top: 2px; }
+
+/* 底部「我的」入口保持块状，别被压成 31px 的行 */
+.app > .sidebar .sidebar-foot > .nav-item { min-height: 44px; border-radius: 9px; }
+
+/* ---------- 4. 页面头 ----------
+   旧版页头是「3px 蓝色竖条 + 18px 标题 + 整条下边框」，
+   加上副标题后视觉重心被分割线切断。新版去掉竖条和分割线，
+   靠 20px 标题 + 12.5px 灰副标题 + 下方 16px 留白来分层。 */
+.main .page-head { margin: 0 0 16px; padding: 0; border-bottom: 0; gap: 10px; }
+.main .page-title,
+.main :is(.page-head h1, .page-head h2) {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -.2px;
+  line-height: 1.35;
+  color: var(--text);
+}
+.main .page-title::before { display: none; }
+.main .page-sub { margin-top: 2px; font-size: 12.5px; color: var(--text-3); line-height: 1.5; }
+
+/* ---------- 5. 卡片与按钮 ---------- */
+.main .card,
+.main .table-wrap { border-radius: 12px; box-shadow: var(--shadow-s); }
+.card { border-radius: 12px; }
+.card-pad { padding: 14px 16px; }
+.btn { border-radius: 8px; font-size: 13.5px; }
+.btn.sm { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
+.icon-btn { border-radius: 8px; }
+.input, select.input, textarea.input { border-radius: 8px; }
+
+/* ---------- 6. 标签 chip：26 高胶囊 → 22 高小方角 ----------
+   胶囊形 chip 和按钮圆角、卡片圆角三种曲线打架，改成小方角后层级更清楚。 */
+.chip {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  gap: 3px;
+}

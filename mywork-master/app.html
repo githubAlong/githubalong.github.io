@@ -42,6 +42,8 @@
       'css/teacher-polish.css',
       'css/exam-countdown.css',
       'css/assistant-settings.css',
+      /* UI v2 设计基线：必须排在最后加载，才能压其它页面样式表。 */
+      'css/ui-v2.css',
     ].forEach(function (href) {
       var link = document.createElement('link');
       link.rel = 'stylesheet';

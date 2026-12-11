@@ -100,6 +100,16 @@ export const state = {
 
 const navGroupOverrides = new Map();
 
+/* UI v2：侧栏分组标签。
+   键 = 该组第一项的 id，值 = 标签文案；NAV 顺序不动，只在指定项前面插一条标签。
+   首页不加标签（它是总览，单独站最上面），回收站 / 我的仍在底部。 */
+const NAV_GROUP_LABELS = {
+  lessons: '教学',
+  attendance: '考勤',
+  invigilation: '行政',
+  notes: '个人',
+};
+
 export const NAV = [
   { id: 'home', label: '首页', icon: 'home' },
 
@@ -548,7 +558,7 @@ export async function render() {
         <div class="brand-logo">${brandLogo}</div>
         <div class="brand-copy"><div class="brand-name">${esc(brandTitle)}</div><div class="brand-sub">${esc(brandSubtitle)}</div></div>
       </div>
-      <div class="side-nav">${NAV.filter((n) => n.id !== 'me').map((n) => navHTML(n, 'nav-item') + subNavHTML(n)).join('')}</div>
+      <div class="side-nav">${NAV.filter((n) => n.id !== 'me').map((n) => (NAV_GROUP_LABELS[n.id] ? `<div class="nav-group-label">${esc(NAV_GROUP_LABELS[n.id])}</div>` : '') + navHTML(n, 'nav-item') + subNavHTML(n)).join('')}</div>
       <div class="sidebar-foot">
         <button class="nav-item side-user-entry${isActive('me') ? ' active' : ''}" id="side-user" data-nav="me" title="打开个人中心" aria-label="我的，${esc(state.user?.nickname || '用户')}"><span class="ni side-user-avatar">${esc((state.user?.nickname || '师').slice(0, 1))}</span><span class="side-user-label"><strong>我的</strong></span></button>
       </div>
