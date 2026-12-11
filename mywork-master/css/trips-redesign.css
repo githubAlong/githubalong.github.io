@@ -1,1 +1,85 @@
 .trips-page{--trip-blue:#1677ff;--trip-green:#00b42a;color:var(--text,#1f2937);font-size:14px}.trips-page h1{font-size:20px;margin:0 0 5px}.trips-subtitle{color:#9ca3af;margin:0 0 24px}.trips-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:24px}.trips-stat{padding:18px;border:1px solid var(--line,#e5e7eb);background:var(--card,#fff);border-radius:8px;box-shadow:0 1px 2px #0000000d}.trips-stat span{display:block;color:var(--text-2,#6b7280);font-size:14px;margin-bottom:8px}.trips-stat b{font-size:24px;font-weight:600}.trips-stat small{margin-left:6px;font-size:14px}.trips-green{color:#00b42a!important}.trips-toolbar,.trips-tools,.trips-month{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.trips-toolbar{justify-content:space-between;margin-bottom:16px}.trips-page button,.trip-simple button{font:inherit;border:1px solid var(--line,#e5e7eb);border-radius:4px;background:var(--card,#fff);color:inherit;padding:8px 14px;cursor:pointer}.trips-page button:hover,.trip-simple button:hover{background:var(--card-2,#f9fafb)}.trips-page .trips-primary,.trip-simple .trips-primary{background:#1677ff;color:white;border-color:#1677ff}.trips-page .trips-primary:hover,.trip-simple .trips-primary:hover{background:#1565d8}.trips-page button:disabled,.trip-simple button:disabled{opacity:.55;cursor:wait}.trips-table-wrap{border:1px solid var(--line,#e5e7eb);border-radius:8px;padding:16px;background:var(--card,#fff);overflow-x:auto;box-shadow:0 1px 2px #0000000d}.trips-table{width:100%;min-width:1140px;border-collapse:collapse}.trips-table th,.trips-table td{border:1px solid var(--line,#e5e7eb);padding:11px 9px;text-align:center;vertical-align:middle;font-size:14px}.trips-table th{background:var(--card-2,#f9fafb);font-weight:500;white-space:nowrap}.trips-table td{max-width:220px;overflow-wrap:anywhere}.trips-table .trips-no{width:44px;color:#9ca3af;font-variant-numeric:tabular-nums}.trips-table td:nth-child(2){white-space:nowrap}/* 第 1 列现在是序号，日期挤到第 2 列 —— 数字列不需要 nowrap */.trips-table th:last-child{min-width:150px}.trips-row-actions{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}.trips-row-actions button{font-size:12px;padding:3px 8px}.trips-danger{color:#ef4444!important}.trips-empty{padding:36px!important;color:#9ca3af}.trips-month-input{max-width:140px;border:1px solid var(--line,#e5e7eb);padding:7px;border-radius:4px;background:var(--card,#fff);color:inherit}.sheet.trip-simple{max-width:512px!important;width:100%;border-radius:8px;max-height:90dvh!important}.sheet-mask:has(.trip-simple){align-items:center;padding:16px}.trip-simple .sheet-head{padding:16px;border-bottom:1px solid var(--line,#e5e7eb);flex-shrink:0}.trip-simple .sheet-title{font-size:18px}.trip-simple .sheet-body{padding:16px;min-height:0;overflow:auto}.trip-simple .sheet-foot{flex-shrink:0;padding:16px;display:block}.trip-form{display:grid;gap:16px}.trip-field{display:grid;gap:6px}.trip-field label{font-size:14px}.trip-field em{font-style:normal;color:#ef4444;margin-left:3px}.trip-field input,.trip-field select,.trip-field textarea{width:100%;min-height:38px;padding:8px 12px;border:1px solid #d1d5db;border-radius:4px;background:var(--card,#fff);color:inherit;font:inherit;outline:none}.trip-field input:focus,.trip-field select:focus,.trip-field textarea:focus{border-color:#1677ff;box-shadow:0 0 0 1px #1677ff}.trip-field textarea{resize:vertical;min-height:96px}.trip-drive-group{display:grid;gap:16px}.trip-simple [hidden]{display:none!important}.trip-field [aria-invalid=true]{border-color:#ef4444}.trip-error{font-size:12px;color:#ef4444;min-height:0}.trip-field small{color:#9ca3af;font-size:12px}.trip-footer{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}.trip-details{white-space:pre-wrap;line-height:1.9;overflow-wrap:anywhere}.trip-details h3{font-size:15px;margin:18px 0 8px}.trip-details a{color:#1677ff}.trip-import-note{line-height:1.7;color:var(--text-2,#6b7280);font-size:13px}.trip-copy-text{width:100%;min-height:250px}.trips-page [hidden]{display:none!important}@media(max-width:700px){.trips-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.trips-stat{padding:14px}.trips-stat span{min-height:36px;font-size:12px}.trips-stat b{font-size:22px}.trips-table-wrap{padding:10px}.trips-toolbar{gap:12px}.trips-page .trips-month{gap:6px}.trips-page button{padding:8px 10px}.sheet.trip-simple{max-height:90dvh!important}.trip-simple .sheet-body{padding:16px}.trip-footer{gap:8px}.trip-footer button{padding:8px 12px}}
+
+/* ===== 出差详情弹窗：横屏两栏（2026-12 改版） ===== */
+.sheet.trip-simple.trip-h{max-width:920px!important;max-height:calc(100dvh - 56px)!important}
+.sheet.trip-h .sheet-head{padding:17px 22px}
+.sheet.trip-h .sheet-title{font-size:17px;font-weight:600;display:flex;align-items:center}
+.trip-tag{margin-left:10px;font-size:11px;font-weight:500;color:#6b7280;background:#f2f4f8;border-radius:5px;padding:2px 7px}
+.sheet.trip-h .sheet-body{padding:0;overflow:auto}
+.trip-h .trip-form{display:grid;grid-template-columns:1.14fr 1fr}
+.trip-h .trip-col{padding:20px 22px 22px;display:flex;flex-direction:column;min-width:0}
+.trip-h .trip-col-side{border-left:1px solid #f0f2f6;background:#fcfdff}
+.trip-h .trip-sec{margin:0 0 16px;font-size:12px;font-weight:600;color:#8a93a3;letter-spacing:.06em}
+.trip-h .trip-field{margin-bottom:16px}
+.trip-h .trip-field:last-child{margin-bottom:0}
+.trip-h .trip-field label,.trip-h .trip-label{display:flex;align-items:center;gap:3px;font-size:13px;color:#4b5563}
+.trip-h .trip-field label em,.trip-h .trip-label em{font-style:normal;color:#ef4444}
+.trip-h .trip-field input,.trip-h .trip-field select,.trip-h .trip-field textarea{height:40px;min-height:0;padding:0 12px;border:1px solid #dfe3ea;border-radius:8px;font-size:13.5px;transition:border-color .15s,box-shadow .15s}
+.trip-h .trip-field input::placeholder,.trip-h .trip-field textarea::placeholder{color:#b9c0cb}
+.trip-h .trip-field input:focus,.trip-h .trip-field select:focus,.trip-h .trip-field textarea:focus{border-color:#1677ff;box-shadow:0 0 0 3px rgba(22,119,255,.12)}
+.trip-h .trip-field textarea{height:auto;min-height:96px;padding:10px 12px;line-height:1.65}
+.trip-h .trip-route{display:grid;grid-template-columns:1fr 26px 1fr;align-items:start;margin-bottom:16px}
+.trip-h .trip-route .trip-field{margin-bottom:0}
+.trip-h .trip-route-arrow{height:40px;margin-top:27px;display:grid;place-items:center;color:#c2c9d4;font-size:15px}
+.trip-h .trip-helper{margin:-10px 0 16px;font-size:11.5px;color:#9aa3af}
+.trip-h .trip-grow{flex:1;min-height:0;margin-bottom:0;display:flex;flex-direction:column}
+.trip-h .trip-grow textarea{flex:1;min-height:96px}
+
+/* 「是否开车」两段开关 */
+.trip-h .trip-seg{display:flex;gap:3px;height:40px;padding:3px;border-radius:8px;background:#f1f3f8}
+.trip-h .trip-seg-opt{flex:1;position:relative;display:block;margin:0;cursor:pointer}
+.trip-h .trip-seg-opt input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer}
+.trip-h .trip-seg-opt span{flex:1;display:grid;place-items:center;height:34px;border-radius:6px;font-size:13.5px;color:#6b7280;transition:background .15s,box-shadow .15s}
+.trip-h .trip-seg-opt input:checked+span{background:#fff;color:#1f2430;font-weight:600;box-shadow:0 1px 3px rgba(16,24,40,.14)}
+.trip-h .trip-seg-opt input:focus-visible+span{outline:2px solid #1677ff;outline-offset:1px}
+.trip-h .trip-seg:has(input[aria-invalid="true"]){box-shadow:0 0 0 1px #ef4444}
+
+/* 并排字段 + 单位后缀 */
+.trip-h .trip-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.trip-h .trip-two .trip-field{margin-bottom:0}
+.trip-h .trip-unit{position:relative;display:block}
+.trip-h .trip-unit input{padding-right:36px}
+.trip-h .trip-unit i{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:12px;font-style:normal;color:#9aa3af;pointer-events:none}
+
+/* 里程费提示条 / 合计金额强调块 / 底部说明 */
+.trip-h .trip-milage{display:flex;align-items:baseline;gap:8px;margin-bottom:16px;padding:9px 12px;border:1px solid #e6eefb;border-radius:8px;background:#f5f8fd}
+.trip-h .trip-milage b{font-size:14px;font-weight:600;color:#2b3a52}
+.trip-h .trip-milage small{margin-left:auto;font-size:11.5px;color:#8d99ab}
+.trip-h .trip-amount{margin-bottom:16px;padding:12px 14px;border:1px solid #cfe1ff;border-radius:10px;background:#eef5ff}
+.trip-h .trip-amount-label{display:flex;align-items:center;gap:3px;margin-bottom:8px;font-size:13px;font-weight:600;color:#3c5f8f}
+.trip-h .trip-amount-row{display:flex;align-items:center;gap:8px;height:46px;padding:0 12px;border:1px solid #c3d8fa;border-radius:8px;background:#fff}
+.trip-h .trip-amount-row>span{font-size:17px;font-weight:600;color:#7f8fa6}
+.trip-h .trip-amount-row input{flex:1;height:44px;padding:0;border:0;background:transparent;font-size:20px;font-weight:600;color:#0f2b52;font-variant-numeric:tabular-nums;box-shadow:none}
+.trip-h .trip-amount-row:focus-within{border-color:#1677ff;box-shadow:0 0 0 3px rgba(22,119,255,.12)}.trip-h .trip-amount-row input:focus{box-shadow:none;outline:none}.trip-h .trip-amount-row input::-webkit-outer-spin-button,.trip-h .trip-amount-row input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.trip-h .trip-amount-note{margin:7px 0 0;font-size:11.5px;color:#7e94b3}
+.trip-h .trip-nodrive{flex:1;display:grid;place-items:center;min-height:88px;margin-bottom:16px;border:1px dashed #e3e8f0;border-radius:10px;background:#fbfcfe;color:#a2aab6;font-size:12.5px}
+.trip-h .trip-notice{margin-top:auto;padding:10px 12px;border:1px solid #eef1f6;border-radius:8px;background:#f8fafd;font-size:11.5px;line-height:1.7;color:#98a1ae}
+
+/* 页脚 */
+.sheet.trip-h .sheet-foot{padding:0;display:block}
+.trip-h .trip-footer{display:flex;align-items:center;gap:10px;width:100%;padding:14px 22px}
+.trip-h .trip-foot-hint{font-size:12px;color:#9aa3af}
+.trip-h .trip-foot-hint em{font-style:normal;color:#ef4444}
+.trip-h .trip-footer-btns{margin-left:auto;display:flex;gap:10px}
+.trip-h .trip-footer button{height:38px;padding:0 18px;border-radius:8px}
+.trip-h .trip-footer .trips-primary{padding:0 22px;font-weight:600}
+
+@media(max-width:820px){
+  .sheet.trip-simple.trip-h{max-width:100%!important;max-height:92dvh!important}
+  .trip-h .trip-form{grid-template-columns:1fr}
+  .trip-h .trip-col-side{border-left:0;border-top:1px solid #eef1f6;background:#fff}
+  .trip-h .trip-grow{flex:0 0 auto}
+  .trip-h .trip-grow textarea{height:96px;flex:0 0 auto}
+  .trip-h .trip-notice{margin-top:16px}
+  .trip-h .trip-foot-hint{display:none}
+}
+@media(max-width:560px){
+  .trip-h .trip-route{grid-template-columns:1fr;gap:0}
+  .trip-h .trip-route-arrow{display:none}
+  .trip-h .trip-two{grid-template-columns:1fr}
+  .trip-h .trip-col{padding:16px}
+  .trip-h .trip-footer{padding:12px 16px}
+}
+
+
+

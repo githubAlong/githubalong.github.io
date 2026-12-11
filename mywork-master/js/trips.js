@@ -5,7 +5,7 @@ const fieldLabels={start_date:'出差日期',from_place:'出发地',to_place:'�
 function tripSheet(options){
   const previous=document.body.style.overflow;
   document.body.style.overflow='hidden';
-  return sheet({...options,cls:'trip-simple',onClose:()=>{document.body.style.overflow=previous;options.onClose?.();}});
+  return sheet({...options,cls:'trip-simple'+(options.cls?' '+options.cls:''),onClose:()=>{document.body.style.overflow=previous;options.onClose?.();}});
 }
 function printTrip(row){
   const popup=window.open('','_blank');
@@ -18,11 +18,40 @@ function openTripEditor(row,reload){
   const view=tripView(row||{}),isNew=!row;
   const initial={start_date:row?.start_date||ymd(new Date()),from_place:row?.from_place||'',to_place:row?.to_place||'',reason:row?.reason||'',companions:row?.companions||'',is_driving:view.driving?'1':'0',driver:row?.driver||'',km:view.driving?String(view.km):'',total_amount:view.total==null?'':String(view.total),remark:row?.remark||''};
   const field=(key,type='text',placeholder='',required=false)=>'<div class="trip-field"><label for="trip-'+key+'">'+fieldLabels[key]+(required?'<em>*</em>':'')+'</label><input id="trip-'+key+'" name="'+key+'" type="'+type+'" value="'+esc(initial[key])+'" placeholder="'+esc(placeholder)+'" '+(required?'required ':'')+(type==='number'?'min="0" step="'+(key==='km'?'any':'0.01')+'" ':'')+'aria-describedby="trip-error-'+key+'"><span class="trip-error" id="trip-error-'+key+'"></span></div>';
-  const body=el('<form class="trip-form" novalidate>'+field('start_date','date','',true)+field('from_place','text','例如：学校')+field('to_place','text','例如：咸丰教育局',true)+field('reason','text','例如：送高考资料、开会',true)+field('companions','text','多人用顿号隔开')+'<div class="trip-field"><label for="trip-is_driving">是否开车<em>*</em></label><select id="trip-is_driving" name="is_driving" required aria-describedby="trip-error-is_driving"><option value="0">否</option><option value="1">是</option></select><span class="trip-error" id="trip-error-is_driving"></span></div><div class="trip-drive-group" id="trip-drive-group">'+field('driver','text','填写驾驶员姓名',true)+field('km','number','输入里程，自动计算里程费',true)+'<div class="trip-field"><small>里程单价：1元/km，里程费单独统计</small><small id="trip-mileage-preview"></small></div></div>'+field('total_amount','number','由用户自行填写')+'<div class="trip-field"><label for="trip-remark">备注信息</label><textarea id="trip-remark" name="remark" rows="4" placeholder="其他补充说明">'+esc(initial.remark)+'</textarea></div></form>');
-  const footer=el('<div class="trip-footer"><button type="button" data-trip-cancel>取消</button><button type="button" data-trip-pdf>导出PDF</button><button type="button" class="trips-primary" data-trip-submit>确认提交</button></div>');
-  const dialog=tripSheet({title:'出差详情',body,footer});
+  const body=el([
+    '<form class="trip-form" novalidate>',
+      '<div class="trip-col">',
+        '<p class="trip-sec">行程信息</p>',
+        field('start_date','date','',true),
+        '<div class="trip-route">'+field('from_place','text','例如：学校')+'<span class="trip-route-arrow">→</span>'+field('to_place','text','例如：咸丰教育局',true)+'</div>',
+        field('reason','text','例如：送高考资料、开会',true),
+        field('companions','text',''),
+        '<p class="trip-helper">多人用顿号隔开</p>',
+        '<div class="trip-field trip-grow"><label for="trip-remark">备注信息</label><textarea id="trip-remark" name="remark" rows="4" placeholder="其他补充说明">'+esc(initial.remark)+'</textarea><span class="trip-error" id="trip-error-remark"></span></div>',
+      '</div>',
+      '<div class="trip-col trip-col-side">',
+        '<p class="trip-sec">用车与费用</p>',
+        '<div class="trip-field"><span class="trip-label">是否开车<em>*</em></span><div class="trip-seg" role="radiogroup" aria-label="是否开车" aria-describedby="trip-error-is_driving"><label class="trip-seg-opt"><input type="radio" id="trip-is_driving" name="is_driving" value="0"><span>否</span></label><label class="trip-seg-opt"><input type="radio" name="is_driving" value="1"><span>是</span></label></div><span class="trip-error" id="trip-error-is_driving"></span></div>',
+        '<div class="trip-drive-group" id="trip-drive-group">',
+          '<div class="trip-two">',
+            field('driver','text','填写驾驶员姓名',true),
+            '<div class="trip-field"><label for="trip-km">出差公里数<em>*</em></label><span class="trip-unit"><input id="trip-km" name="km" type="number" min="0" step="any" value="'+esc(initial.km)+'" placeholder="输入里程" aria-describedby="trip-error-km"><i>km</i></span><span class="trip-error" id="trip-error-km"></span></div>',
+          '</div>',
+          '<div class="trip-milage"><b id="trip-mileage-preview"></b><small>1 元/km · 单独统计</small></div>',
+        '</div>',
+        '<div class="trip-nodrive" id="trip-nodrive" hidden>本次不使用车辆，无里程费产生</div>',
+        '<div class="trip-amount"><div class="trip-amount-label">合计金额</div><div class="trip-amount-row"><span>¥</span><input id="trip-total_amount" name="total_amount" type="number" min="0" step="0.01" value="'+esc(initial.total_amount)+'" placeholder="0.00" aria-describedby="trip-error-total_amount"></div><p class="trip-amount-note">报销合计：车票、餐费等，不含里程费，可留空</p><span class="trip-error" id="trip-error-total_amount"></span></div>',
+        '<p class="trip-notice">保存后计入本月汇总，可在列表中随时导出 PDF 或 CSV</p>',
+      '</div>',
+    '</form>'
+  ].join(''));
+  const footer=el('<div class="trip-footer"><span class="trip-foot-hint">带 <em>*</em> 为必填项</span><div class="trip-footer-btns"><button type="button" data-trip-cancel>取消</button><button type="button" data-trip-pdf>导出 PDF</button><button type="button" class="trips-primary" data-trip-submit>确认提交</button></div></div>');
+  const dialog=tripSheet({title:'出差详情',body,footer,cls:'trip-h'});
+  const titleTag=document.createElement('span');titleTag.className='trip-tag';titleTag.textContent=isNew?'新建':'编辑';dialog.wrap.querySelector('.sheet-title').append(titleTag);
   const $=key=>body.querySelector('#trip-'+key);
-  $('is_driving').value=initial.is_driving;
+  const drivingRadios=[...body.querySelectorAll('input[name="is_driving"]')];
+  const getDriving=()=>drivingRadios.find(radio=>radio.checked)?.value||'0';
+  drivingRadios.forEach(radio=>{if(radio.value===String(initial.is_driving))radio.checked=true;});
   const read=()=>Object.fromEntries(new FormData(body));
   const showErrors=()=>{
     const errors=validateTrip(read());let first;
@@ -35,12 +64,13 @@ function openTripEditor(row,reload){
     first?.focus();return !first;
   };
   const updateDriving=(clear=false)=>{
-    const driving=$('is_driving').value==='1';
+    const driving=getDriving()==='1';
     body.querySelector('#trip-drive-group').hidden=!driving;
+    body.querySelector('#trip-nodrive').hidden=driving;
     for(const key of ['driver','km']){$(key).required=driving;if(!driving&&clear)$(key).value='';if(!driving){body.querySelector('#trip-error-'+key).textContent='';$(key).removeAttribute('aria-invalid');}}
-    body.querySelector('#trip-mileage-preview').textContent='里程费：¥'+tripMoney(Number($('km').value)||0);
+    body.querySelector('#trip-mileage-preview').textContent='里程费 ¥'+tripMoney(Number($('km').value)||0);
   };
-  $('is_driving').onchange=()=>updateDriving(true);$('km').oninput=()=>updateDriving();updateDriving();
+  drivingRadios.forEach(radio=>radio.onchange=()=>updateDriving(true));$('km').oninput=()=>updateDriving();updateDriving();
   footer.querySelector('[data-trip-cancel]').onclick=dialog.close;
   footer.querySelector('[data-trip-pdf]').onclick=()=>{if(showErrors())printTrip(tripPayload(read()));};
   let saving=false;
