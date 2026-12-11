@@ -13,8 +13,10 @@ export function studentTabModules(modules) {
 }
 
 export function availableStudentTabs(link, hasOpenRoll) {
-  const configured = Array.isArray(link?.tab_order);
   const modules = studentTabModules(link?.modules);
+  /* 「签到」是随自习/点名会话临时出现的页签，不是常驻栏目：
+     只有真的有进行中的签到时才给学生看。以前写成「配置过顺序就一直显示」，
+     会让没在用签到的班级凭空多一个页签，而小助手的设置页里又没有它的开关。 */
   return studentTabOrder(link?.tab_order)
-    .filter(id=>modules[id] && (id!=='checkin' || configured || hasOpenRoll));
+    .filter(id=>modules[id] && (id!=='checkin' || hasOpenRoll));
 }

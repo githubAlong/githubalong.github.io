@@ -135,7 +135,10 @@ export const NAV = [
   /* 小助手：学生端互动工具收进一个一级分组（2026-11-25）。
      一级 id 沿用 materials —— work.js 里已有同名视图，各工作台沿用这个分发入口。
      default 是点一级标题 / 手机底部导航时进入的二级页；回收站保持一级导航。 */
-  { id: 'materials', label: '小助手', icon: 'star', default: 'selfstudy', sub: [
+  { id: 'materials', label: '小助手', icon: 'star', default: 'settings', sub: [
+    /* v567（用户 12-12）：学生端总控收成一页「设置」，放在通知上面。
+       原来每个模块页首都有一条「学生端入口 + 是否显示」卡，重复且难找。 */
+    { id: 'settings', label: '设置', icon: 'sliders' },
     { id: 'selfstudy', label: '通知', icon: 'clock' },
     { id: 'textbook', label: '教材', icon: 'book' },
     { id: 'pick', label: '点名', icon: 'dice' },
@@ -404,9 +407,9 @@ function bindShell() {
          容易误以为一级导航失效。 */
       if (!e.target.closest('.nav-caret')) {
         setNavGroupOpen(key, true);
-        /* 分组标题的默认页：工作 → 上课；考勤 → 组织管理；小助手 → 通知。
+        /* 分组标题的默认页：工作 → 上课；考勤 → 组织管理；小助手 → 设置。
            不写这条的话点一级标题会落到老课件总览，二级项也不高亮。 */
-        const groupDefault = { work: 'work/lessons', attendance: 'attendance/organization', materials: 'materials/selfstudy' };
+        const groupDefault = { work: 'work/lessons', attendance: 'attendance/organization', materials: 'materials/settings' };
         go(groupDefault[key] || key);
         return;
       }

@@ -6,14 +6,13 @@
      记进「考勤」也不对，考勤记的是「学生到没到」，这里要记的是「我看了哪一节、做了什么」。
    所以单独一张表、单独一页，口径各自独立，互不污染。 */
 import {
-  api, el, esc, toast, sheet, confirmDialog, ymd, fmtDateTime, studentUrl, shortPath,
+  api, el, esc, toast, sheet, confirmDialog, ymd, fmtDateTime,
   CLOCK24, validateClock24Inputs, normalizeClock24, WD_CN, parseDT,
 } from './core.js';
 import { registerView, icon, pageHead, state } from './ui.js';
 import { NOTICE_FONTS, NOTICE_ALIGNMENTS, normalizeNoticeDisplay, noticeTextStyle, noticeTitleStyle } from './notice-display.mjs';
 import { makeClsLabeler, clsShort } from './grade-class.mjs';
 import { syncMaterialSharing } from './material-sharing.mjs';
-import { STUDENT_TABS, studentTabModules, studentTabOrder } from './student-portal-settings.mjs';
 import { load as loadLocalDB, save as saveLocalDB } from './localdb.js';
 
 /* 单独占一个视图名还保留着，是为了 #/selfstudy 这种老链接能落到正确的地方；
@@ -39,7 +38,7 @@ export async function renderSelfstudyBody(box, ctx = {}) {
 }
 
 /* ---------- ① 通知管理（教师端发布页） ----------
-   一屏三件事：上面是学生端入口，中间左边写、右边就是学生真看到的那个网页，下面是历史通知。
+   一屏三件事：中间左边写、右边就是学生真看到的那个网页，下面是历史通知。学生端链接和显示开关在小助手 → 设置里统一管。
    右侧不是示意图：标题 16px、正文按 noticeTextStyle(display)（默认 28px、黑体、居中、#172b4d）、
    署名靠右，学生打开 student.html 看到的就是这个样子。
    一条通知只对应一个班级；要发多个班就新建多条（班级从课表/名单里取，不提供手填）。 */
@@ -296,67 +295,6 @@ async function renderSelfstudyManage(box) {
     if (cc) { cc.textContent = `${form.content.length}/500`; cc.classList.toggle('over', form.content.length > 500); }
   }
 
-  function openPortalSettings() {
-    const order = studentTabOrder(link.tab_order);
-    const modules = studentTabModules(link.modules);
-    const body = el('<form class="nc nc-portal-form"><div class="nc-portal-list"></div>'
-      +'<div class="nc-portal-actions"><button type="button" class="nc-btn" data-portal-cancel>取消</button>'
-      +'<button type="submit" class="nc-btn primary">保存设置</button></div></form>');
-    const dialog = sheet({title:'学生端栏目设置',body});
-    const list = body.querySelector('.nc-portal-list');
-    const renderRows = () => {
-      list.innerHTML = order.map((id,index)=>{
-        const label = STUDENT_TABS[id];
-        return '<div class="nc-portal-row"><label><input type="checkbox" role="switch" data-portal-tab="'+id+'"'
-          +(modules[id]?' checked':'')+'> '+label+'</label><div>'
-          +'<button type="button" class="nc-btn xs" data-portal-move="-1" data-id="'+id+'" aria-label="'+label+'上移"'
-          +(index===0?' disabled':'')+'>上移</button>'
-          +'<button type="button" class="nc-btn xs" data-portal-move="1" data-id="'+id+'" aria-label="'+label+'下移"'
-          +(index===order.length-1?' disabled':'')+'>下移</button></div></div>';
-      }).join('');
-    };
-    renderRows();
-    list.onchange = event => {
-      const id = event.target.dataset.portalTab;
-      if (id) modules[id] = Number(event.target.checked);
-    };
-    list.onclick = event => {
-      const button = event.target.closest('[data-portal-move]');
-      if (!button) return;
-      const index = order.indexOf(button.dataset.id);
-      const next = index + Number(button.dataset.portalMove);
-      [order[index],order[next]] = [order[next],order[index]];
-      renderRows();
-      const row = list.querySelector('[data-portal-tab="'+button.dataset.id+'"]').closest('.nc-portal-row');
-      (row.querySelector('[data-portal-move="'+button.dataset.portalMove+'"]:not(:disabled)') || row.querySelector('input')).focus();
-    };
-    body.querySelector('[data-portal-cancel]').onclick = dialog.close;
-    body.onsubmit = async event => {
-      event.preventDefault();
-      const submit = body.querySelector('[type="submit"]');
-      if (submit.disabled) return;
-      const fields = [...body.querySelectorAll('input,button')];
-      const disabled = fields.map(field=>field.disabled);
-      fields.forEach(field=>{field.disabled=true;});
-      try {
-        await api.patch('/links/' + link.id, { modules, tab_order:order });
-        link = { ...link, modules:{...modules}, tab_order:[...order] };
-        try {
-          await syncMaterialSharing();
-          toast(navigator.onLine===false ? '已保存，联网后同步到学生端' : '学生端栏目设置已保存');
-          dialog.close();
-          return;
-        } catch(error) {
-          toast('设置已保存，同步学生端失败。' + (error.message || '请稍后重试'), 'warn');
-        }
-      } catch(error) {
-        toast(error.message || '保存失败，请重试', 'err');
-      }
-      fields.forEach((field,index)=>{field.disabled=disabled[index];});
-      submit.focus();
-    };
-  }
-
   function paint() {
     if (!box.isConnected) return;
     const pub = isPublished();
@@ -370,7 +308,7 @@ async function renderSelfstudyManage(box) {
       act.innerHTML = `
         <span class="nc-pill ${pub ? 'ok' : 'draft'}"><i></i>${pub ? '已发布 · 学生可见' : '草稿 · 未发布'}</span>
         <button class="nc-btn" id="nc-head-preview" ${busy ? 'disabled' : ''}>学生端预览</button>
-        <button class="nc-btn ${pub ? '' : 'primary'}" id="nc-head-pub" ${busy ? 'disabled' : ''}>${pub ? '关闭学生端显示' : '发布到学生端'}</button>`;
+        <button class="nc-btn ${pub ? '' : 'primary'}" id="nc-head-pub" ${busy ? 'disabled' : ''}>${pub ? '撤回发布' : '发布到学生端'}</button>`;
       act.querySelector('#nc-head-preview').onclick = () => { if (validate()) openPreview(); };
       act.querySelector('#nc-head-pub').onclick = async () => {
         if (busy) return;
@@ -403,24 +341,6 @@ async function renderSelfstudyManage(box) {
     }).join('');
 
     root.innerHTML = `
-      <div class="nc-entry">
-        <div class="nc-entry-l">
-          <div class="nc-entry-ico">${icon('link', 15)}</div>
-          <div style="min-width:0">
-            <b>学生端入口</b>
-            ${link ? `<input class="nc-entry-url" readonly aria-label="学生端入口地址" value="${esc(studentUrl(link.code))}">`
-              : '<span>还没有生成学生链接</span>'}
-          </div>
-        </div>
-        <div class="nc-entry-r">
-          ${link
-        ? `<button class="nc-btn" id="nc-copy">${icon('copy', 13)} 复制链接</button>
-               <a class="nc-btn" href="${esc(studentUrl(link.code))}" target="_blank" rel="noopener">打开看看</a>
-               <button class="nc-btn" id="nc-portal-settings" type="button">栏目设置</button>`
-        : '<button class="nc-btn primary" id="nc-mklink">生成入口地址</button>'}
-        </div>
-      </div>
-
       <div class="nc-grid">
         <section class="nc-card nc-editor">
           <header>
@@ -601,25 +521,6 @@ async function renderSelfstudyManage(box) {
       }
     });
 
-    q('#nc-copy')?.addEventListener('click', async () => {
-      const url = studentUrl(link.code);
-      try { await navigator.clipboard.writeText(url); toast('已复制入口地址'); } catch { prompt('复制入口地址', url); }
-    });
-    q('#nc-mklink')?.addEventListener('click', async (event) => {
-      const button = event.currentTarget;
-      button.disabled = true;
-      try {
-        link = await api.post('/links', { title: '班级资料站' });
-        paint();
-        try { await syncMaterialSharing(); }
-        catch (error) { toast('入口已生成，同步学生端失败。' + (error.message || '请稍后重试'), 'warn'); }
-      } catch (error) {
-        button.disabled = false;
-        toast(error.message || '生成失败', 'err');
-      }
-    });
-    q('#nc-portal-settings')?.addEventListener('click', openPortalSettings);
-
     root.querySelectorAll('[data-task]').forEach((tr) => {
       tr.onclick = (e) => {
         if (busy) return;
@@ -640,54 +541,16 @@ async function renderSelfstudyManage(box) {
    学生打开短链后，如果老师开了自习签到，顶部会出现「签到」页，点「我到了」。
    老师这边能做的只有三件事：开一场、看谁到了、结束。
    配置项（是否需要学生填姓名、是否允许迟到）存在 link.settings 上。 */
-async function renderStudentSelfstudy(box, entryOnly = false) {
-  const links = await api.get('/links').catch(() => []);
-  const [sessions, rosters] = entryOnly ? [[], []] : await Promise.all([
+async function renderStudentSelfstudy(box) {
+  const [sessions, rosters] = await Promise.all([
     api.get('/roll/sessions').catch(() => []),
     api.get('/rosters').catch(() => []),
   ]);
-  const link = links[0];
-  let visible = link?.modules?.selfstudy !== 0;
-  const display = normalizeNoticeDisplay(loadLocalDB().meta?.studentTaskDisplay);
   const open = sessions.filter((s) => s.status === 'open');
   const today = sessions.filter((s) => String(s.date || '') === ymd(new Date()));
+  /* v567：学生端入口卡和「是否在学生端显示」开关都移到小助手 → 设置，
+     这一页只留自习签到本身。 */
   box.innerHTML = `
-    <div class="card card-pad" style="margin-bottom:14px">
-      <div class="card-title">${icon('route', 16)} 学生看到的入口</div>
-      ${link
-      ? `<div class="row wrap" style="gap:10px;margin-top:8px">
-             <code class="mono link-short" id="ss-link">${esc(shortPath(link.code))}</code>
-             <button class="btn ghost sm" id="ss-copy">${icon('copy', 14)} 复制链接</button>
-             <a class="btn ghost sm" href="${esc(studentUrl(link.code, 'tab=selfstudy'))}" target="_blank" rel="noopener">打开看看</a>
-           </div>
-           <div class="field-hint" style="margin-top:8px">开启后，学生端会显示「通知」页签。通知发布后，学生可在该页查看。</div>`
-      : `<div class="empty" style="padding:18px">还没有生成学生链接。<button class="btn primary sm" id="ss-mklink">生成一条</button></div>`}
-    </div>
-    ${entryOnly && link ? `<div class="card card-pad" style="margin-bottom:14px">
-      <div class="ssm-card-title">是否在学生端显示</div>
-      <div class="ssm-pc-row">
-        <button type="button" class="ssm-switch ${visible ? 'on' : ''}" id="ss-visible"
-                role="switch" aria-label="在学生端显示通知" aria-checked="${visible}"></button>
-        <span class="ssm-pc-text ${visible ? 'on' : ''}" id="ss-visible-text">${visible ? '开启' : '关闭'}</span>
-      </div>
-      <div class="ssm-pc-note">关闭后隐藏学生端的「通知」页签。重新开启会恢复已发布的通知。</div>
-    </div>` : ''}
-    ${entryOnly ? `<div class="card card-pad" style="margin-bottom:14px">
-      <div class="ssm-card-title">学生端通知展示</div>
-      <div class="row wrap" style="gap:14px;align-items:end;margin-top:12px">
-        <label>字体 <select class="ssm-input" id="ss-notice-family">
-          ${Object.entries(NOTICE_FONTS).map(([key, font]) => `<option value="${key}" ${key === display.fontFamily ? 'selected' : ''}>${font.label}</option>`).join('')}
-        </select></label>
-        <label>字号（px） <input class="ssm-input" type="number" id="ss-notice-size" min="18" max="72" value="${display.fontSize}"></label>
-        <label>文字颜色 <input type="color" id="ss-notice-color" value="${display.color}"></label>
-        <label>对齐 <select class="ssm-input" id="ss-notice-align">
-          ${Object.entries(NOTICE_ALIGNMENTS).map(([key, label]) => `<option value="${key}" ${key === display.align ? 'selected' : ''}>${label}</option>`).join('')}
-        </select></label>
-        <button type="button" class="btn primary sm" id="ss-notice-save">保存样式</button>
-      </div>
-      <div class="card-pad" style="margin-top:12px" id="ss-notice-sample">通知样式预览</div>
-    </div>` : ''}
-    ${entryOnly ? '' : `
     <div class="ss-stats mod-stats">
       <div class="card card-pad ss-stat"><div class="ss-k">进行中</div>
         <div class="ss-v" style="color:${open.length ? 'var(--green)' : 'var(--text)'}">${open.length}<span class="ss-u">场</span></div>
@@ -706,69 +569,9 @@ async function renderStudentSelfstudy(box, entryOnly = false) {
       <span class="tiny muted">学生端每 3 秒刷新一次人数</span>
     </div>
 
-    <div class="card" id="ss-sess">${open.length || today.length ? '' : '<div class="empty">今天还没有自习签到</div>'}</div>`}
+    <div class="card" id="ss-sess">${open.length || today.length ? '' : '<div class="empty">今天还没有自习签到</div>'}</div>
   `;
 
-  box.querySelector('#ss-copy')?.addEventListener('click', async () => {
-    const url = studentUrl(link.code, 'tab=selfstudy');
-    try { await navigator.clipboard.writeText(url); toast('已复制，发到班级群就行'); } catch { prompt('复制下面的链接', url); }
-  });
-  box.querySelector('#ss-mklink')?.addEventListener('click', async () => {
-    await api.post('/links', { title: '班级资料站' }).catch(() => { });
-    renderStudentSelfstudy(box, entryOnly);
-  });
-  if (entryOnly) {
-    const btn = box.querySelector('#ss-visible');
-    btn?.addEventListener('click', async () => {
-      const next = !visible;
-      const label = box.querySelector('#ss-visible-text');
-      btn.disabled = true;
-      try {
-        await api.patch('/links/' + link.id, { modules: { selfstudy: next ? 1 : 0 } });
-        visible = next;
-        btn.setAttribute('aria-checked', String(next));
-        btn.classList.toggle('on', next);
-        label.classList.toggle('on', next);
-        label.textContent = next ? '开启' : '关闭';
-        try {
-          await syncMaterialSharing();
-          if (navigator.onLine === false) toast('已保存到本机，联网后同步到学生端', 'warn');
-        } catch (error) {
-          toast('已保存到本机，学生端同步失败。' + (error.message || '请稍后重试'), 'err');
-        }
-      } catch (error) {
-        toast(error.message || '保存失败，请重试', 'err');
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    const sample = box.querySelector('#ss-notice-sample');
-    const readDisplay = () => normalizeNoticeDisplay({
-      fontSize: box.querySelector('#ss-notice-size').value,
-      fontFamily: box.querySelector('#ss-notice-family').value,
-      color: box.querySelector('#ss-notice-color').value,
-      align: box.querySelector('#ss-notice-align').value,
-    });
-    const paintSample = () => { if (sample) sample.style.cssText = 'margin-top:12px;' + noticeTextStyle(readDisplay()); };
-    for (const id of ['size', 'family', 'color', 'align']) {
-      box.querySelector('#ss-notice-' + id)?.addEventListener('input', paintSample);
-    }
-    paintSample();
-    box.querySelector('#ss-notice-save')?.addEventListener('click', async () => {
-      const db = loadLocalDB();
-      if (!db.meta || typeof db.meta !== 'object') db.meta = {};
-      db.meta.studentTaskDisplay = { ...readDisplay(), updatedAt: new Date().toISOString() };
-      if (!saveLocalDB()) { toast('保存失败，请检查本机存储空间', 'err'); return; }
-      try {
-        await syncMaterialSharing();
-        toast('已保存，学生端会自动更新', 'ok');
-      } catch (error) {
-        toast('已保存到本机，学生端同步失败。' + (error.message || '请稍后重试'), 'err');
-      }
-    });
-    return;
-  }
   box.querySelector('#ss-open')?.addEventListener('click', () => openRollDialog(rosters, () => renderStudentSelfstudy(box)));
 
   /* 场次列表 */

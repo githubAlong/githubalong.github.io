@@ -179,8 +179,9 @@ registerView(async function work(main, { tab, third }) {
 
 /* ================= 小助手（一级目录，二级功能分发） ================= */
 registerView(async function materials(main, { tab }) {
-  const t = tab || '';
+  const t = tab || 'settings';
   const meta = {
+    settings: ['设置', '学生端总控：入口链接、显示哪些栏目、按什么顺序'],
     selfstudy: ['通知管理', '发布班级通知，学生端同步查看'],
     textbook: ['教材', '学生端「教材」：你勾了「学生可见」的资料，就是学生看到的全部'],
     pick: ['点名', '学生端「点名」：按号码或按名单，点过的不重复'],
@@ -196,6 +197,11 @@ registerView(async function materials(main, { tab }) {
   main.insertBefore(headEl, body);
 
   if (!t) return renderMaterials(body);
+  if (t === 'settings') {
+    const m = await import('./assistant-settings.js');
+    if (body.isConnected) m.renderAssistantSettings(body);
+    return;
+  }
   if (t === 'selfstudy') {
     const m = await import('./selfstudy.js');
     /* 「通知」二级页必须和原来的 #/selfstudy 独立页完全一样：
@@ -2683,81 +2689,11 @@ async function renderStudentModule(box, key) {
   const link = links[0];
   const pubMats = mats.filter((m) => Number(m.public) !== 0);
 
-  /* 每个模块在学生页上都有一个页签。老师可以单独关掉某个页签，
-     开关存在 links.modules 上（material / roll / punish），默认全开。
-     老链接没有这个字段，读出来是 undefined，按「开」处理。 */
-  const modKey = meta.tab;
-  let modOn = link ? Number((link.modules || {})[modKey] ?? 1) !== 0 : true;
-
-  /* 打开学生页时直接落到本模块对应的页签（教材→material、点名→roll、盲盒→punish）。
-     以前链接只是一张通用学生页，从哪个模块点进去都停在默认页签，看着像「打开的不是这个模块」。 */
-  const studentLink = link ? studentUrl(link.code, `tab=${meta.tab}`) : '';
-
-  /* 顶部：这个模块在学生那边长什么样 */
-  box.innerHTML = `
-    <div class="card card-pad" style="margin-bottom:14px;background:var(--primary-weak);border-color:transparent">
-      <div class="row wrap" style="gap:10px">
-        <div style="flex:1;min-width:200px">
-          <div class="bold">${icon(meta.icon, 15)} 学生端「${esc(meta.name)}」</div>
-          <div class="small muted" style="margin-top:3px">${esc(meta.desc)}</div>
-        </div>
-        ${link
-      ? `<code class="mono link-short" title="${esc(studentLink)}">${esc(shortPath(link.code))}</code>
-             <button class="btn ghost sm" id="sm-copy">${icon('copy', 14)} 复制</button>
-             <a class="btn ghost sm" href="${esc(studentLink)}" target="_blank" rel="noopener">打开学生页</a>`
-      : '<button class="btn primary sm" id="sm-mklink">生成学生链接</button>'}
-      </div>
-      <div class="field-hint" style="margin-top:10px">
-        学生打开上面的地址 → 顶部点「${esc(meta.name)}」→ 就是这个模块。学生不用登录，也不需要装 App。
-      </div>
-    </div>
-    ${link ? `<div class="card card-pad" style="margin-bottom:14px">
-      <div class="ssm-card-title">是否在学生端显示</div>
-      <div class="ssm-pc-row">
-        <button class="ssm-switch ${modOn ? 'on' : ''}" id="sm-visible" aria-label="学生端显示开关"></button>
-        <span class="ssm-pc-text ${modOn ? 'on' : ''}" id="sm-visible-txt">${modOn ? '开启' : '关闭'}</span>
-      </div>
-      <div class="ssm-pc-note">关闭后学生页不显示「${esc(meta.name)}」页签；三个模块全关时学生只看到「正在来的路上」</div>
-    </div>` : ''}
-    <div id="sm-body"></div>`;
-
-  box.querySelector('#sm-copy')?.addEventListener('click', async () => {
-    const url = studentLink;
-    try { await syncMaterialSharing(); } catch (error) { toast(error.message || '链接尚未同步，请稍后重试', 'err'); return; }
-    try { await navigator.clipboard.writeText(url); toast('已复制，发到班级群就行'); } catch { prompt('复制下面的链接', url); }
-  });
-  box.querySelector('a[href*="student.html"]')?.addEventListener('click', async event => {
-    event.preventDefault();
-    const opened = window.open('about:blank', '_blank');
-    if (opened) opened.opener = null;
-    try { await syncMaterialSharing(); if (opened) opened.location.replace(studentLink); else location.href = studentLink; }
-    catch (error) { opened?.close(); toast(error.message || '链接尚未同步，请稍后重试', 'err'); }
-  });
-  saving(box.querySelector('#sm-mklink'), async () => {
-    await api.post('/links', { title: '班级资料站' });
-    await syncMaterialSharing();
-    await renderStudentModule(box, key);
-  });
-
-  /* 开关只改 links.modules，不重绘整页：重绘会丢掉刚打开的其他弹层 */
-  box.querySelector('#sm-visible')?.addEventListener('click', async () => {
-    const btn = box.querySelector('#sm-visible');
-    const txt = box.querySelector('#sm-visible-txt');
-    const next = !modOn;
-    btn.disabled = true;
-    try {
-      await api.patch('/links/' + link.id, { modules: { [modKey]: next ? 1 : 0 } });
-      modOn = next;
-      btn.classList.toggle('on', next);
-      txt.textContent = next ? '开启' : '关闭';
-      txt.classList.toggle('on', next);
-      toast(next ? '学生端已显示该模块' : '已关闭，学生端不再显示该模块');
-    } catch (e) {
-      toast(e.message || '保存失败，请重试', 'err');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+  /* v567（用户 12-12）：页首的「学生端入口」卡和「是否在学生端显示」开关
+     全部收进小助手 → 设置（js/assistant-settings.js）。这里只留模块自己的业务内容，
+     链接、开关、顺序都在设置页统一管，不用在每个模块里重复一遍。
+     老链接的 modules 字段仍在，学生端照旧按它判断显示哪些页签。 */
+  box.innerHTML = '<div id="sm-body"></div>';
 
   const inner = box.querySelector('#sm-body');
 

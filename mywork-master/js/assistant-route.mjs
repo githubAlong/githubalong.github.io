@@ -3,9 +3,10 @@
    单独成模块有两个原因：ui.js 和 main.js 共用同一份清单，不会各写一份漏一个；
    纯函数没有 DOM 依赖，可以直接单测「旧地址到底跳到哪」。 */
 export const ASSISTANT_ROOT = 'materials';
-export const ASSISTANT_DEFAULT = 'selfstudy';
+/* v567：小助手默认页从「通知」改成「设置」——学生端总控置顶，点小助手先进总控。 */
+export const ASSISTANT_DEFAULT = 'settings';
 export const ASSISTANT_TABS = Object.freeze([
-  'selfstudy', 'textbook', 'pick', 'mystery', 'misconduct', 'bulletin', 'countdown',
+  'settings', 'selfstudy', 'textbook', 'pick', 'mystery', 'misconduct', 'bulletin', 'countdown',
 ]);
 
 /* 返回归一化后的路径；不需要跳转时原样返回。
