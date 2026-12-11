@@ -1,7 +1,8 @@
 import { DEFAULT_COUNTDOWN_BELL, normalizeBellCount, normalizeBellId } from './exam-countdown-policy.mjs';
 
 /* 12 种车站候车大厅 / 机场广播 / 高考标准化考点广播音
-   采用 FM 钟琴金属击弦包络 + 1.55 秒候车厅混响脉冲（ConvolverNode）+ 广播喇叭频段柔化 */
+   采用 FM 钟琴金属击弦包络 + 1.55 秒候车厅混响脉冲（ConvolverNode）+ 广播喇叭频段柔化
+   另加 1 种喜庆民乐风的「好运来」前奏（五声音阶上行动机，原创合成，非原曲录音） */
 export const PA_BELL_SPECS = Object.freeze({
   hsr_dingdong: {
     kind: 'fm',
@@ -96,6 +97,21 @@ export const PA_BELL_SPECS = Object.freeze({
       { t: 0.55, f: 523.25, d: 0.16 },
       { t: 1.10, f: 523.25, d: 0.16 },
       { t: 1.65, f: 1046.50, d: 0.85 },
+    ],
+  },
+  /* 好运来：喜庆民乐风。五声音阶快速上行 → 回落 → 高八度长音收尾，
+     用 FM 钟琴弹，明亮锣鼓气，适合开考/开场的喜气场合。
+     说明：浏览器内置铃声是实时合成的，不放原曲录音；想要原曲请用「导入铃声」上传自己的音频。 */
+  haoyunlai: {
+    kind: 'fm',
+    notes: [
+      { t: 0.00, f: 587.33, d: 0.40, modRatio: 2.0, modIdx: 1.05 },
+      { t: 0.38, f: 659.25, d: 0.40, modRatio: 2.0, modIdx: 1.05 },
+      { t: 0.76, f: 783.99, d: 0.44, modRatio: 2.0, modIdx: 1.10 },
+      { t: 1.14, f: 880.00, d: 0.42, modRatio: 2.0, modIdx: 1.10 },
+      { t: 1.54, f: 783.99, d: 0.38, modRatio: 2.0, modIdx: 1.05 },
+      { t: 1.90, f: 987.77, d: 0.44, modRatio: 2.0, modIdx: 1.15 },
+      { t: 2.32, f: 1174.66, d: 1.55, modRatio: 2.0, modIdx: 1.00 },
     ],
   },
 });

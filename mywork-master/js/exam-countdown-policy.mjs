@@ -13,6 +13,7 @@ export const COUNTDOWN_BELL_NAMES = Object.freeze({
   gaokao_warn_double: '高考剩15分双长信号',
   gaokao_end_signal: '高考交卷两短一长铃',
   cnr_time_pips: '央广整点报时信号',
+  haoyunlai: '好运来·喜庆前奏',
 });
 
 export const COUNTDOWN_BELL_TAGS = Object.freeze({
@@ -28,6 +29,7 @@ export const COUNTDOWN_BELL_TAGS = Object.freeze({
   gaokao_warn_double: '考点信号',
   gaokao_end_signal: '终考交卷',
   cnr_time_pips: '精准到点',
+  haoyunlai: '喜庆开场',
 });
 
 export const LEGACY_BELL_MAP = Object.freeze({

@@ -115,10 +115,10 @@ export function renderCountdownSettings(container, { policy, savePolicy }) {
 
                 <details class="cda-audition-drawer" open>
                   <summary>
-                    <span>12 种高考考点 / 车站广播音试听台（点击即听铃声）</span>
+                    <span>13 种高考考点 / 车站广播音试听台（点击即听铃声）</span>
                     <span id="cd-playing-status" class="cda-playing-status" role="status"></span>
                   </summary>
-                  <div class="cda-bell-pad" id="cd-bell-pad" role="group" aria-label="12种内置广播铃声试听"></div>
+                  <div class="cda-bell-pad" id="cd-bell-pad" role="group" aria-label="13种内置广播铃声试听"></div>
                 </details>
 
                 <div class="cda-rules-list" id="cd-rules-list" aria-label="考试提醒节点规则"></div>
