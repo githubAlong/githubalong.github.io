@@ -163,15 +163,11 @@ export function mountExamCountdown(container, { policy } = {}) {
               <label class="ecd-field">次数（铃 + 播报）
                 <select class="ecd-input" id="ecd-bell-count"></select>
               </label>
-              <label class="ecd-field">读提示语
-                <select class="ecd-input" id="ecd-bell-speak">
-                  <option value="">跟随教师端</option>
-                  <option value="on">朗读提示语</option>
-                  <option value="off">只响铃</option>
-                </select>
+              <label class="ecd-field ecd-bell-text-field">提示语
+                <select class="ecd-input" id="ecd-bell-text"></select>
               </label>
             </div>
-            <p class="ecd-bell-hint" id="ecd-bell-hint">这里改的即时生效、只影响本机课堂播放，不用点「确定」；播报词和各班默认铃声在教师端「倒计时 → 考试提醒与铃声」里统一设置。</p>
+            <p class="ecd-bell-hint" id="ecd-bell-hint">改完即时生效、只影响本机课堂播放，不用点「确定」。提示语下拉列的是教师端各节点的话，挑一句再点「试听整套」就能听这一句；它只用于试听，不会改考场上的正式播报。</p>
           </section>
           <p class="ecd-feedback" id="ecd-feedback" role="alert"></p>
           <div class="ecd-exam-foot"><button type="button" class="ecd-apply-btn" id="ecd-confirm-btn">确定</button></div>
@@ -244,7 +240,7 @@ export function mountExamCountdown(container, { policy } = {}) {
   const bellSound = $('#ecd-bell-sound');
   const bellSelect = $('#ecd-bell-select');
   const bellCount = $('#ecd-bell-count');
-  const bellSpeak = $('#ecd-bell-speak');
+  const bellSpeak = $('#ecd-bell-text');
   const bellBadge = $('#ecd-bell-badge');
   const bellTest = $('#ecd-bell-test');
 
@@ -343,19 +339,52 @@ export function mountExamCountdown(container, { policy } = {}) {
     return localBell.sound === undefined ? activePolicy.sound !== false : localBell.sound !== false;
   }
 
+  /* 选了某句提示语试听时，铃声和次数默认跟着那个节点走，试听才是完整一套 */
+  function previewRule() {
+    if (!localBell.text) return null;
+    return textRules().find(rule => rule.text === localBell.text) || null;
+  }
+
   function effectiveBell() {
-    const rule = startRuleOf();
+    const rule = previewRule() || startRuleOf();
     return localBell.bell || rule?.bell || activePolicy.bell;
   }
 
   function effectiveCount() {
-    const rule = startRuleOf();
+    const rule = previewRule() || startRuleOf();
     return Number(localBell.count) || rule?.count || activePolicy.bellCount || 1;
   }
 
+  function speakFor(rule) {
+    if (localBell.speak === 'off') return false;
+    if (localBell.speak === 'on') return true;
+    return rule?.speak !== false;
+  }
+
+  /* 试听时：选了具体提示语就一定朗读；否则按「只响铃 / 跟随」 */
   function effectiveSpeak() {
-    const rule = startRuleOf();
-    return localBell.speak ? localBell.speak === 'on' : rule?.speak !== false;
+    if (localBell.text) return true;
+    return speakFor(startRuleOf());
+  }
+
+  /* 教师端配了话的所有节点，按顺序列给课堂端挑，方便逐句试听 */
+  function textRules() {
+    return (activePolicy.rules || []).filter(rule => rule.enabled !== false && String(rule.text || '').trim());
+  }
+
+  function ruleStageLabel(rule) {
+    if (rule.kind === 'start') return '开考';
+    if (rule.kind === 'end') return '交卷';
+    if (!Number.isInteger(rule.minutes)) return '提醒';
+    return rule.mode === 'elapsed' ? `开考后${rule.minutes}分钟` : `剩余${rule.minutes}分钟`;
+  }
+
+  function bellTextValue() {
+    if (localBell.text) {
+      const index = textRules().findIndex(rule => rule.text === localBell.text);
+      return index >= 0 ? `text:${index}` : 'custom';
+    }
+    return localBell.speak === 'off' ? 'off' : '';
   }
 
   function bellSummary() {
@@ -371,7 +400,29 @@ export function mountExamCountdown(container, { policy } = {}) {
     bellSound.checked = on;
     bellSelect.value = localBell.bell || '';
     bellCount.value = localBell.count ? String(localBell.count) : '';
-    bellSpeak.value = localBell.speak || '';
+
+    const rows = textRules();
+    const options = [new Option('跟随教师端（按节点朗读）', ''), new Option('只响铃，不朗读', 'off')];
+    if (localBell.text && !rows.some(rule => rule.text === localBell.text)) {
+      options.push(new Option(`本机自定义 · ${localBell.text}`, 'custom'));
+    }
+    if (rows.length) {
+      const group = document.createElement('optgroup');
+      group.label = '教师端提示语（选一条即试听这一句）';
+      rows.forEach((rule, index) => {
+        const text = rule.text.trim();
+        const short = text.length > 24 ? `${text.slice(0, 24)}…` : text;
+        const option = new Option(`${ruleStageLabel(rule)} · ${short}`, `text:${index}`);
+        option.title = text;
+        group.append(option);
+      });
+      options.push(group);
+    }
+    bellSpeak.replaceChildren(...options);
+    bellSpeak.value = bellTextValue();
+    if (!bellSpeak.value) bellSpeak.value = '';
+    bellSpeak.title = localBell.text || '选一条提示语，配合「试听整套」逐句试听';
+
     for (const field of [bellSelect, bellCount, bellSpeak]) field.disabled = !on;
     bellTest.disabled = false;
     bellBadge.textContent = bellSummary();
@@ -404,7 +455,7 @@ export function mountExamCountdown(container, { policy } = {}) {
     void playCountdownBroadcast({
       bell: localBell.bell || rule.bell,
       count: Number(localBell.count) || rule.count,
-      speak: localBell.speak ? localBell.speak === 'on' : rule.speak,
+      speak: speakFor(rule),
       text: message,
       sound: true,
       voiceURI: activePolicy.voiceURI,
@@ -639,8 +690,21 @@ export function mountExamCountdown(container, { policy } = {}) {
     persistBell();
   };
   bellSpeak.onchange = () => {
-    if (bellSpeak.value) localBell.speak = bellSpeak.value;
-    else delete localBell.speak;
+    const value = bellSpeak.value;
+    if (value === 'off') {
+      localBell.speak = 'off';
+      delete localBell.text;
+    } else if (value.startsWith('text:')) {
+      const rule = textRules()[Number(value.slice(5))];
+      /* 选某句提示语只用来试听，不接管正式播报，免得考场上串词 */
+      if (rule) localBell.text = rule.text;
+      delete localBell.speak;
+    } else if (value === 'custom') {
+      /* 保留已有自定义文本 */
+    } else {
+      delete localBell.speak;
+      delete localBell.text;
+    }
     persistBell();
   };
   bellTest.onclick = async () => {
@@ -651,7 +715,7 @@ export function mountExamCountdown(container, { policy } = {}) {
     bellTest.textContent = '试听中…';
     try {
       const rule = startRuleOf();
-      const text = (rule?.text || activePolicy.startText || DEFAULT_START_TEXT).trim();
+      const text = (localBell.text || rule?.text || activePolicy.startText || DEFAULT_START_TEXT).trim();
       await playCountdownBroadcast({
         bell: effectiveBell(),
         count: effectiveCount(),

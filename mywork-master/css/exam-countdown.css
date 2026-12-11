@@ -148,11 +148,14 @@
   color: #513498; background: #eee6fb; border: 1px solid #d8c9f2;
 }
 .ecd-bell-test:hover:not(:disabled) { background: #e3d7f9; }
-.ecd-bell-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin-top: 10px; }
+.ecd-bell-fields { display: grid; grid-template-columns: minmax(0,.95fr) minmax(0,.75fr) minmax(0,1.5fr); gap: 10px; margin-top: 10px; }
 .ecd-bell-fields .ecd-field { gap: 5px; font-size: 12px; }
 .ecd-bell-fields .ecd-input { height: 38px; padding: 6px 9px; font-size: 13px; }
 .ecd-bell-hint { margin: 10px 0 0; color: var(--ecd-muted); font-size: 12px; line-height: 1.55; }
-@container (max-width: 460px) { .ecd-bell-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@container (max-width: 460px) {
+  .ecd-bell-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .ecd-bell-text-field { grid-column: 1 / -1; }
+}
 
 .ecd-exam-toast {
   position: fixed; top: 16px; left: 50%; z-index: 10020; transform: translate(-50%, -150%);
