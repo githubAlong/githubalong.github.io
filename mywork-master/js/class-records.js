@@ -134,6 +134,12 @@ const typeBadgeClass = (type) => {
     '考试': 'exam', exam: 'exam'
   })[chi] || 'other';
 };
+/* 「本月上课总览」格子配色：类型沿用徽章的七种颜色，学科按出现顺序分色。 */
+const OV_TYPE_COLOR = {
+  normal: '#12835b', 'i-substitute': '#286fc5', substituted: '#7650c9',
+  swap: '#d48806', holiday: '#b15a00', exam: '#6a1fb5', other: '#9aa3af',
+};
+const OV_SUBJ_COLORS = ['#2563eb', '#7c3aed', '#0891b2', '#c2410c', '#15803d', '#a16207', '#be185d', '#4b5563'];
 /* 一个状态一种颜色，扫一眼就知道哪些钱还没着落：绿色只留给真的已到账，
    学校代付、待付、没付分开标；「无需支付」是已下线的历史值，用最弱的灰；
    空值单独给虚线框，漏填的记录在表里要能一眼挑出来。 */
@@ -204,6 +210,44 @@ export async function renderClassRecords(root) {
         .cr-subject-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}
         .cr-subject-stat{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 14px;padding:11px 14px;border:1px solid var(--line,#e5e6eb);border-radius:9px;background:var(--card,#fff);font-size:13px}
         .cr-subject-stat span{color:var(--text-2,#4e5969);font-variant-numeric:tabular-nums}
+        /* 本月上课总览：类型与学科共用一套格子，点格子即筛选 */
+        .cr-ov{border:1px solid var(--line,#e5e6eb);border-radius:14px;background:var(--card,#fff);box-shadow:var(--shadow-s,0 2px 8px rgba(31,35,41,.035))}
+        .cr-ov-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:13px 20px 11px}
+        .cr-ov-title{font-size:15px;font-weight:700;color:var(--text,#1d2129);white-space:nowrap}
+        .cr-ov-note{font-size:12px;color:var(--text-3,#86909c)}
+        .cr-ov-pill{display:none;align-items:center;gap:6px;height:24px;padding:0 5px 0 9px;border-radius:7px;background:color-mix(in srgb,var(--primary,#4f46e5) 9%,#fff);color:var(--primary,#4f46e5);font-size:11.5px;font-weight:650}
+        .cr-ov-pill.on{display:inline-flex}
+        .cr-ov-pill button{width:16px;height:16px;padding:0;border:0;border-radius:5px;background:color-mix(in srgb,var(--primary,#4f46e5) 15%,#fff);color:inherit;font-size:10px;line-height:1;cursor:pointer}
+        .cr-ov-range{margin-left:auto;font-size:12px;color:var(--text-3,#86909c);font-variant-numeric:tabular-nums;white-space:nowrap}
+        .cr-ov-body{padding:0 20px 16px}
+        .cr-ov-label{display:flex;align-items:center;gap:7px;margin:6px 0 8px 1px;font-size:11.5px;color:var(--text-3,#86909c)}
+        .cr-ov-label i{flex:1;height:1px;background:var(--line,#eef0f3)}
+        .cr-ov-label em{font-style:normal}
+        .cr-ov-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px}
+        .cr-ov-grid + .cr-ov-label{margin-top:14px}
+        .cr-ov-cell{position:relative;display:flex;flex-direction:column;justify-content:space-between;height:64px;min-width:0;padding:8px 10px 9px;border:1px solid #eef0f4;border-radius:10px;background:var(--card,#fff);font:inherit;text-align:left;cursor:pointer;overflow:hidden;transition:border-color .12s,box-shadow .12s,background .12s}
+        .cr-ov-cell:before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:0 3px 3px 0;background:var(--c,#86909c);opacity:.9}
+        .cr-ov-cell:hover{border-color:color-mix(in srgb,var(--primary,#4f46e5) 28%,#eef0f4);box-shadow:0 1px 4px rgba(31,35,41,.06)}
+        .cr-ov-top{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--text-2,#4e5969);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .cr-ov-top i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--c,#86909c)}
+        .cr-ov-num{display:flex;align-items:baseline;gap:3px;min-width:0}
+        .cr-ov-num b{font-size:20px;font-weight:750;line-height:1;letter-spacing:-.02em;color:var(--text,#1d2129);font-variant-numeric:tabular-nums}
+        .cr-ov-num s{text-decoration:none;font-size:10.5px;color:var(--text-3,#86909c)}
+        .cr-ov-num u{text-decoration:none;margin-left:auto;font-size:11px;color:var(--text-3,#86909c);font-variant-numeric:tabular-nums}
+        .cr-ov-cell.zero{background:#fbfcfe;border-color:#eef1f6}
+        .cr-ov-cell.zero:before{display:none}
+        .cr-ov-cell.zero .cr-ov-top{color:#aeb6c2}
+        .cr-ov-cell.zero .cr-ov-top i{background:#fff;border:1.5px solid #d7dde6}
+        .cr-ov-cell.zero .cr-ov-num b{color:#c2c9d4}
+        .cr-ov-cell.zero .cr-ov-num u{color:#c8cfd9}
+        .cr-ov-cell.sel{border-color:var(--primary,#4f46e5);background:color-mix(in srgb,var(--primary,#4f46e5) 6%,#fff);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#4f46e5) 10%,transparent)}
+        .cr-ov-cell.sel .cr-ov-top,.cr-ov-cell.sel .cr-ov-num b{color:var(--primary,#4f46e5)}
+        .cr-ov-cell.dim{opacity:.45}
+        .cr-ov-cell.total{background:var(--surface-2,#f5f6f8);border-color:#e6ebf3;cursor:default}
+        .cr-ov-cell.total:before{display:none}
+        .cr-ov-cell.total .cr-ov-top{color:var(--text-3,#86909c)}
+        .cr-ov-cell.total .cr-ov-num u{color:var(--text-2,#4e5969);font-weight:650}
+        .cr-ov-blank{display:none;padding:26px 0 8px;text-align:center;color:var(--text-3,#86909c);font-size:12.5px}.cr-ov-body.is-empty #cr-ov-flow{display:none}.cr-ov-body.is-empty .cr-ov-blank{display:block}.cr-ov-empty{grid-column:1/-1;display:flex;align-items:center;justify-content:center;height:56px;border:1px dashed var(--line,#e5e6eb);border-radius:10px;color:var(--text-3,#86909c);font-size:12px}
         .cr-records-section{display:flex;flex-direction:column;gap:12px;min-width:0}
         .cr-records-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:0}
         .cr-records-head h3{margin:0;font-size:18px;font-weight:750;color:var(--text,#1d2129)}
@@ -268,10 +312,11 @@ export async function renderClassRecords(root) {
         .cr-viewer-item span{font-size:11.5px;color:var(--text-3,#86909c);font-weight:600}
         .cr-viewer-item strong{font-size:13px;color:var(--text,#1d2129);font-weight:650;word-break:break-all}
         .cr-viewer-item.full{grid-column:1/-1}
-        @media(max-width:1100px){.cr-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.cr-filter-bar select{min-width:115px}}
+        @media(max-width:1100px){.cr-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.cr-filter-bar select{min-width:115px}.cr-ov-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
         @media(max-width:720px){
           .cr-page{gap:14px}.cr-header{align-items:flex-start}.cr-title{font-size:22px}
           .cr-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cr-kpi-card{padding:12px}.cr-kpi-number{font-size:24px}
+          .cr-ov-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.cr-ov-cell{height:58px;padding:7px 9px 8px}.cr-ov-num b{font-size:18px}.cr-ov-body{padding:0 14px 14px}
           .cr-month-quick,.cr-month-today{display:none}
           .cr-records-head{align-items:flex-start}.cr-filter-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
           .cr-filter-bar select{width:100%;min-width:0}.cr-search{grid-column:1/-1;width:100%;min-width:0}
@@ -300,24 +345,21 @@ export async function renderClassRecords(root) {
         </div>
       </div>
 
-      <section class="cr-kpi-section">
-        <div class="cr-section-head">
-          <div>
-            <div class="cr-section-title">月度课程概况</div>
-            <div class="cr-section-note" id="cr-month-summary">按上课类型统计，方便月底核对总课时</div>
+      <section class="cr-ov">
+        <div class="cr-ov-head">
+          <div class="cr-ov-title">本月上课总览</div>
+          <span class="cr-ov-note">点任一类型或学科，直接筛出对应记录</span>
+          <span class="cr-ov-pill" id="cr-ov-pill">已筛：<b id="cr-ov-pill-txt"></b><button type="button" id="cr-ov-pill-x" aria-label="清除筛选">✕</button></span>
+          <span class="cr-ov-range" id="cr-ov-range"></span>
+        </div>
+        <div class="cr-ov-body" id="cr-ov-body">
+          <div id="cr-ov-flow">
+            <div class="cr-ov-label">按上课类型<i></i></div>
+            <div class="cr-ov-grid" id="cr-ov-types"></div>
+            <div class="cr-ov-label">按学科<i></i><em id="cr-ov-subj-count"></em></div>
+            <div class="cr-ov-grid" id="cr-ov-subjects"></div>
           </div>
-          <span class="cr-section-hint" id="cr-month-fee">课时费合计 ¥0</span>
-        </div>
-        <div class="cr-kpi-grid">
-          <div class="cr-kpi-card total"><div class="cr-kpi-label">当月上课总次数</div><div class="cr-kpi-number" id="cr-month-total">0</div><div class="cr-kpi-foot">当月登记的全部课程</div></div>
-          <div class="cr-kpi-card normal"><div class="cr-kpi-label">正常上课</div><div class="cr-kpi-number" id="cr-month-normal">0</div><div class="cr-kpi-foot">本人正常授课记录</div></div>
-          <div class="cr-kpi-card i-substitute"><div class="cr-kpi-label">我代别人上课</div><div class="cr-kpi-number" id="cr-month-isub">0</div><div class="cr-kpi-foot">替其他老师上的课</div></div>
-          <div class="cr-kpi-card substituted"><div class="cr-kpi-label">别人代我上课</div><div class="cr-kpi-number" id="cr-month-subme">0</div><div class="cr-kpi-foot">请其他老师代的课</div></div>
-          <div class="cr-kpi-card swap"><div class="cr-kpi-label">换课</div><div class="cr-kpi-number" id="cr-month-swap">0</div><div class="cr-kpi-foot">课程调整与换课记录</div></div>
-        </div>
-        <div class="cr-subject-summary">
-          <div class="cr-section-title" id="cr-subject-title">月度学科统计</div>
-          <div class="cr-subject-grid" id="cr-subject-grid" role="list" aria-labelledby="cr-subject-title"></div>
+          <div class="cr-ov-blank">本月还没有上课记录，新增后这里会按类型和学科汇总</div>
         </div>
       </section>
 
@@ -377,27 +419,7 @@ export async function renderClassRecords(root) {
     q('#cr-month-pick').textContent = monthLabel(month);
     q('#cr-month-input').value = month;
     quick.value = recentMonths().includes(month) ? month : '';
-    q('#cr-month-summary').textContent = monthLabel(month) + ' · 按上课类型统计，方便月底核对总课时';
-    q('#cr-month-total').textContent = monthRows.length;
-    q('#cr-month-normal').textContent = monthRows.filter((r) => labelOf(r.class_type) === '正常上课').length;
-    q('#cr-month-isub').textContent = monthRows.filter((r) => labelOf(r.class_type) === '我代别人上课').length;
-    q('#cr-month-subme').textContent = monthRows.filter((r) => labelOf(r.class_type) === '别人代我上课').length;
-    q('#cr-month-swap').textContent = monthRows.filter((r) => labelOf(r.class_type) === '换课').length;
-    const fee = monthRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-    q('#cr-month-fee').textContent = '课时费合计 ¥' + money(fee);
     q('#cr-export').textContent = '导出' + monthLabel(month) + '统计';
-
-    const subjectTotals = new Map(['信息', '特色课'].map(name => [name, { count: 0, amount: 0 }]));
-    for (const row of monthRows) {
-      const name = rowSubject(row) || '未填写学科';
-      const total = subjectTotals.get(name) || { count: 0, amount: 0 };
-      total.count += 1;
-      total.amount += Number(row.amount) || 0;
-      subjectTotals.set(name, total);
-    }
-    q('#cr-subject-grid').innerHTML = [...subjectTotals].map(([name, total]) =>
-      '<div class="cr-subject-stat" role="listitem"><strong>' + esc(name) + '</strong><span>'
-      + total.count + ' 次 · ¥' + money(total.amount) + '</span></div>').join('');
 
     const updateOptions = (selector, label, values) => {
       const select = q(selector);
@@ -431,6 +453,46 @@ export async function renderClassRecords(root) {
       }
       return true;
     }).sort((a, b) => rowSortValue(b) - rowSortValue(a));
+
+    /* 本月上课总览：类型和学科共用一套格子，点格子把筛选写回下方下拉，列表跟着联动。 */
+    const ovFee = (list) => list.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+    q('#cr-ov-types').innerHTML = TYPES.map(([key, label]) => {
+      const list = monthRows.filter((r) => normalizeTypeKey(r.class_type) === key);
+      const fee = ovFee(list);
+      const sel = !!type && normalizeTypeKey(type) === key;
+      const cls = [list.length ? '' : 'zero', sel ? 'sel' : '', type && !sel ? 'dim' : ''].filter(Boolean).join(' ');
+      const color = OV_TYPE_COLOR[typeBadgeClass(key)] || '#9aa3af';
+      return '<button type="button" class="cr-ov-cell ' + cls + '" data-ov-type="' + esc(key) + '" style="--c:' + color + '">'
+        + '<span class="cr-ov-top"><i></i>' + esc(label) + '</span>'
+        + '<span class="cr-ov-num"><b>' + list.length + '</b><s>次</s><u>' + (fee ? '¥' + money(fee) : '—') + '</u></span>'
+        + '</button>';
+    }).join('') + '<div class="cr-ov-cell total"><span class="cr-ov-top">合计</span><span class="cr-ov-num"><b>'
+      + monthRows.length + '</b><s>次</s><u>¥' + money(ovFee(monthRows)) + '</u></span></div>';
+
+    const subjectMap = new Map();
+    for (const row of monthRows) {
+      const name = rowSubject(row) || '未填写学科';
+      const total = subjectMap.get(name) || { count: 0, amount: 0 };
+      total.count += 1;
+      total.amount += Number(row.amount) || 0;
+      subjectMap.set(name, total);
+    }
+    q('#cr-ov-subjects').innerHTML = subjectMap.size
+      ? [...subjectMap].sort((a, b) => b[1].count - a[1].count).map(([name, total], i) => {
+        const sel = subject === name;
+        const cls = [sel ? 'sel' : '', subject && !sel ? 'dim' : ''].filter(Boolean).join(' ');
+        return '<button type="button" class="cr-ov-cell ' + cls + '" data-ov-subject="' + esc(name) + '" style="--c:' + OV_SUBJ_COLORS[i % OV_SUBJ_COLORS.length] + '">'
+          + '<span class="cr-ov-top"><i></i>' + esc(name) + '</span>'
+          + '<span class="cr-ov-num"><b>' + total.count + '</b><s>次</s><u>¥' + money(total.amount) + '</u></span>'
+          + '</button>';
+      }).join('')
+      : '<div class="cr-ov-empty">本月还没有上课记录，新增后这里会按学科汇总</div>';
+    q('#cr-ov-body').classList.toggle('is-empty', !monthRows.length);
+    q('#cr-ov-subj-count').textContent = '共 ' + subjectMap.size + ' 个学科';
+    q('#cr-ov-range').textContent = monthLabel(month) + ' · 共 ' + monthRows.length + ' 次课';
+    const ovActive = type ? labelOf(type) : subject;
+    q('#cr-ov-pill').classList.toggle('on', !!ovActive);
+    q('#cr-ov-pill-txt').textContent = ovActive || '';
 
     const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
     page = Math.min(page, pageCount);
@@ -683,6 +745,31 @@ export async function renderClassRecords(root) {
   filterSelectors.forEach((selector) => { q(selector).onchange = () => { page = 1; paint(); }; });
   q('#cr-search').oninput = () => { page = 1; paint(); };
   q('#cr-filter-reset').onclick = () => { filterSelectors.forEach(selector => { q(selector).value = ''; }); q('#cr-search').value = ''; page = 1; paint(); };
+  /* 总览格子：点类型 / 点学科都只是把对应下拉改写一次，再走同一条 paint 路径。 */
+  q('#cr-ov-types').onclick = (e) => {
+    const cell = e.target.closest('[data-ov-type]');
+    if (!cell) return;
+    const select = q('#cr-filter-type');
+    const key = cell.dataset.ovType;
+    select.value = normalizeTypeKey(select.value) === normalizeTypeKey(key) ? '' : key;
+    page = 1;
+    paint();
+  };
+  q('#cr-ov-subjects').onclick = (e) => {
+    const cell = e.target.closest('[data-ov-subject]');
+    if (!cell) return;
+    const select = q('#cr-filter-subject');
+    const name = cell.dataset.ovSubject;
+    select.value = select.value === name ? '' : name;
+    page = 1;
+    paint();
+  };
+  q('#cr-ov-pill-x').onclick = () => {
+    q('#cr-filter-type').value = '';
+    q('#cr-filter-subject').value = '';
+    page = 1;
+    paint();
+  };
   q('#cr-page-size').onchange = () => { pageSize = Number(q('#cr-page-size').value) || 10; page = 1; paint(); };
   q('#cr-page-prev').onclick = () => { page = Math.max(1, page - 1); paint(); };
   q('#cr-page-next').onclick = () => { page += 1; paint(); };
@@ -690,3 +777,5 @@ export async function renderClassRecords(root) {
   q('#cr-export').onclick = exportMonth;
   await load();
 }
+
+
