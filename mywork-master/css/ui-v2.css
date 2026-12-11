@@ -162,3 +162,215 @@ html[data-theme] .app > .sidebar .nav-subitem {
   font-weight: 600;
   gap: 3px;
 }
+
+/* ==========================================================================
+   7. 考勤六表：拆掉全出血，回到「页头 + 工具条 + 内容卡」
+   attendance-prd.css 613 行原话是「The six attendance tables use the full
+   content area beside the sidebar」，把 #main 的 padding、圆角、边框全清了，
+   于是灰底直接贴到侧栏和窗口边缘，标题也被塞进第一张白卡里 ——
+   这是六张表看起来和主站不是同一个产品的根本原因。
+   ========================================================================== */
+
+/* 7.1 恢复主区内边距（覆盖上面那段 #main:has 全出血规则）。
+   顺带把 #main 从「整块白卡」改回「灰底页面」——
+   白卡里再放白卡，卡片边界就消失了，这是主站各页显平的另一个原因。 */
+#main {
+  margin: 0 auto;
+  padding: 20px 26px 28px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#main:has(> #work-body > .attendance-prd.aprd-unified) {
+  margin: 0 auto;
+  padding: 20px 26px 28px;
+  max-width: 2000px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 7.2 灰底撤掉，改用全站页面底色 */
+.attendance-prd.aprd-unified { background: transparent; }
+
+/* 7.3 原来的「第一张白卡」降级成页面头：不再有白底和边框 */
+.aprd-unified .aprd-controls {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.aprd-unified .aprd-ctrl-head {
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  margin: 0 0 12px;
+  border: 0;
+}
+.aprd-unified .aprd-ctrl-title {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -.2px;
+  color: var(--text);
+}
+.aprd-unified .aprd-mode-badge {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.aprd-unified .aprd-ctrl-meta { font-size: 12px; color: var(--text-3); }
+.aprd-unified .aprd-top-actions { gap: 8px; }
+
+/* 7.4 筛选区升成独立的工具条卡片 */
+.aprd-unified .aprd-ctrl-filters {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  margin-bottom: 12px;
+}
+.aprd-unified .aprd-filter-row { gap: 8px; flex-wrap: wrap; }
+.aprd-unified .aprd-filter-row select,
+.aprd-unified .aprd-filter-row input { height: 32px; border-radius: 7px; font-size: 12.5px; }
+
+/* 7.5 内容卡：统一 12 圆角、16px 内边距 */
+.aprd-unified .aprd-panel {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+}
+.aprd-unified .aprd-panel-head { margin-bottom: 10px; }
+.aprd-unified .aprd-panel-head h3 { font-size: 14px; font-weight: 600; color: var(--text); }
+
+/* 7.6 表头/单元格：灰底表头改成白底细线，行高统一。
+   注意 specificity：attendance-prd.css 用的是
+   `.attendance-prd .aprd-table-wrap thead th`（0,3,2），
+   只写 `.aprd-unified thead th` 压不住，这里必须带 .aprd-panel。 */
+.attendance-prd.aprd-unified .aprd-table-wrap { border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.attendance-prd.aprd-unified .aprd-panel table,
+.attendance-prd.aprd-unified .aprd-table-wrap table { border-collapse: collapse; font-size: 12.5px; }
+.attendance-prd.aprd-unified .aprd-panel thead th,
+.attendance-prd.aprd-unified .aprd-table-wrap thead th {
+  position: sticky;
+  top: 0;
+  height: 36px;
+  padding: 0 10px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.attendance-prd.aprd-unified .aprd-panel tbody td,
+.attendance-prd.aprd-unified .aprd-table-wrap tbody td {
+  height: 44px;
+  padding: 0 10px;
+  color: var(--text);
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.attendance-prd.aprd-unified .aprd-table-wrap tbody tr:nth-child(even) { background: transparent; }
+.attendance-prd.aprd-unified .aprd-table-wrap tbody tr:hover td,
+.attendance-prd.aprd-unified .aprd-panel tbody tr:hover td { background: var(--card-2); }
+.attendance-prd.aprd-unified .aprd-table-wrap tbody tr:last-child td { border-bottom: 0; }
+
+/* 7.6b KPI：浅灰无边框块 → 白底细边框小卡（数字 21/650、标签 11.5 灰） */
+.attendance-prd.aprd-unified .aprd-kpis { gap: 10px; margin: 0 0 14px; }
+.attendance-prd.aprd-unified .aprd-kpi,
+.attendance-prd.aprd-unified .aprd-grid-summary .aprd-kpi {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  padding: 12px 14px;
+  box-shadow: none;
+}
+.attendance-prd.aprd-unified .aprd-kpi b,
+.attendance-prd.aprd-unified .aprd-grid-summary .aprd-kpi b {
+  display: block;
+  margin-top: 4px;
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--text);
+}
+.attendance-prd.aprd-unified .aprd-kpi span,
+.attendance-prd.aprd-unified .aprd-grid-summary .aprd-kpi span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* 7.7 按钮收敛：工具条里只保留一个蓝色主按钮，其余降为白底描边 */
+.aprd-unified .aprd-top-actions > button:not(.primary):not(.danger),
+.aprd-unified .aprd-top-actions > .btn:not(.primary) {
+  background: var(--card);
+  border: 1px solid var(--line-2);
+  color: var(--text-2);
+  box-shadow: none;
+}
+.aprd-unified .aprd-top-actions > button:not(.primary):not(.danger):hover,
+.aprd-unified .aprd-top-actions > .btn:not(.primary):hover { background: var(--bg-sunken); color: var(--text); }
+
+/* 7.8 六表底部原来孤零零挂在右下角的「基础库」，收成一行灰字小链接 */
+.aprd-unified .aprd-maintenance {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 10px 2px 0;
+}
+.aprd-unified .aprd-maintenance a {
+  font-size: 12px;
+  color: var(--text-3);
+  text-decoration: none;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.aprd-unified .aprd-maintenance a:hover { color: var(--primary); background: var(--primary-weak); }
+
+/* ==========================================================================
+   8. 上课记录：KPI 去掉彩色竖条
+   class-records.js 在页面里内联注入了一套 `.cr-kpi-card:before{width:4px;
+   background:var(--cr-accent)}`，五张卡就是蓝绿蓝紫橙五根彩条。
+   一屏五个高饱和色块，会把注意力从「今天的课」抢走。
+   内联 <style> 加载得比本文件晚，只能靠 #main 提特异性压住。
+   ========================================================================== */
+#main .cr-kpi-card::before { display: none; }
+#main .cr-kpi-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border-color: var(--line);
+  box-shadow: none;
+}
+#main .cr-kpi-label { font-size: 11.5px; font-weight: 500; color: var(--text-3); }
+#main .cr-kpi-number { margin: 4px 0 2px; font-size: 21px; font-weight: 650; line-height: 1.15; color: var(--text); }
+#main .cr-kpi-foot { font-size: 11.5px; color: var(--text-3); line-height: 1.5; }
+
+/* ==========================================================================
+   9. 课表：紫色标题族改回主色
+   timetable-redesign.css 给课表标题配了紫色渐变竖条（#8c68f3→#5c32d3）
+   和紫色网格标题（#7b4aa6），是全站唯一的紫色系，和蓝色主色互相打架。
+   ========================================================================== */
+#main .tt-workspace-title { font-size: 20px; font-weight: 650; letter-spacing: -.2px; }
+#main .tt-workspace-title::before { display: none; }
+#main .tt-grid-title {
+  padding: 12px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text);
+}
+#main .tt-grid-title strong { font-weight: 650; }
+#main .tt-grid-title-icon { color: var(--primary); }
+#main .tt-grid-title-note { color: var(--text-3); }
