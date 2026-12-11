@@ -234,6 +234,10 @@ export async function renderClassRecords(root) {
         .cr-ov-num b{font-size:20px;font-weight:750;line-height:1;letter-spacing:-.02em;color:var(--text,#1d2129);font-variant-numeric:tabular-nums}
         .cr-ov-num s{text-decoration:none;font-size:10.5px;color:var(--text-3,#86909c)}
         .cr-ov-num u{text-decoration:none;margin-left:auto;font-size:11px;color:var(--text-3,#86909c);font-variant-numeric:tabular-nums}
+        .cr-ov-cell.wide{flex-direction:row;align-items:center;justify-content:space-between;gap:16px;padding:0 16px}
+        .cr-ov-cell.wide .cr-ov-num{margin-left:auto}
+        .cr-ov-cell.wide .cr-ov-num b{font-size:22px}
+        .cr-ov-cell.wide .cr-ov-top{font-size:12.5px}
         .cr-ov-cell.zero{background:#fbfcfe;border-color:#eef1f6}
         .cr-ov-cell.zero:before{display:none}
         .cr-ov-cell.zero .cr-ov-top{color:#aeb6c2}
@@ -246,6 +250,7 @@ export async function renderClassRecords(root) {
         .cr-ov-cell.total{background:var(--surface-2,#f5f6f8);border-color:#e6ebf3;cursor:default}
         .cr-ov-cell.total:before{display:none}
         .cr-ov-cell.total .cr-ov-top{color:var(--text-3,#86909c)}
+        .cr-ov-cell.total .cr-ov-top em{margin-left:auto;font-style:normal;font-size:10.5px;font-weight:600;color:#d48806;letter-spacing:0}
         .cr-ov-cell.total .cr-ov-num u{color:var(--text-2,#4e5969);font-weight:650}
         .cr-ov-blank{display:none;padding:26px 0 8px;text-align:center;color:var(--text-3,#86909c);font-size:12.5px}.cr-ov-body.is-empty #cr-ov-flow{display:none}.cr-ov-body.is-empty .cr-ov-blank{display:block}.cr-ov-empty{grid-column:1/-1;display:flex;align-items:center;justify-content:center;height:56px;border:1px dashed var(--line,#e5e6eb);border-radius:10px;color:var(--text-3,#86909c);font-size:12px}
         .cr-records-section{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -565,6 +570,11 @@ export async function renderClassRecords(root) {
 
     /* 本月上课总览：类型和学科共用一套格子，点格子把筛选写回下方下拉，列表跟着联动。 */
     const ovFee = (list) => list.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+    /* 待结算：支付状态不是「已支付 / 无需支付 / 学校支付」的，算还欠着，在合计格里单列 */
+    const ovPending = (list) => list.reduce((sum, r) => {
+      const st = String(r.pay_status || '');
+      return /已支付|无需支付|学校支付/.test(st) ? sum : sum + (Number(r.amount) || 0);
+    }, 0);
     q('#cr-ov-types').innerHTML = TYPES.map(([key, label]) => {
       const list = monthRows.filter((r) => normalizeTypeKey(r.class_type) === key);
       const fee = ovFee(list);
@@ -575,7 +585,9 @@ export async function renderClassRecords(root) {
         + '<span class="cr-ov-top"><i></i>' + esc(label) + '</span>'
         + '<span class="cr-ov-num"><b>' + list.length + '</b><s>次</s><u>' + (fee ? '¥' + money(fee) : '—') + '</u></span>'
         + '</button>';
-    }).join('') + '<div class="cr-ov-cell total"><span class="cr-ov-top">合计</span><span class="cr-ov-num"><b>'
+    }).join('') + '<div class="cr-ov-cell total"><span class="cr-ov-top">合计'
+      + (ovPending(monthRows) ? '<em class="cr-ov-pend">待结 ¥' + money(ovPending(monthRows)) + '</em>' : '')
+      + '</span><span class="cr-ov-num"><b>'
       + monthRows.length + '</b><s>次</s><u>¥' + money(ovFee(monthRows)) + '</u></span></div>';
 
     const subjectMap = new Map();
@@ -586,10 +598,16 @@ export async function renderClassRecords(root) {
       total.amount += Number(row.amount) || 0;
       subjectMap.set(name, total);
     }
-    q('#cr-ov-subjects').innerHTML = subjectMap.size
-      ? [...subjectMap].sort((a, b) => b[1].count - a[1].count).map(([name, total], i) => {
+    /* 学科格子跟着学科数量走：只有一两科时铺开整行、横排显示，
+       不再缩成 1/8 宽的小格缩在左边（和类型格子同一套样式，同属一个模块）。 */
+    const subjRows = [...subjectMap].sort((a, b) => b[1].count - a[1].count);
+    const subjCols = Math.min(Math.max(subjRows.length, 1), 8);
+    const subjGrid = q('#cr-ov-subjects');
+    subjGrid.style.gridTemplateColumns = 'repeat(' + subjCols + ', minmax(0, 1fr))';
+    subjGrid.innerHTML = subjRows.length
+      ? subjRows.map(([name, total], i) => {
         const sel = subject === name;
-        const cls = [sel ? 'sel' : '', subject && !sel ? 'dim' : ''].filter(Boolean).join(' ');
+        const cls = [sel ? 'sel' : '', subject && !sel ? 'dim' : '', subjCols <= 4 ? 'wide' : ''].filter(Boolean).join(' ');
         return '<button type="button" class="cr-ov-cell ' + cls + '" data-ov-subject="' + esc(name) + '" style="--c:' + OV_SUBJ_COLORS[i % OV_SUBJ_COLORS.length] + '">'
           + '<span class="cr-ov-top"><i></i>' + esc(name) + '</span>'
           + '<span class="cr-ov-num"><b>' + total.count + '</b><s>次</s><u>¥' + money(total.amount) + '</u></span>'
