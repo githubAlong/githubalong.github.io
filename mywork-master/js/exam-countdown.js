@@ -25,14 +25,19 @@ const COLORS = [
 ];
 const DEFAULT_COLOR_ID = 'mono';
 
-/* 手动输入模式的时间下拉：开始时间给整点/半点，结束时间按开始时间加常见考试时长 */
-const START_CLOCK_STEP = 30;
-const START_CLOCK_OPTIONS = Array.from({ length: (24 * 60) / START_CLOCK_STEP }, (_, i) => i * START_CLOCK_STEP);
-const END_MINUTE_STEPS = [30, 40, 45, 60, 75, 90, 120, 150];
+/* 手动输入模式的时间选择器：24 小时制「小时 : 分钟」两栏下拉，分钟精确到 1 */
+const CLOCK_HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const CLOCK_MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
 function clockText(minutes) {
   const total = ((Math.round(minutes) % 1440) + 1440) % 1440;
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/* 没存过时间时给个顺手的起点：当前时间向上取整到 5 分钟，结束 +90 分钟 */
+function defaultStartClock() {
+  const now = new Date();
+  return Math.ceil((now.getHours() * 60 + now.getMinutes()) / 5) * 5;
 }
 
 function format(seconds) {
@@ -141,17 +146,23 @@ export function mountExamCountdown(container, { policy } = {}) {
                 <label class="ecd-field ecd-wide">考试科目
                   <input class="ecd-input" id="ecd-manual-subject" maxlength="16" list="ecd-subject-options" autocomplete="off" placeholder="输入或点右侧箭头选科目，例如 数学">
                 </label>
-                <label class="ecd-field">开始时间
-                  <input class="ecd-input" id="ecd-exam-start" inputmode="numeric" maxlength="5" list="ecd-start-options" autocomplete="off" placeholder="09:00" aria-describedby="ecd-clock-format">
-                </label>
-                <label class="ecd-field">结束时间
-                  <input class="ecd-input" id="ecd-exam-end" inputmode="numeric" maxlength="5" list="ecd-end-options" autocomplete="off" placeholder="10:20" aria-describedby="ecd-clock-format">
-                </label>
-                <p class="ecd-clock-format ecd-wide" id="ecd-clock-format">科目可从下拉里挑，也能直接打字；时间按 24 小时制，结束时间下拉会按开始时间列出 +30～150 分钟等常用时长。</p>
+                <div class="ecd-field">开始时间
+                  <div class="ecd-time-picker">
+                    <select class="ecd-input" id="ecd-exam-start-hour" aria-label="开始时间 小时"></select>
+                    <span class="ecd-time-sep" aria-hidden="true">:</span>
+                    <select class="ecd-input" id="ecd-exam-start-minute" aria-label="开始时间 分钟"></select>
+                  </div>
+                </div>
+                <div class="ecd-field">结束时间
+                  <div class="ecd-time-picker">
+                    <select class="ecd-input" id="ecd-exam-end-hour" aria-label="结束时间 小时"></select>
+                    <span class="ecd-time-sep" aria-hidden="true">:</span>
+                    <select class="ecd-input" id="ecd-exam-end-minute" aria-label="结束时间 分钟"></select>
+                  </div>
+                </div>
+                <p class="ecd-clock-format ecd-wide" id="ecd-clock-format">科目可从下拉里挑，也能直接打字；时间按 24 小时制选「小时 : 分钟」，分钟可选 00–59，精确到 1 分钟。</p>
               </div>
               <datalist id="ecd-subject-options"></datalist>
-              <datalist id="ecd-start-options"></datalist>
-              <datalist id="ecd-end-options"></datalist>
             </div>
           </div>
           <section class="ecd-color-settings" aria-labelledby="ecd-color-title">
@@ -236,8 +247,10 @@ export function mountExamCountdown(container, { policy } = {}) {
   const presetSubject = $('#ecd-preset-subject');
   const presetDuration = $('#ecd-preset-duration');
   const manualSubject = $('#ecd-manual-subject');
-  const manualStart = $('#ecd-exam-start');
-  const manualEnd = $('#ecd-exam-end');
+  const startHour = $('#ecd-exam-start-hour');
+  const startMinute = $('#ecd-exam-start-minute');
+  const endHour = $('#ecd-exam-end-hour');
+  const endMinute = $('#ecd-exam-end-minute');
   const slogan = $('#ecd-slogan');
   const feedback = $('#ecd-feedback');
   const colors = Array.from(container.querySelectorAll('[data-color]'));
@@ -257,38 +270,41 @@ export function mountExamCountdown(container, { policy } = {}) {
   const bellBadge = $('#ecd-bell-badge');
   const bellTest = $('#ecd-bell-test');
   const subjectDatalist = $('#ecd-subject-options');
-  const startDatalist = $('#ecd-start-options');
-  const endDatalist = $('#ecd-end-options');
 
   manualSubject.value = saved.manualSubject ?? saved.subject ?? '';
-  manualStart.value = saved.startTime || '';
-  manualEnd.value = saved.endTime || '';
 
-  startDatalist.replaceChildren(...START_CLOCK_OPTIONS.map(minutes => {
-    const option = new Option(clockText(minutes));
-    option.label = minutes % 60 === 0 ? '整点' : '半点';
-    return option;
-  }));
-
-  function syncEndOptions() {
-    const start = timeInMinutes(manualStart.value);
-    if (start === null) {
-      /* 还没填开始时间时，结束时间也给整点/半点，随便挑一个也能用 */
-      endDatalist.replaceChildren(...START_CLOCK_OPTIONS.map(minutes => {
-        const option = new Option(clockText(minutes));
-        option.label = minutes % 60 === 0 ? '整点' : '半点';
-        return option;
-      }));
-      return;
-    }
-    endDatalist.replaceChildren(...END_MINUTE_STEPS.map(step => {
-      const option = document.createElement('option');
-      option.value = clockText(start + step);
-      option.label = `+${step} 分钟`;
-      return option;
-    }));
+  /* 时间选择器：小时 / 分钟两栏，24 小时制 */
+  for (const select of [startHour, endHour]) {
+    select.replaceChildren(...CLOCK_HOURS.map(hour => new Option(hour, hour)));
   }
-  syncEndOptions();
+  for (const select of [startMinute, endMinute]) {
+    select.replaceChildren(...CLOCK_MINUTES.map(minute => new Option(minute, minute)));
+  }
+
+  function setClock(hourSelect, minuteSelect, text) {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(String(text || '').trim());
+    if (!match) return false;
+    const hour = String(Number(match[1]) % 24).padStart(2, '0');
+    if (!CLOCK_HOURS.includes(hour) || !CLOCK_MINUTES.includes(match[2])) return false;
+    hourSelect.value = hour;
+    minuteSelect.value = match[2];
+    return true;
+  }
+
+  function clockOf(hourSelect, minuteSelect) {
+    return `${hourSelect.value}:${minuteSelect.value}`;
+  }
+
+  if (!setClock(startHour, startMinute, saved.startTime)) {
+    const fallback = defaultStartClock();
+    startHour.value = clockText(fallback).slice(0, 2);
+    startMinute.value = clockText(fallback).slice(3, 5);
+  }
+  if (!setClock(endHour, endMinute, saved.endTime)) {
+    const fallback = (timeInMinutes(clockOf(startHour, startMinute)) ?? 9 * 60) + 90;
+    endHour.value = clockText(fallback).slice(0, 2);
+    endMinute.value = clockText(fallback).slice(3, 5);
+  }
 
   bellSelect.append(new Option('跟随教师端', ''));
   for (const [id, name] of Object.entries(COUNTDOWN_BELL_NAMES)) bellSelect.append(new Option(name, id));
@@ -307,12 +323,12 @@ export function mountExamCountdown(container, { policy } = {}) {
     }
 
     const subject = manualSubject.value.trim();
-    const start = timeInMinutes(manualStart.value);
-    const end = timeInMinutes(manualEnd.value);
-    if (!subject) return { subject, error: '请输入考试科目。', field: manualSubject };
-    if (start === null) return { subject, error: '请输入有效的开始时间。', field: manualStart };
+    const start = timeInMinutes(clockOf(startHour, startMinute));
+    const end = timeInMinutes(clockOf(endHour, endMinute));
+    if (!subject) return { subject, error: '请输入或选择考试科目。', field: manualSubject };
+    if (start === null) return { subject, error: '请选择开始时间。', field: startHour };
     if (end === null || start === end) {
-      return { subject, error: '请输入有效的结束时间，开始和结束时间需不同。', field: manualEnd };
+      return { subject, error: '结束时间不能和开始时间相同，请重新选择。', field: endHour };
     }
     return { subject, seconds: ((end - start + 1440) % 1440) * 60 };
   }
@@ -629,7 +645,7 @@ export function mountExamCountdown(container, { policy } = {}) {
       return;
     }
     feedback.textContent = '';
-    if (mode === 'manual') savePrefs({ manualSubject: selection.subject, startTime: manualStart.value, endTime: manualEnd.value });
+    if (mode === 'manual') savePrefs({ manualSubject: selection.subject, startTime: clockOf(startHour, startMinute), endTime: clockOf(endHour, endMinute) });
     return selection;
   }
 
@@ -705,8 +721,8 @@ export function mountExamCountdown(container, { policy } = {}) {
     renderDraft();
   };
   presetSubject.onchange = () => { savePrefs({ presetSubject: presetSubject.value }); renderDraft(); };
-  manualStart.oninput = () => { syncEndOptions(); renderDraft(); };
-  for (const input of [manualSubject, manualEnd]) input.oninput = renderDraft;
+  manualSubject.oninput = renderDraft;
+  for (const select of [startHour, startMinute, endHour, endMinute]) select.onchange = renderDraft;
   slogan.oninput = () => {
     if (slogan.readOnly) return;
     localSlogan = slogan.value.trim();

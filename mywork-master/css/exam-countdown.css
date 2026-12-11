@@ -114,6 +114,10 @@
 .ecd-input::placeholder { color: #796f89; }
 .ecd-input[readonly], .ecd-input:disabled { background: #f7f4fc; }
 .ecd-readout { display: flex; align-items: center; background: #f7f4fc; border-color: #ebe3f5; color: #513498; font-variant-numeric: tabular-nums; font-weight: 700; }
+/* 手动输入模式的时间选择器：24 小时制「小时 : 分钟」 */
+.ecd-time-picker { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ecd-time-picker select { flex: 1 1 0; width: auto; min-width: 0; padding-inline: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.ecd-time-picker .ecd-time-sep { flex: 0 0 auto; color: var(--ecd-muted); font-weight: 700; }
 .ecd-clock-format, .ecd-feedback { margin: 0; font-size: 13px; line-height: 1.5; }
 .ecd-clock-format { color: var(--ecd-muted); }
 .ecd-feedback { color: #9a303e; min-block-size: 1.5em; }
