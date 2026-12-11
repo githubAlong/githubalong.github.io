@@ -261,7 +261,7 @@ html[data-theme] .app > .sidebar .nav-subitem {
 .attendance-prd.aprd-unified .aprd-table-wrap thead th {
   position: sticky;
   top: 0;
-  height: 36px;
+  height: 34px;
   padding: 0 10px;
   background: var(--bg-sunken);
   color: var(--text-2);
@@ -274,26 +274,49 @@ html[data-theme] .app > .sidebar .nav-subitem {
 }
 .attendance-prd.aprd-unified .aprd-panel tbody td,
 .attendance-prd.aprd-unified .aprd-table-wrap tbody td {
-  height: 44px;
-  padding: 0 10px;
+  height: 38px;
+  padding: 0 12px;
   color: var(--text);
   border-bottom: 1px solid var(--line);
   font-size: 12.5px;
   white-space: nowrap;
 }
+/* 文本左对齐 = 基础库 .org-table 的密度：居中的短内容在宽列里会散成一排孤岛 */
+.attendance-prd.aprd-unified .aprd-panel thead th,
+.attendance-prd.aprd-unified .aprd-table-wrap thead th,
+.attendance-prd.aprd-unified .aprd-panel tbody td,
+.attendance-prd.aprd-unified .aprd-table-wrap tbody td { text-align: left; }
+.attendance-prd.aprd-unified .aprd-panel tbody td:first-child,
+.attendance-prd.aprd-unified .aprd-table-wrap tbody td:first-child,
+.attendance-prd.aprd-unified .aprd-panel thead th:first-child,
+.attendance-prd.aprd-unified .aprd-table-wrap thead th:first-child {
+  text-align: center;
+  width: 56px;
+  min-width: 56px;
+}
+/* 打钩/状态下拉这类标记列保持居中 */
+.attendance-prd.aprd-unified .aprd-table-wrap tbody td > :is(.aprd-mark, .aprd-status, select) { margin: 0 auto; }
+/* 最后一列（备注 / 操作）吃掉剩余宽度，前面各列贴内容收窄，整行读起来是一条紧凑的线 */
+.attendance-prd.aprd-unified .aprd-panel thead th:last-child,
+.attendance-prd.aprd-unified .aprd-table-wrap thead th:last-child { width: 100%; }
+/* 收窄但不贴边：普通列至少 80px，打钩/状态列留 72px 才放得下「坐班」两个字和勾选框 */
+.attendance-prd.aprd-unified .aprd-panel :is(th, td):not(:first-child):not(:last-child),
+.attendance-prd.aprd-unified .aprd-table-wrap :is(th, td):not(:first-child):not(:last-child) { min-width: 80px; }
+.attendance-prd.aprd-unified .aprd-panel :is(th, td):has(.aprd-mark),
+.attendance-prd.aprd-unified .aprd-table-wrap :is(th, td):has(.aprd-mark) { min-width: 72px; }
 .attendance-prd.aprd-unified .aprd-table-wrap tbody tr:nth-child(even) { background: transparent; }
 .attendance-prd.aprd-unified .aprd-table-wrap tbody tr:hover td,
 .attendance-prd.aprd-unified .aprd-panel tbody tr:hover td { background: var(--card-2); }
 .attendance-prd.aprd-unified .aprd-table-wrap tbody tr:last-child td { border-bottom: 0; }
 
 /* 7.6b KPI：浅灰无边框块 → 白底细边框小卡（数字 21/650、标签 11.5 灰） */
-.attendance-prd.aprd-unified .aprd-kpis { gap: 10px; margin: 0 0 14px; }
+.attendance-prd.aprd-unified .aprd-kpis { gap: 10px; margin: 0 0 12px; }
 .attendance-prd.aprd-unified .aprd-kpi,
 .attendance-prd.aprd-unified .aprd-grid-summary .aprd-kpi {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--card);
-  padding: 12px 14px;
+  padding: 10px 14px;
   box-shadow: none;
 }
 .attendance-prd.aprd-unified .aprd-kpi b,

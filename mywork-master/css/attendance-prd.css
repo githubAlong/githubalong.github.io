@@ -1057,8 +1057,15 @@
   border-radius:0;
 }
 .aprd-unified .aprd-panel .aprd-table-wrap table {
-  table-layout: fixed;
-  min-width: 1120px;
+  /* 列宽按内容自适应，和「基础库」的 .org-table 一致；
+     fixed + min-width:1120px 会把短列（序号/学科/状态）均分撑宽，看着行距、列距都很大。 */
+  table-layout: auto;
+  min-width: 0;
+  width: 100%;
+}
+.aprd-unified .aprd-panel .aprd-table-wrap :is(th, td):is(:first-child, :nth-child(2), :nth-child(3)) {
+  width: 1%;
+  white-space: nowrap;
 }
 .aprd-unified .aprd-panel .aprd-table-wrap :is(th, td) {
   width: auto;

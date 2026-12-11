@@ -150,13 +150,14 @@
 .org-table-wrap { border: 1px solid #E9EFF9; border-radius: 11px; overflow-x: auto; background: #FFF; }
 .org-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .org-table th {
-  padding: 10px 14px;
+  padding: 7px 14px;
   text-align: left; white-space: nowrap;
   font-size: 12px; font-weight: 600; color: var(--org-mute);
   background: #F6F9FE; border-bottom: 1px solid #E6EDF8;
 }
 .org-table td {
-  padding: 11px 14px;
+  /* 行高 11+11+22≈44 → 8+8+22≈38，与六张考勤表统一的行密度 */
+  padding: 7px 14px;
   border-bottom: 1px solid #EEF3FA;
   color: var(--org-ink); vertical-align: middle;
 }
