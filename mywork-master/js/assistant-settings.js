@@ -23,6 +23,8 @@ const ITEMS = [
 const ITEM_OF = Object.fromEntries(ITEMS.map(item => [item.id, item]));
 const DEFAULT_ORDER = ITEMS.map(item => item.id);
 const META = Object.fromEntries(ITEMS.map(item => [item.id, STUDENT_TABS[item.id] || item.name]));
+/* 七个栏目是不是都亮着。全亮时总开关显示「全部显示」，点一下变全部隐藏，反之亦然。 */
+function ALL_ON(mods) { return DEFAULT_ORDER.every(id => mods[id]); }
 
 export async function renderAssistantSettings(box) {
   const links = await api.get('/links').catch(() => []);
@@ -125,7 +127,11 @@ export async function renderAssistantSettings(box) {
             <div class="as-sub">拖动左侧把手调顺序，开关决定学生端出不出现。改完即时生效。</div>
           </div>
           <div class="as-tools">
-            <button class="btn ghost sm" id="as-all">全部显示</button>
+            <span class="as-allwrap">
+              <button type="button" class="ssm-switch${ALL_ON(modules) ? ' on' : ''}" id="as-all"
+                      role="switch" aria-checked="${ALL_ON(modules)}" aria-label="全部栏目一起显示或隐藏"></button>
+              <span class="as-all-txt" id="as-all-txt">${ALL_ON(modules) ? '全部显示' : '全部隐藏'}</span>
+            </span>
             <button class="btn ghost sm" id="as-reset">恢复默认</button>
           </div>
         </div>
@@ -163,9 +169,22 @@ export async function renderAssistantSettings(box) {
     const shown = order.filter(id => modules[id]);
     chips.innerHTML = shown.length
       ? shown.map((id, index) => `<span class="as-chip${index === 0 ? ' first' : ''}">${icon(ITEM_OF[id].iconName, 13)} ${esc(META[id])}</span>`).join('')
-      : '<span class="as-chip-empty">全部关掉了，学生打开只会看到「正在来的路上」</span>';
+      : '<span class="as-chip-empty">全部关掉了，学生打开只看到一句「老师还没开放内容」</span>';
     const hidden = order.filter(id => !modules[id]).map(id => META[id]);
-    note.textContent = hidden.length ? `已关掉：${hidden.join('、')}，学生端不出现` : '';
+    /* 全关时左边已经说了「全部关掉了…」，右边就不再重复列一遍七个名字。 */
+    note.textContent = shown.length && hidden.length ? `已关掉：${hidden.join('、')}，学生端不出现` : '';
+  }
+
+  /* 总开关的状态要跟着单个开关一起变：七项全亮才是「全部显示」，
+     否则显示「全部隐藏」（点一下把剩下的也一次关掉）。 */
+  function paintAllSwitch() {
+    const btn = box.querySelector('#as-all');
+    const txt = box.querySelector('#as-all-txt');
+    if (!btn || !txt) return;
+    const all = ALL_ON(modules);
+    btn.classList.toggle('on', all);
+    btn.setAttribute('aria-checked', String(all));
+    txt.textContent = all ? '全部显示' : '全部隐藏';
   }
 
   function bindEntry() {
@@ -192,15 +211,18 @@ export async function renderAssistantSettings(box) {
         toast(error.message || '链接尚未同步，请稍后重试', 'err');
       }
     });
+    /* 总开关：现在是全亮就一键全关，否则一键全开。只写这七项，不动 checkin。 */
     box.querySelector('#as-all')?.addEventListener('click', async () => {
       if (busy) return;
+      const target = ALL_ON(modules) ? 0 : 1;
       busy = true;
-      const next = { ...modules };
-      for (const id of DEFAULT_ORDER) next[id] = 1;
-      modules = next;
-      await persist({ modules: Object.fromEntries(DEFAULT_ORDER.map(id => [id, 1])) }, '保存失败，请重试');
+      modules = { ...modules, ...Object.fromEntries(DEFAULT_ORDER.map(id => [id, target])) };
+      const ok = await persist({ modules: Object.fromEntries(DEFAULT_ORDER.map(id => [id, target])) }, '保存失败，请重试');
       busy = false;
+      if (!ok) modules = studentTabModules(link?.modules);
       paint();
+      if (ok) toast(target ? '全部栏目已显示在学生端' : '全部栏目已隐藏，学生端只剩一句提示');
+      else toast('保存失败，请重试', 'err');
     });
     box.querySelector('#as-reset')?.addEventListener('click', async () => {
       if (busy) return;
@@ -236,6 +258,7 @@ export async function renderAssistantSettings(box) {
         state.textContent = on ? '显示' : '隐藏';
         state.classList.toggle('on', on);
         paintPreview();
+        paintAllSwitch();
         if (ok) toast(on ? `学生端已显示「${META[id]}」` : `已关闭「${META[id]}」，学生端不再显示`);
       });
 
