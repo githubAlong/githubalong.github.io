@@ -406,6 +406,12 @@ function bindShell() {
          之前整行都只执行 toggle，用户点「工作」时页面不切换，
          容易误以为一级导航失效。 */
       if (!e.target.closest('.nav-caret')) {
+        /* 已经展开的分组，再点一次整行就是收起：长菜单（小助手 8 项、
+           考勤 6 项）能一键折回去，不用非得瞄准右侧小箭头。收起不改变当前页面。 */
+        if (isNavGroupOpen(key)) {
+          setNavGroupOpen(key, false);
+          return;
+        }
         setNavGroupOpen(key, true);
         /* 分组标题的默认页：工作 → 上课；考勤 → 组织管理；小助手 → 设置。
            不写这条的话点一级标题会落到老课件总览，二级项也不高亮。 */
