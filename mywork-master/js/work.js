@@ -3084,8 +3084,8 @@ async function renderStudentModule(box, key) {
       listBox.innerHTML = (total ? `<div class="pb-list">${slice.map((p) => `<div class="pb-row">
           <span class="chip ${LV_COLOR[p.level] || 'grey'}">${LV_TXT[p.level] || '任务'}</span>
           <span class="pb-text">${esc(p.text)}</span>
-          <button class="icon-btn sm" data-pb-edit="${p.id}" title="修改">${icon('edit', 14)}</button>
-          <button class="icon-btn sm" data-pb-del="${p.id}" title="删除">${icon('close', 13)}</button>
+          <button class="btn ghost sm" data-pb-edit="${p.id}">修改</button>
+          <button class="btn ghost sm" data-pb-del="${p.id}" style="color:#d64545">删除</button>
         </div>`).join('')}</div>` : '<div class="empty" style="padding:16px">还没有任务，点「加任务」开始</div>') + pager;
       listBox.querySelectorAll('[data-pb-edit]').forEach((b) => {
         b.onclick = () => punishEditor(punishes.find((p) => String(p.id) === b.dataset.pbEdit), () => renderStudentModule(box, key));
