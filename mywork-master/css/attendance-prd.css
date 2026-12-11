@@ -1044,6 +1044,9 @@
   border-radius:0;
 }
 .aprd-unified .aprd-body > .aprd-panel {padding-inline:0}
+/* 表格不再横向贴死面板边框：左右各让 14px，和「基础库」页 org-table-wrap 的留白一致，
+   否则会出现「左边一道细缝、右边贴边」的不对称。 */
+.aprd-unified .aprd-panel > .aprd-table-wrap { margin-inline:14px; }
 .aprd-unified .aprd-panel > :is(.aprd-panel-head,.aprd-kpis,.aprd-batch,.aprd-toolbar) {
   margin-inline:clamp(12px,1.9vw,22px);
 }

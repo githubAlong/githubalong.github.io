@@ -185,7 +185,9 @@ html[data-theme] .app > .sidebar .nav-subitem {
 #main:has(> #work-body > .attendance-prd.aprd-unified) {
   margin: 0 auto;
   padding: 20px 26px 28px;
-  max-width: 2000px;
+  /* 去掉 2000px 居中上限：2K/2560 屏上它会在六张表左右各压出约 400px 白条，
+     表就「缩在中间、四周空荡荡」。考勤页吃满整宽，留白交给表格卡片自己。 */
+  max-width: none;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -240,7 +242,7 @@ html[data-theme] .app > .sidebar .nav-subitem {
 .aprd-unified .aprd-filter-row select,
 .aprd-unified .aprd-filter-row input { height: 32px; border-radius: 7px; font-size: 12.5px; }
 
-/* 7.5 内容卡：统一 12 圆角、16px 内边距 */
+/* 7.4 内容卡：统一 12 圆角、16px 内边距 */
 .aprd-unified .aprd-panel {
   padding: 16px 18px;
   border: 1px solid var(--line);
