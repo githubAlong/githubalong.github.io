@@ -2717,8 +2717,8 @@ async function renderStudentModule(box, key) {
           <span class="chip ${isPub(m) ? 'green' : ''}">${isPub(m) ? '学生可见' : '仅自己'}</span>
           ${m.passcode ? `<span class="chip amber" title="学生打开这份资料要先输这个口令">${icon('lock', 13)} 口令 ${esc(m.passcode)}</span>` : ''}
           <button class="btn ghost sm" data-toggle="${m.id}" data-pub="${isPub(m) ? 1 : 0}">${isPub(m) ? '收回' : '发布'}</button>
-          <button class="icon-btn sm" data-edit="${m.id}" title="编辑《${esc(m.title)}》">${icon('edit', 15)}</button>
-          <button class="icon-btn sm" data-del="${m.id}" title="删除《${esc(m.title)}》">${icon('trash', 15)}</button>
+          <button class="btn ghost sm" data-edit="${m.id}">修改</button>
+          <button class="btn ghost sm" data-del="${m.id}" style="color:#d64545">删除</button>
         </div>`;
     const paint = () => {
       const filter = box.dataset.tbFilter || 'all';
@@ -2815,16 +2815,68 @@ async function renderStudentModule(box, key) {
       return `<div class="pb-row ros-row">
             <span class="chip blue">${esc(clsLabelR(r.grade, r.class_name))}</span>
             <span class="pb-text">${n.length ? `${n.length} 个名字` : `未导入姓名（按号码点 ${r.count || 40} 人）`}</span>
-            <span class="tiny muted ros-preview">${n.slice(0, 6).join('、')}${n.length > 6 ? '…' : ''}</span>
-            <button class="icon-btn sm" data-ros-view="${r.id}" title="查看名单" aria-label="查看名单">${icon('eye', 13)}</button>
-            <button class="icon-btn sm" data-ros-edit="${r.id}" title="编辑班级" aria-label="编辑班级">${icon('edit', 13)}</button>
-            <button class="icon-btn sm" data-ros-del="${r.id}" title="删除班级" aria-label="删除班级">${icon('trash', 13)}</button>
+            <span class="tiny muted ros-preview" data-names="${esc(n.join('、'))}"><span class="ros-names"></span><span class="ros-more"></span></span>
+            <button class="btn ghost sm" data-ros-view="${r.id}">查看</button>
+            <button class="btn ghost sm" data-ros-edit="${r.id}">修改</button>
+            <button class="btn ghost sm" data-ros-del="${r.id}" style="color:#d64545">删除</button>
           </div>`;
     }).join('')}</div>` : '<div class="empty" style="padding:16px">还没有班级名单</div>'}
       </div>`;
 
     const reloadPick = () => renderStudentModule(box, key);
     const findRoster = (id) => rosters.find((x) => String(x.id) === String(id));
+
+    /* 姓名预览：先整行铺开全部名字，宽度不够再从尾部往回收，
+       收到正好放得下为止，剩下的显示成「+N」。
+       不再固定只给 6 个名字 + 「…」——班里 60 多人时看着像名单只有 6 个。 */
+    const fitRosterPreviews = () => {
+      inner.querySelectorAll('.ros-preview').forEach((pv) => {
+        const names = String(pv.dataset.names || '').split('、').filter(Boolean);
+        const line = pv.querySelector('.ros-names');
+        const more = pv.querySelector('.ros-more');
+        if (!line || !more) return;
+        let k = names.length;
+        const apply = () => {
+          line.textContent = names.slice(0, k).join('、');
+          more.textContent = k < names.length ? `+${names.length - k}` : '';
+        };
+        apply();
+        if (line.scrollWidth <= line.clientWidth + 1) return;
+        let lo = 0;
+        let hi = names.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          k = mid;
+          apply();
+          if (line.scrollWidth > line.clientWidth + 1) hi = mid - 1; else lo = mid;
+        }
+        k = lo;
+        apply();
+        /* 「+N」变宽后可用宽度会缩小，二分结果可能差一两个，再收一次 */
+        while (k > 0 && line.scrollWidth > line.clientWidth + 1) { k -= 1; apply(); }
+      });
+    };
+    /* 首帧量一次不够：延迟加载的 CSS（design-refresh.css）和字体都会在
+       这一帧之后才把行宽定下来，所以再用 ResizeObserver 兜住宽窄变化。 */
+    fitRosterPreviews();
+    let fitRaf = 0;
+    const scheduleFit = () => {
+      if (fitRaf) return;
+      fitRaf = requestAnimationFrame(() => { fitRaf = 0; fitRosterPreviews(); });
+    };
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(() => {
+        if (!box.isConnected) { ro.disconnect(); return; }
+        scheduleFit();
+      });
+      inner.querySelectorAll('.ros-preview').forEach((pv) => ro.observe(pv));
+    }
+    const onPickResize = () => {
+      if (!box.isConnected) { window.removeEventListener('resize', onPickResize); return; }
+      scheduleFit();
+    };
+    window.addEventListener('resize', onPickResize);
+
     inner.querySelector('#pk-try')?.addEventListener('click', () => pickStudentDialog(rosters));
     inner.querySelector('#pk-ros')?.addEventListener('click', () => openRosterDialog(rosters, reloadPick));
     inner.querySelectorAll('[data-ros-view]').forEach((b) => {

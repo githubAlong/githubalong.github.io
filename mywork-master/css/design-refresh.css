@@ -167,14 +167,24 @@ button, input, textarea, select { font-family: inherit; }
 
 /* ===== 点名页 · 班级名单行内操作 + 完整名单网格 ===== */
 .ros-row { gap: 6px; }
+/* 姓名预览占中间剩余宽度，单行铺开全部名字；放不下的由脚本收成「+N」
+   （work.js fitRosterPreviews）。以前固定 42% 宽 + 「…」，一屏只看到前六个人。 */
 .ros-row .ros-preview {
-  flex: 0 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  max-width: 42%;
+  max-width: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
+.ros-row .ros-names { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* 「+N」做成小徽标，和名字串分开，不至于被读成最后一个名字的一部分 */
+.ros-row .ros-more {
+  flex: 0 0 auto; white-space: nowrap; color: #6b7280; background: #f2f4fa;
+  border-radius: 999px; padding: 1px 7px; font-size: 11px;
+}
+.ros-row .ros-more:empty { display: none; }
 .ros-row .icon-btn { flex: none; }
 .ros-row .icon-btn:last-child:hover { color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
 @media (max-width: 760px) {

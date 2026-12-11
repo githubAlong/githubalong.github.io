@@ -1798,6 +1798,13 @@ html[data-theme="dark"] .lessons-page { --lesson-blue: #60a5fa; --lesson-blue-we
   .pb-text { white-space: normal; }
 }
 
+/* ===== 班级名单行 =====
+   「44 个名字」不再抢占整行，中间留给姓名预览。
+   预览本身的宽度与「+N」样式在 design-refresh.css（那条规则特异性更高）。 */
+.ros-row .pb-text { flex: 0 0 auto; }
+.ros-row:hover .pb-text { white-space: nowrap; }
+.ros-row .btn.sm { flex: 0 0 auto; }
+
 /* ===== 出差 / 报销 ===== */
 .sec-title { display: flex; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700;
   color: var(--text); margin: 0 0 8px; letter-spacing: -.1px; }
