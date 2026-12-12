@@ -642,6 +642,33 @@ html[data-theme] .app > .sidebar .nav-subitem {
 .rp-ledger-pg:disabled { opacity: .45; cursor: default; }
 .rp-ledger-month .btn.is-on { border-color: var(--primary); color: var(--primary); background: #eaf2ff; font-weight: 600; }
 .rp-ledger-hint { color: var(--text-3, #98a2b3); font-weight: 400; font-size: 12px; }
+/* 工具条：左边一句说明，右边「导出 / 导入 / 新增」三个按钮靠右排 */
+.rp-ledger-tip { color: var(--text-3); font-size: 12px; min-width: 0; }
+.rp-ledger-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.rp-ledger-tools .rp-ledger-add { margin-left: 0; }
+@media (max-width: 720px) {
+  .rp-ledger-tools { width: 100%; margin-left: 0; }
+  .rp-ledger-tools .btn { flex: 1; justify-content: center; }
+}
+/* 导入预览 */
+.rp-imp-summary { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.rp-imp-count { font-size: 13px; color: var(--text-2); }
+.rp-imp-count b { font-size: 20px; color: var(--primary); margin-right: 4px; }
+.rp-imp-skip { font-size: 12px; color: #b7791f; }
+.rp-imp-skip.is-ok { color: var(--text-3); }
+.rp-imp-hint { margin: 6px 0 10px; font-size: 12px; color: var(--text-3); line-height: 1.6; }
+.rp-imp-table-wrap { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: 320px; }
+.rp-imp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rp-imp-table th {
+  position: sticky; top: 0; z-index: 1;
+  padding: 8px 10px; text-align: left; white-space: nowrap;
+  background: #f6f8fc; color: var(--text-2); font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+.rp-imp-table td { padding: 7px 10px; border-bottom: 1px solid var(--line-2, #eef1f6); color: var(--text-2); }
+.rp-imp-table tr:last-child td { border-bottom: 0; }
+.rp-imp-table .rp-imp-no { color: var(--text-3); width: 40px; font-variant-numeric: tabular-nums; }
+.rp-imp-more { margin-top: 8px; font-size: 12px; color: var(--text-3); }
 
 /* ==========================================================================
    14. 便签看板
