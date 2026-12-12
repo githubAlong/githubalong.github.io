@@ -2753,6 +2753,17 @@ function timerState() {
     seconds: Math.floor(elapsed / 1000),
   };
 }
+/* 学习记录列表：本地版原先只实现了计时器和导入，前端一直在问 /studies，
+   未登录（纯本地）时只能拿到空列表。这里补上读接口：按日期倒序、
+   排除 source=running 的进行中会话（那条由计时器单独管）。
+   云端登录后仍优先走 Supabase，这里只是本地兜底。 */
+on('GET', '/studies', ({ query }) => {
+  const rows = rowsOf('studies')
+    .filter((r) => r.source !== 'running')
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || num(b.id) - num(a.id));
+  const month = String(query.month || '');
+  return month ? rows.filter((r) => String(r.date || '').startsWith(month)) : rows;
+});
 on('GET', '/study/timer', () => timerState());
 on('POST', '/study/timer/start', ({ body }) => {
   const cur = timerState();
