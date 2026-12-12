@@ -15,6 +15,7 @@ import { syncMaterialSharing } from './material-sharing.mjs';
 import { readXlsx, readDelimited } from './xlsx-lite.js';
 import { PUNISH_SEEDS } from './punish-seeds.mjs';
 import { attendanceTabOf } from './attendance-tab-route.mjs';
+import { openMaterialPreview, tileOf, fmtSize } from './material-preview.js';
 
 const M = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 /* 备注字段统一生成器。
@@ -2702,24 +2703,62 @@ async function renderStudentModule(box, key) {
   const inner = box.querySelector('#sm-body');
 
   if (key === 'textbook') {
-    /* —— 教材：其实就是在管「哪些资料对学生可见」 ——
-       三张统计卡本身就是筛选器。以前列表只渲染 pubMats，
-       「资料总数 4」下面却一条都列不出来：没发布过的资料全在「仅自己可见」里，
-       而这一页没有任何入口能列出它们，也没有「发布」按钮可点。 */
+    /* —— 教材：管「哪些资料对学生可见」，还要能点开看里面到底有什么 ——
+       三张统计卡本身就是筛选器（老逻辑保留）。
+       麻烦在附件：资料主体里不带文件，文件在 /attachments 里，
+       以前这一页根本没读，所以传了教材也看不出来、也点不开。
+       现在进页面就把每条资料的附件一次性取回来，行上显示文件数/大小，
+       点行或「查看」直接开预览：PDF/图片在线看，Office 走下载。 */
     const isPub = (m) => Number(m.public) !== 0;
     const privMats = mats.filter((m) => !isPub(m));
-    const rowHtml = (m) => `<div class="list-item">
-          <div class="doc-ico">${icon('book', 17)}</div>
-          <div style="flex:1;min-width:0">
-            <div class="bold">${esc(m.title)}</div>
-            <div class="tiny muted">${esc([clsShort(m.grade, m.class_name), m.descr || ''].filter(Boolean).join(' · ') || '没有填写说明')}</div>
+
+    let filesOfMat = new Map();
+    try {
+      /* 资料一般十来条，并发拉一次比逐行 await 快得多；
+         单条失败只当它「没文件」，不能让整页空掉。 */
+      const pairs = await Promise.all(mats.map(async (m) => {
+        const list = await api.get('/attachments', { owner_type: 'material', owner_id: m.id }).catch(() => []);
+        return [String(m.id), (Array.isArray(list) ? list : []).filter((f) => f && !f.deleted_at)];
+      }));
+      filesOfMat = new Map(pairs);
+    } catch { /* 读不到按「没文件」渲染 */ }
+
+    const openOf = (m) => openMaterialPreview(m, {
+      files: filesOfMat.get(String(m.id)) || [],
+      onEdit: () => materialEditor(m, m.category_id, () => renderStudentModule(box, key)),
+    });
+
+    const rowHtml = (m) => {
+      const files = filesOfMat.get(String(m.id)) || [];
+      const tile = tileOf(files[0]);
+      const clsText = clsShort(m.grade, m.class_name);
+      const metaHtml = [
+        m.descr ? esc(m.descr) : '',
+        clsText ? esc(clsText) : '',
+        files.length
+          ? esc(`${files.length} 个文件${fmtSize(files[0].size) ? ' · ' + fmtSize(files[0].size) : ''}`)
+          : '<span class="tx-nofile">还没上传文件</span>',
+        esc(`浏览 ${Number(m.views) || 0} · 下载 ${Number(m.downloads) || 0}`),
+      ].filter(Boolean).join(' · ');
+      return `<div class="tx-row" data-open="${esc(String(m.id))}">
+        <span class="tx-tile ${tile.cls}"><i>${esc(tile.text)}</i></span>
+        <div class="tx-main">
+          <div class="tx-title">
+            <b>${esc(m.title)}</b>
+            <span class="chip ${isPub(m) ? 'green' : ''}">${isPub(m) ? '学生可见' : '仅自己'}</span>
+            ${m.passcode ? `<span class="chip amber" title="学生打开这份资料要先输这个口令">${icon('lock', 13)} 口令 ${esc(m.passcode)}</span>` : ''}
           </div>
-          <span class="chip ${isPub(m) ? 'green' : ''}">${isPub(m) ? '学生可见' : '仅自己'}</span>
-          ${m.passcode ? `<span class="chip amber" title="学生打开这份资料要先输这个口令">${icon('lock', 13)} 口令 ${esc(m.passcode)}</span>` : ''}
-          <button class="btn ghost sm" data-toggle="${m.id}" data-pub="${isPub(m) ? 1 : 0}">${isPub(m) ? '收回' : '发布'}</button>
-          <button class="btn ghost sm" data-edit="${m.id}">修改</button>
-          <button class="btn ghost sm" data-del="${m.id}" style="color:#d64545">删除</button>
-        </div>`;
+          <div class="tx-meta">${metaHtml}</div>
+        </div>
+        <div class="tx-acts">
+          <button class="btn view sm" data-view="${esc(String(m.id))}">${icon('eye', 14)} 查看</button>
+          <span class="tx-sep"></span>
+          <button class="btn ghost sm" data-toggle="${esc(String(m.id))}" data-pub="${isPub(m) ? 1 : 0}">${isPub(m) ? '收回' : '发布'}</button>
+          <button class="btn ghost sm" data-edit="${esc(String(m.id))}">修改</button>
+          <button class="btn ghost sm danger" data-del="${esc(String(m.id))}">删除</button>
+        </div>
+      </div>`;
+    };
     const paint = () => {
       const filter = box.dataset.tbFilter || 'all';
       const shown = filter === 'public' ? pubMats : filter === 'private' ? privMats : mats;
@@ -2728,7 +2767,7 @@ async function renderStudentModule(box, key) {
         : filter === 'private' ? '所有资料都已经对学生开放'
         : '还没有资料，点「上传资料」开始';
       inner.innerHTML = `
-        <div class="rp-stats mod-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+        <div class="rp-stats mod-stats tb-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
           ${[['all', '资料总数', mats.length, ''], ['public', '学生能看到的', pubMats.length, 'var(--green)'], ['private', '仅自己可见', privMats.length, 'var(--amber)']]
             .map(([k, label, n, color]) => `<button type="button" class="card card-pad tb-filter${filter === k ? ' on' : ''}" data-tb="${k}">
               <div class="tiny muted">${label}</div>
@@ -2746,6 +2785,20 @@ async function renderStudentModule(box, key) {
 
       inner.querySelectorAll('.tb-filter').forEach((c) => {
         c.onclick = () => { box.dataset.tbFilter = c.dataset.tb; paint(); };
+      });
+      /* 整行可点：点在按钮上就不抢，交给按钮自己的 handler */
+      inner.querySelectorAll('.tx-row').forEach((row) => {
+        row.onclick = (ev) => {
+          if (ev.target.closest('button')) return;
+          const m = mats.find((x) => String(x.id) === row.dataset.open);
+          if (m) openOf(m);
+        };
+      });
+      inner.querySelectorAll('[data-view]').forEach((b) => {
+        b.onclick = () => {
+          const m = mats.find((x) => String(x.id) === b.dataset.view);
+          if (m) openOf(m);
+        };
       });
       inner.querySelector('#tb-up')?.addEventListener('click', () => materialEditor(null, 0, () => renderStudentModule(box, key)));
       inner.querySelectorAll('[data-toggle]').forEach((b) => {
