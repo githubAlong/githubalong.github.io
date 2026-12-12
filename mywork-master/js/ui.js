@@ -105,7 +105,9 @@ const navGroupOverrides = new Map();
    首页不加标签（它是总览，单独站最上面），回收站 / 我的仍在底部。 */
 const NAV_GROUP_LABELS = {
   lessons: '教学',
-  attendance: '考勤',
+  /* v592（用户 12-12）：原来的「考勤」一级分组拆掉了，7 个二级页升为一级导航，
+     这里用「教务」给它们一个视觉分隔，免得和上面的「教学」混成一组。 */
+  organization: '教务',
   invigilation: '行政',
   notes: '个人',
 };
@@ -125,18 +127,17 @@ export const NAV = [
          v426：「部门管理」正式更名为「组织管理」，作为第一个二级项，
          页面内部是部门 / 年级 / 教师 / 科目四个页签（attendance-org.js）。
          v412 已下线的年级卡片首页不恢复；独立表源码全部保留，随时可切回。 */
-      /* v438（用户 11-26）：点一级「考勤」默认进「组织管理」。
-         default 只影响手机底栏那条一级链接（bn-item），桌面侧栏走 bindShell 的
-         groupDefault 表，两处都指向 organization，才不会一个进工作台一个进组织管理。 */
-      { id: 'attendance', label: '考勤', icon: 'users', default: 'organization', sub: [
-        { id: 'organization', label: '基础库', icon: 'users' },
-        { id: 'roster', label: '花名册', icon: 'users' },
-        { id: 'seat', label: '坐班表', icon: 'clock' },
-        { id: 'class', label: '上课表', icon: 'book' },
-        { id: 'research', label: '教研表', icon: 'edit' },
-        { id: 'leave', label: '请假表', icon: 'cal' },
-        { id: 'summary', label: '汇总表', icon: 'zap' },
-      ] },
+      /* v592（用户 12-12）：「考勤」这个一级分组取消，原来折在里面的 7 个二级页
+         全部提升成一级导航项，点一次就到，不再先展开再选。
+         地址仍走 #/attendance/<tab>（work 视图按第二段分发这 7 张表），
+         所以一级项用 path 写完整地址，id 保持原来的 tab 名，页面代码零改动。 */
+      { id: 'organization', label: '基础库', icon: 'users', path: 'attendance/organization' },
+      { id: 'roster', label: '花名册', icon: 'users', path: 'attendance/roster' },
+      { id: 'seat', label: '坐班表', icon: 'clock', path: 'attendance/seat' },
+      { id: 'class', label: '上课表', icon: 'book', path: 'attendance/class' },
+      { id: 'research', label: '教研表', icon: 'edit', path: 'attendance/research' },
+      { id: 'leave', label: '请假表', icon: 'cal', path: 'attendance/leave' },
+      { id: 'summary', label: '汇总表', icon: 'zap', path: 'attendance/summary' },
       { id: 'invigilation', label: '监考', icon: 'shield' },
       { id: 'trips', label: '出差', icon: 'car' },
       { id: 'notes', label: '笔记', icon: 'edit' },
@@ -164,6 +165,17 @@ export const NAV = [
 /* 旧的「工作页页签」列表由上面的 NAV 派生，不再单独维护一份，
    否则改一处漏一处（以前 WORK_TABS 和页面里的 if 链就是两份清单）。 */
 export const WORK_TABS = NAV.filter(n => ['lessons','timetable','prep','repairs','attendance','invigilation','trips','notes'].includes(n.id)).map(({id,label}) => ({id,label}));
+/* 教务 7 项：一级 id → 真实地址（#/attendance/<tab>）。
+   以前它们挂在「考勤」下面，现在平铺成一级导航，但页面分发没变。 */
+const ORG_ROUTE_ALIAS = {
+  organization: 'organization',
+  roster: 'roster',
+  seat: 'seat',
+  class: 'class',
+  research: 'research',
+  leave: 'leave',
+  summary: 'summary',
+};
 export const DAILY_TABS = [
   { id: 'notes', label: '便签' },
   { id: 'homework', label: '作业' },
@@ -325,12 +337,14 @@ const views = {};
 
 /* ---------------- 导航 ---------------- */
 function navHTML(n, cls) {
-  const active = isActive(n.id) ? 'active' : '';
+  const active = isActive(n) ? 'active' : '';
   const isGroup = !!n.sub && cls === 'nav-item';
   const caret = isGroup ? `<span class="nav-caret">${icon(isOpen(n.id) ? 'down' : 'right', 13)}</span>` : '';
+  /* path：一级项直接写完整地址（升上来的教务 7 项）；其余仍按 id 拼默认页 */
+  const target = n.path || (cls === 'bn-item' && n.sub && n.default ? `${n.id}/${n.default}` : n.id);
   const action = isGroup
     ? `data-nav-toggle="${n.id}" aria-expanded="${isOpen(n.id)}"`
-    : `data-nav="${cls === 'bn-item' && n.sub && n.default ? `${n.id}/${n.default}` : n.id}"`;
+    : `data-nav="${target}"`;
   return `<button class="${cls} ${active}" ${action}>
     ${cls === 'bn-item' ? icon(n.icon, 22) : `<span class="ni">${icon(n.icon, 20)}</span>`}
     <span class="nav-label">${n.label}</span>${caret}</button>`;
@@ -390,8 +404,13 @@ function subNavHTML(n) {
   }).join('')}
   </div>`;
 }
-function isActive(id) {
+function isActive(node) {
+  /* 兼容两种调用：isActive('me') 或 isActive(navNode) */
+  const n = typeof node === 'string' ? { id: node } : (node || {});
+  const id = n.id;
   const r = state.route;
+  /* 带 path 的一级项（升上来的教务 7 项）按完整地址匹配 */
+  if (n.path) return r === n.path || r.startsWith(n.path + '/');
   if (id === 'home') return r === 'home' || r === '';
   if (WORK_TABS.some(item => item.id === id)) return r === id || r.startsWith(id + '/');
   if (id === 'materials') return r === 'materials' || r.startsWith('materials/');
@@ -505,10 +524,16 @@ export async function render() {
     location.replace('#/' + path); return render();
   }
   if (seg === 'daily' && !tab) { path = 'daily/notes'; location.replace('#/' + path); return render(); }
+  /* 「考勤」分组拆成一级项后，收藏夹里的 #/attendance（没有第二段）落不到任何页，
+     统一送到基础库，旧链接不失效。 */
+  if (seg === 'attendance' && !tab) { location.replace('#/attendance/organization'); return render(); }
+  /* 教务 7 项的一级 id 手输也能打开（导航自身给的是完整 attendance/<tab> 地址） */
+  if (!tab && ORG_ROUTE_ALIAS[seg]) { location.replace('#/attendance/' + ORG_ROUTE_ALIAS[seg]); return render(); }
   [seg, tab, third] = path.split('/');
 
   let viewName = seg;
-  const isWorkModule = WORK_TABS.some(item => item.id === seg);
+  /* attendance 仍由 work 视图分发（7 张表同属一个工作台），虽然它已不是工作页签 */
+  const isWorkModule = WORK_TABS.some(item => item.id === seg) || seg === 'attendance';
   /* 自习管理是独立的一级页面（见 selfstudy.js），不再落到「课件」工具页 */
   /* 违纪、留言板和教材/点名/盲盒一样，走「小助手」视图的 renderStudentModule。
      漏进这个名单会落到下面的兜底：navNode 能找到节点但没有注册视图，
@@ -574,15 +599,25 @@ export async function render() {
      否则手机上根本点不到「维修」「考勤」这些。只在 ≤1100px 显示（CSS 控制）。 */
   const rootId = String(state.route || '').split('/')[0];
   const rootNode = NAV.find((n) => n.id === rootId);
-  if (rootNode?.sub) {
+  /* 考勤 7 页已经升为一级项，没有父节点了，但手机端仍需要一条横条在它们之间切换
+     （底部导航 20 个图标要横向滚半天）。这里用同一套渲染，标题挂着「教务」。 */
+  const ORG_TABS = NAV.filter((n) => n.path && n.path.startsWith('attendance/'));
+  const orgActive = String(state.route || '').startsWith('attendance');
+  const barTabs = rootNode?.sub
+    ? rootNode.sub.map((s) => ({ id: s.id, label: s.label, target: `${rootId}/${s.id}` }))
+    : (orgActive && ORG_TABS.length
+      ? ORG_TABS.map((n) => ({ id: n.id, label: n.label, target: n.path }))
+      : null);
+  const barMeta = rootNode || { icon: 'users', label: '教务' };
+  if (barTabs) {
     const cur = subCurrentOf(rootId, state.route);
     /* 这条 bar 是 #app 的直接孩子，不在 .main 里。
        .app 是 display:flex，直接塞进去会变成 flex item 横着排在侧栏右边；
        手机上侧栏是抽屉（position:fixed），它就会被撑到「屏幕宽度 + 抽屉宽度」，
        整页横向溢出。所以外层包一个 width:100% 的壳，里面再 position:fixed。 */
     const bar = el(`<div class="sub-nav-wrap"><div class="sub-nav-bar">
-      <div class="snb-title">${icon(rootNode.icon, 15)} ${esc(rootNode.label)}</div>
-      <div class="snb-list">${rootNode.sub.map((s) => `<button class="snb-item${cur === s.id ? ' on' : ''}" data-nav="${rootId}/${s.id}">${esc(s.label)}</button>`).join('')}</div>
+      <div class="snb-title">${icon(barMeta.icon, 15)} ${esc(barMeta.label)}</div>
+      <div class="snb-list">${barTabs.map((s) => `<button class="snb-item${cur === s.id ? ' on' : ''}" data-nav="${s.target}">${esc(s.label)}</button>`).join('')}</div>
     </div></div>`);
     bar.querySelectorAll('[data-nav]').forEach((b) => { b.onclick = () => go(b.dataset.nav); });
     /* 【滑到头就收掉渐隐】

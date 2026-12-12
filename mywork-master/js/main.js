@@ -35,6 +35,9 @@ function loadPageModule(file) {
 function currentPageModule() {
   const seg = parseHash().path.split('/')[0];
   if (WORK_TABS.some((item) => item.id === seg)) return PAGE_MODULES.work;
+  /* 考勤 7 页升为一级导航后，地址还是 #/attendance/<tab>，
+     视图仍注册在 work.js 里，这里必须继续预加载 work 模块。 */
+  if (seg === 'attendance') return PAGE_MODULES.work;
   /* 小助手：新地址 #/materials/<tab> 和 6 个旧平级地址都先加载 work.js
      （materials 视图注册在 work.js 里），否则旧地址重定向后视图还没注册。 */
   if (seg === ASSISTANT_ROOT || ASSISTANT_TABS.includes(seg)) return PAGE_MODULES.work;
