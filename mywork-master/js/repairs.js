@@ -33,16 +33,23 @@ registerView(async function repairs(main) {
 /* 二级导航「工作 → 维修」直接调这里，正文挂到传入的容器上 */
 export async function renderRepairsBody(box) {
   let rows = [];
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  let activeMonth = currentMonth;
+  /* 默认全部月份：进页面就能看到所有维修记录，要看某个月再点「查看该月」 */
+  let activeMonth = '';
+  /* 分页：10 / 20 / 50 条一页，默认 20；选择记在本机 */
+  const PAGE_SIZES = [10, 20, 50];
+  const readPageSize = () => {
+    const n = Number(localStorage.getItem('wb_rp_page_size'));
+    return PAGE_SIZES.includes(n) ? n : 20;
+  };
+  let pageSize = readPageSize();
+  let page = 1;
 
   /* quiet=true：编辑/删除后原地静默刷新，不再闪一下「正在加载」，
      统计卡和列表行跟数据同一帧更新，避免出现「列表变了、上面的数字还是旧的」。 */
   const load = async (quiet = false) => {
     if (!quiet) box.innerHTML = '<div class="empty">正在加载维修记录…</div>';
     try {
-      rows = await api.get('/repairs', { month: activeMonth });
+      rows = await api.get('/repairs', activeMonth ? { month: activeMonth } : {});
       if (!Array.isArray(rows)) rows = [];
     } catch (e) {
       if (quiet) { toast(e.message || '刷新失败，请稍后重试', 'err'); return; }
@@ -56,11 +63,19 @@ export async function renderRepairsBody(box) {
 
   const paint = () => {
     const stats = summarizeRepairs(rows, activeMonth);
-    const tableRows = stats.rows.length ? stats.rows.map((r, index) => {
+    /* 全部月份时按日期倒序（同一天再按 id 倒序），不然翻页顺序看着是乱的 */
+    stats.rows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || Number(b.id) - Number(a.id));
+    const total = stats.rows.length;
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    page = Math.min(Math.max(1, page), pageCount);
+    const start = (page - 1) * pageSize;
+    const visible = stats.rows.slice(start, start + pageSize);
+    const emptyText = activeMonth ? '这个月份暂无维修记录' : '还没有维修记录，点右上「新增维修记录」记第一条';
+    const tableRows = visible.length ? visible.map((r, index) => {
       const tracked = isRepairTracked(r);
       const status = repairStatusView(r.status);
       return `<tr>
-        <td class="rp-ledger-no">${esc(r.seq || index + 1)}</td>
+        <td class="rp-ledger-no">${start + index + 1}</td>
         <td>${esc(r.date || '—')}</td>
         <td class="rp-ledger-item">${esc(r.item || '—')}</td>
         <td>${esc(r.place || '—')}</td>
@@ -74,7 +89,7 @@ export async function renderRepairsBody(box) {
           <button type="button" class="rp-ledger-delete" data-rp-del="${esc(r.id)}">删除</button>
         </div></td>
       </tr>`;
-    }).join('') : '<tr><td colspan="10" class="rp-ledger-empty">这个月份暂无维修记录</td></tr>';
+    }).join('') : `<tr><td colspan="10" class="rp-ledger-empty">${emptyText}</td></tr>`;
 
     const reminderHTML = stats.reminders.length
       ? stats.reminders.map((item) => `<span class="rp-ledger-reminder-item"><b>${esc(item.item)}</b>：${esc(item.remark)}</span>`).join('')
@@ -84,15 +99,16 @@ export async function renderRepairsBody(box) {
       <section class="rp-ledger">
         <div class="rp-ledger-toolbar">
           <div class="rp-ledger-month">
-            <label for="rp-ledger-month">选择统计月份：</label>
+            <label for="rp-ledger-month">统计月份 <span class="rp-ledger-hint">留空即全部</span>：</label>
             <input id="rp-ledger-month" type="month" value="${esc(activeMonth)}">
-            <button type="button" class="btn ghost sm" id="rp-ledger-view">查看该月数据</button>
+            <button type="button" class="btn ghost sm" id="rp-ledger-view">查看该月</button>
+            <button type="button" class="btn ghost sm${activeMonth ? '' : ' is-on'}" id="rp-ledger-all">全部记录</button>
           </div>
           <button type="button" class="btn primary sm rp-ledger-add" id="rp-ledger-add">${icon('plus', 15)} 新增维修记录</button>
         </div>
         <div class="rp-ledger-stats">
           <article class="rp-ledger-stat rp-ledger-stat-total">
-            <div class="rp-ledger-stat-label">本月总维修</div><div class="rp-ledger-stat-num">${stats.total}</div><div class="rp-ledger-stat-unit">条</div>
+            <div class="rp-ledger-stat-label">${activeMonth ? '本月总维修' : '全部维修'}</div><div class="rp-ledger-stat-num">${stats.total}</div><div class="rp-ledger-stat-unit">条</div>
           </article>
           <article class="rp-ledger-stat rp-ledger-stat-orange">
             <div class="rp-ledger-stat-label">待修复</div><div class="rp-ledger-stat-num">${stats.pending}</div><div class="rp-ledger-stat-unit">条</div>
@@ -123,15 +139,48 @@ export async function renderRepairsBody(box) {
             <tbody>${tableRows}</tbody>
           </table>
         </div>
-        <div class="rp-ledger-foot">共 ${stats.total} 条维修记录 · 统计月份：${esc(activeMonth)}</div>
+        <div class="rp-ledger-foot">
+          <span class="rp-ledger-total">共 ${stats.total} 条维修记录 · ${activeMonth ? '统计月份：' + esc(activeMonth) : '全部月份'}</span>
+          <div class="rp-ledger-pager">
+            <label class="rp-ledger-size">每页
+              <select id="rp-page-size">
+                ${PAGE_SIZES.map((n) => `<option value="${n}"${n === pageSize ? ' selected' : ''}>${n}</option>`).join('')}
+              </select> 条
+            </label>
+            <span class="rp-ledger-pageinfo">第 ${page} / ${pageCount} 页</span>
+            <button type="button" class="rp-ledger-pg" data-rp-page="prev" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+            <button type="button" class="rp-ledger-pg" data-rp-page="next" ${page >= pageCount ? 'disabled' : ''}>下一页</button>
+          </div>
+        </div>
       </section>`;
 
     box.querySelector('#rp-ledger-view').onclick = () => {
       const nextMonth = box.querySelector('#rp-ledger-month')?.value || '';
       if (!/^\d{4}-\d{2}$/.test(nextMonth)) return toast('请选择有效的统计月份', 'warn');
       activeMonth = nextMonth;
+      page = 1;
       load();
     };
+    box.querySelector('#rp-ledger-all').onclick = () => {
+      if (!activeMonth) return;
+      activeMonth = '';
+      page = 1;
+      load();
+    };
+    box.querySelector('#rp-page-size').onchange = (event) => {
+      const n = Number(event.target.value);
+      pageSize = PAGE_SIZES.includes(n) ? n : 20;
+      localStorage.setItem('wb_rp_page_size', String(pageSize));
+      page = 1;
+      paint();
+    };
+    box.querySelectorAll('[data-rp-page]').forEach((button) => {
+      button.onclick = () => {
+        if (button.disabled) return;
+        page += button.dataset.rpPage === 'next' ? 1 : -1;
+        paint();
+      };
+    });
     box.querySelector('#rp-ledger-month').onkeydown = (event) => {
       if (event.key === 'Enter') box.querySelector('#rp-ledger-view').click();
     };

@@ -602,7 +602,46 @@ html[data-theme] .app > .sidebar .nav-subitem {
 }
 .rp-ledger-reminders-title { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .rp-ledger-table-wrap { border-radius: 12px; border-color: var(--line); box-shadow: var(--shadow-s); }
-.rp-ledger-foot { color: var(--text-3); font-size: 11.5px; }
+.rp-ledger-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--text-3);
+  font-size: 11.5px;
+  padding: 2px 2px 0;
+}
+.rp-ledger-pager { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rp-ledger-size { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 11.5px; }
+.rp-ledger-size select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+}
+.rp-ledger-pageinfo { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rp-ledger-pg {
+  height: 28px;
+  min-width: 58px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .12s, color .12s;
+}
+.rp-ledger-pg:hover:not(:disabled) { border-color: #cfdcf5; color: var(--primary); }
+.rp-ledger-pg:disabled { opacity: .45; cursor: default; }
+.rp-ledger-month .btn.is-on { border-color: var(--primary); color: var(--primary); background: #eaf2ff; font-weight: 600; }
+.rp-ledger-hint { color: var(--text-3, #98a2b3); font-weight: 400; font-size: 12px; }
 
 /* ==========================================================================
    14. 便签看板

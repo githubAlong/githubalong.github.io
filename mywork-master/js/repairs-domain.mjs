@@ -49,7 +49,9 @@ export function isRepairTracked(row) {
 }
 export function summarizeRepairs(rows,month) {
   const target=String(month||'');
-  const monthRows=(Array.isArray(rows)?rows:[]).filter(row=>String(row?.date||'').slice(0,7)===target);
+  const all=Array.isArray(rows)?rows:[];
+  /* 不传月份 = 全部记录（列表默认口径） */
+  const monthRows=target?all.filter(row=>String(row?.date||'').slice(0,7)===target):all.slice();
   const trackedRows=monthRows.filter(isRepairTracked);
   /* 统计卡要和列表那一列说同一套词（用户 11-27）：以前卡片只有「已修复 / 未修复」两态，
      列表却写着 待修复 / 修复中 / 已修复，还会把「已取消」算进未修复里，数字和列表对不上。
