@@ -2404,7 +2404,7 @@ const LV_TXT = { light: '轻松', average: '有点挑战', heavy: '大冒险' };
 const LV_COLOR = { light: 'green', average: 'amber', heavy: 'red' };
 /* 任务列表的分页状态放模块级：编辑、删除、切每页条数后重绘，页码不会被打回第一页。
    任务补齐后一般有 100 条，一页全铺开要滚很久，所以按 10 / 20 / 50 分页。 */
-const MB_PAGER = { size: 10, page: 1 };
+const MB_PAGER = { size: 20, page: 1 };
 const MB_SIZE_BTN = [10, 20, 50];
 function paintPunishCard(items, records) {
   const today = records.filter((r) => r.source === 'student');
@@ -3159,16 +3159,16 @@ async function renderStudentModule(box, key) {
     /* —— 盲盒 —— */
     const today = punRecs.filter((r) => r.source === 'student');
     inner.innerHTML = `
-      <div class="rp-stats mod-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+      <div class="rp-stats mod-stats mb-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
         <div class="card card-pad"><div class="tiny muted">盒子里的任务</div>
-          <div style="font-size:24px;font-weight:700">${punishes.length}</div>
+          <div class="mb-num" style="font-weight:700">${punishes.length}</div>
           <div class="tiny muted">${punishes.filter((p) => p.level === 'heavy').length} 个是「大冒险」</div></div>
         <div class="card card-pad"><div class="tiny muted">今天被点中</div>
-          <div style="font-size:24px;font-weight:700">${today.length}</div></div>
+          <div class="mb-num" style="font-weight:700">${today.length}</div></div>
         <div class="card card-pad"><div class="tiny muted">正在生效</div>
-          <div style="font-size:24px;font-weight:700;color:var(--green)">${punishes.filter((p) => Number(p.active) !== 0).length}</div></div>
+          <div class="mb-num" style="font-weight:700;color:var(--green)">${punishes.filter((p) => Number(p.active) !== 0).length}</div></div>
       </div>
-      <div class="row wrap" style="gap:8px;margin:16px 0 4px">
+      <div class="row wrap" style="gap:8px;margin:10px 0 2px">
         <button class="btn primary sm" id="mb-add">${icon('plus', 15)} 加任务</button>
         <button class="btn ghost sm" id="mb-seed">补齐到 100 个</button>
         <span style="flex:1"></span>
@@ -3186,23 +3186,40 @@ async function renderStudentModule(box, key) {
       const from = (page - 1) * size;
       const slice = punishes.slice(from, from + size);
       const pager = total ? `
-        <div class="row wrap" style="gap:8px;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid #f1f2f8">
+        <div class="row wrap mb-pager">
           <span class="tiny muted">共 ${total} 个任务，第 ${from + 1}–${from + slice.length} 个</span>
           <span style="flex:1"></span>
-          <label class="tiny muted" style="display:inline-flex;align-items:center;gap:4px">每页
-            <select id="mb-size" style="height:28px;border-radius:8px;border:1px solid #e2e6f2;font-size:12px;padding:0 4px;background:#fff">
+          <label class="tiny muted mb-size" style="display:inline-flex;align-items:center;gap:4px">每页
+            <select id="mb-size">
               ${MB_SIZE_BTN.map((n) => `<option value="${n}" ${n === size ? 'selected' : ''}>${n}</option>`).join('')}
             </select> 个</label>
           <button class="btn ghost sm" id="mb-prev" ${page <= 1 ? 'disabled' : ''}>上一页</button>
-          <span class="small muted" style="min-width:70px;text-align:center">第 ${page} / ${pages} 页</span>
+          <span class="small muted mb-pageinfo">${page} / ${pages}</span>
           <button class="btn ghost sm" id="mb-next" ${page >= pages ? 'disabled' : ''}>下一页</button>
         </div>` : '';
-      listBox.innerHTML = (total ? `<div class="pb-list">${slice.map((p) => `<div class="pb-row">
+      listBox.innerHTML = (total ? `<div class="pb-list">${slice.map((p, i) => `<div class="pb-row">
+          <span class="pb-idx">${from + i + 1}</span>
           <span class="chip ${LV_COLOR[p.level] || 'grey'}">${LV_TXT[p.level] || '任务'}</span>
-          <span class="pb-text">${esc(p.text)}</span>
-          <button class="btn ghost sm" data-pb-edit="${p.id}">修改</button>
-          <button class="btn ghost sm" data-pb-del="${p.id}" style="color:#d64545">删除</button>
+          <span class="pb-text" title="${esc(p.text)}">${esc(p.text)}</span>
+          <span class="pb-acts">
+            <button class="pb-ic" data-pb-edit="${p.id}" title="修改" aria-label="修改">${icon('edit', 13)}</button>
+            <button class="pb-ic danger" data-pb-del="${p.id}" title="删除" aria-label="删除">${icon('trash', 13)}</button>
+          </span>
         </div>`).join('')}</div>` : '<div class="empty" style="padding:16px">还没有任务，点「加任务」开始</div>') + pager;
+      /* 20 条正好一屏：卡片高度 = 视口剩余高度，20 行在卡内均分。
+         手机上不接管高度（列表自然流长，页面自己滚）。 */
+      const fitList = () => {
+        if (!listBox.isConnected) return;
+        if (window.innerWidth < 760) { listBox.style.removeProperty('--mb-list-h'); return; }
+        const docTop = listBox.getBoundingClientRect().top + window.scrollY;
+        const room = window.innerHeight - docTop - 28;
+        const rows = listBox.querySelectorAll('.pb-row').length || 1;
+        /* 行高上限 44px：条数少时卡片跟着收，不空着半张卡；
+           条数超一屏（50/页）时卡片固定一屏高，改为卡内滚动 */
+        const need = rows * 44 + 92;
+        const h = Math.min(room, need);
+        listBox.style.setProperty('--mb-list-h', Math.round(Math.max(260, h)) + 'px');
+      };
       listBox.querySelectorAll('[data-pb-edit]').forEach((b) => {
         b.onclick = () => punishEditor(punishes.find((p) => String(p.id) === b.dataset.pbEdit), () => renderStudentModule(box, key));
       });
@@ -3222,10 +3239,13 @@ async function renderStudentModule(box, key) {
         if (target === page) return;
         MB_PAGER.page = target;
         paintList();
-        listBox.closest('.card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       };
       listBox.querySelector('#mb-prev')?.addEventListener('click', () => go(page - 1));
       listBox.querySelector('#mb-next')?.addEventListener('click', () => go(page + 1));
+      fitList();
+      if (window.__mbFit) window.removeEventListener('resize', window.__mbFit);
+      window.__mbFit = fitList;
+      window.addEventListener('resize', window.__mbFit, { passive: true });
     };
     paintList();
     inner.querySelector('#mb-add')?.addEventListener('click', () => punishEditor(null, () => renderStudentModule(box, key)));
