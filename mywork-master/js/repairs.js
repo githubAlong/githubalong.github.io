@@ -269,7 +269,7 @@ export async function renderRepairsBody(box) {
           </table>
         </div>
         <div class="rp-ledger-foot">
-          <span class="rp-ledger-total">共 ${stats.total} 条维修记录</span>
+          <span class="rp-ledger-total">共 ${stats.total} 条维修记录${total ? `　当前显示第 ${start + 1}–${Math.min(start + pageSize, total)} 条` : ''}</span>
           <div class="rp-ledger-pager">
             <label class="rp-ledger-size">每页
               <select id="rp-page-size">
