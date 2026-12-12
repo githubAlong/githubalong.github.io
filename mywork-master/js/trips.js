@@ -41,7 +41,7 @@ function openTripEditor(row,reload){
         '</div>',
         '<div class="trip-nodrive" id="trip-nodrive" hidden>本次不使用车辆，无里程费产生</div>',
         '<div class="trip-amount"><div class="trip-amount-label">合计金额</div><div class="trip-amount-row"><span>¥</span><input id="trip-total_amount" name="total_amount" type="number" min="0" step="0.01" value="'+esc(initial.total_amount)+'" placeholder="0.00" aria-describedby="trip-error-total_amount"></div><p class="trip-amount-note">报销合计：车票、餐费等，不含里程费，可留空</p><span class="trip-error" id="trip-error-total_amount"></span></div>',
-        '<p class="trip-notice">保存后计入本月汇总，可在列表中随时导出 PDF 或 CSV</p>',
+        '<p class="trip-notice">保存后进入出差台账，可在列表中随时导出 PDF 或 CSV</p>',
       '</div>',
     '</form>'
   ].join(''));
@@ -79,8 +79,8 @@ function openTripEditor(row,reload){
     saving=true;const button=footer.querySelector('[data-trip-submit]');button.disabled=true;button.textContent='提交中…';
     try{
       const payload=tripPayload(read());
-      const saved=isNew?await api.post('/trips',payload):await api.patch('/trips/'+encodeURIComponent(row.id),payload);
-      dialog.close();toast('已保存','ok');await reload(String(saved?.start_date||payload.start_date).slice(0,7));
+      if(isNew)await api.post('/trips',payload);else await api.patch('/trips/'+encodeURIComponent(row.id),payload);
+      dialog.close();toast('已保存','ok');await reload();
     }catch(error){toast(error.message||'提交失败，请重试','err');}
     finally{saving=false;button.disabled=false;button.textContent='确认提交';}
   };
@@ -116,29 +116,43 @@ function openTripImport(reload){
       if(rows.length>1000)throw Error('每次最多导入 1000 条记录');
       const normalized=rows.map(row=>({...row,is_driving:row.is_driving==null?(tripView(row).driving?'1':'0'):String(row.is_driving)}));
       for(const [index,row]of normalized.entries()){const errors=validateTrip(row);if(Object.keys(errors).length)throw Error('第 '+(index+1)+' 条：'+Object.values(errors).join('；'));}
-      prepared=normalized.map(tripPayload);status.textContent='已校验 '+prepared.length+' 条记录，确认后新增到相应日期月份。';confirm.disabled=false;
+      prepared=normalized.map(tripPayload);status.textContent='已校验 '+prepared.length+' 条记录，确认后按日期追加到列表。';confirm.disabled=false;
     }catch(error){status.textContent=error.message;}
   };
   footer.querySelector('[data-cancel]').onclick=dialog.close;
   confirm.onclick=async()=>{if(!prepared.length||confirm.disabled)return;confirm.disabled=true;try{await api.post('/trips/bulk',{rows:prepared});dialog.close();toast('已导入 '+prepared.length+' 条','ok');await reload();}catch(error){status.textContent=error.message;confirm.disabled=false;}};
 }
+/* 出差次数很少，列表默认把全部记录摊开（10 / 20 / 50 条一页，默认 20），
+   不再按月切换；统计卡也是全部数据的合计。 */
+const TRIP_PAGE_SIZES=[10,20,50];
 export async function renderTripManagement(root){
-  let month=ymd(new Date()).slice(0,7),allRows=[],loading=0;
-  const load=async target=>{
-    if(/^\d{4}-\d{2}$/.test(String(target||'')))month=target;
+  let allRows=[],loading=0;
+  const readPageSize=()=>{const n=Number(localStorage.getItem('wb_trip_page_size'));return TRIP_PAGE_SIZES.includes(n)?n:20;};
+  let pageSize=readPageSize(),page=1;
+  const load=async()=>{
     const seq=++loading;
     try{const rows=await api.get('/trips');if(seq!==loading)return;if(!Array.isArray(rows))throw Error('出差记录格式异常');allRows=rows;paint();}
     catch(error){if(seq!==loading)return;root.innerHTML='<div class="trips-page"><p>'+esc(error.message||'加载失败')+'</p><button id="trips-retry">重试</button></div>';root.querySelector('button').onclick=()=>load();}
   };
   const paint=()=>{
-    const rows=tripMonthRows(allRows,month),stats=tripSummary(rows),labels=[['本月出差',stats.count,'次'],['累计行驶里程',stats.km,'km'],['车辆里程费用 (单独统计)',stats.mileageFee,'元'],['报销金额 (不含里程费)',stats.total,'元']];
-    root.innerHTML='<section class="trips-page"><h1>出差</h1><p class="trips-subtitle">行程、报销记录</p><div class="trips-stats">'+labels.map(([label,value,unit],i)=>'<div class="trips-stat"><span>'+label+'</span><b class="'+(i===2?'trips-green':'')+'">'+tripMoney(value)+'</b><small>'+unit+'</small></div>').join('')+'</div><div class="trips-toolbar"><div class="trips-month"><button data-month="-1" aria-label="上一月">‹</button><span id="trips-month-label">'+month.slice(0,4)+'年'+Number(month.slice(5))+'月</span><button data-month="1" aria-label="下一月">›</button><button class="trips-primary" id="trips-add">＋ 记录出差</button></div><div class="trips-tools"><button id="trips-export">↓ 导出</button><button id="trips-import">↑ 导入</button></div></div><div class="trips-table-wrap"><table class="trips-table"><thead><tr><th>序号</th>'+TRIP_COLUMNS.map(label=>'<th>'+label+'</th>').join('')+'</tr></thead><tbody>'+rows.map((row,index)=>{const v=tripView(row);return '<tr data-trip-id="'+esc(row.id)+'"><td class="trips-no">'+(index+1)+'</td>'+[v.start_date,v.from_place||'—',v.to_place,v.reason||'—',v.companions||'—',v.driving?'是':'否',v.driving?v.driver||'—':'—',tripMoney(v.km)+' km'].map(value=>'<td>'+esc(value)+'</td>').join('')+'<td class="trips-green">¥'+tripMoney(v.mileageFee)+'</td><td>'+(v.total==null?'—':'¥'+tripMoney(v.total))+'</td><td>'+esc(v.remark||'无')+'</td><td><div class="trips-row-actions"><button data-action="detail">明细</button><button data-action="copy">复制</button><button data-action="edit">编辑</button><button class="trips-danger" data-action="delete">删除</button></div></td></tr>';}).join('')+(rows.length?'':'<tr><td colspan="13" class="trips-empty">本月暂无出差记录</td></tr>')+'</tbody></table></div></section>';
-    root.querySelectorAll('[data-month]').forEach(button=>button.onclick=()=>{const d=new Date(month+'-01T12:00:00');d.setMonth(d.getMonth()+Number(button.dataset.month));month=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');paint();});
+    const rows=tripMonthRows(allRows,''),stats=tripSummary(rows);
+    const total=rows.length,pageCount=Math.max(1,Math.ceil(total/pageSize));
+    page=Math.min(Math.max(1,page),pageCount);
+    const start=(page-1)*pageSize,visible=rows.slice(start,start+pageSize);
+    const labels=[['出差次数',stats.count,'次'],['累计行驶里程',stats.km,'km'],['车辆里程费用 (单独统计)',stats.mileageFee,'元'],['报销金额 (不含里程费)',stats.total,'元']];
+    const bodyHTML=visible.map((row,index)=>{const v=tripView(row);return '<tr data-trip-id="'+esc(row.id)+'"><td class="trips-no">'+(start+index+1)+'</td>'+[v.start_date,v.from_place||'—',v.to_place,v.reason||'—',v.companions||'—',v.driving?'是':'否',v.driving?v.driver||'—':'—',tripMoney(v.km)+' km'].map(value=>'<td>'+esc(value)+'</td>').join('')+'<td class="trips-green">¥'+tripMoney(v.mileageFee)+'</td><td>'+(v.total==null?'—':'¥'+tripMoney(v.total))+'</td><td>'+esc(v.remark||'无')+'</td><td><div class="trips-row-actions"><button data-action="detail">明细</button><button data-action="copy">复制</button><button data-action="edit">编辑</button><button class="trips-danger" data-action="delete">删除</button></div></td></tr>';}).join('')
+      ||'<tr><td colspan="13" class="trips-empty">还没有出差记录，点右上「记录出差」记第一条</td></tr>';
+    root.innerHTML='<section class="trips-page"><h1>出差</h1><p class="trips-subtitle">行程、报销记录</p><div class="trips-stats">'+labels.map(([label,value,unit],i)=>'<div class="trips-stat"><span>'+label+'</span><b class="'+(i===2?'trips-green':'')+'">'+tripMoney(value)+'</b><small>'+unit+'</small></div>').join('')+'</div>'
+      +'<div class="trips-toolbar"><span class="trips-tip">导出为 CSV 台账留底；导回的 CSV 按行追加为新记录。</span><div class="trips-tools"><button id="trips-export">↓ 导出</button><button id="trips-import">↑ 导入</button><button class="trips-primary" id="trips-add">＋ 记录出差</button></div></div>'
+      +'<div class="trips-table-wrap"><table class="trips-table"><thead><tr><th>序号</th>'+TRIP_COLUMNS.map(label=>'<th>'+label+'</th>').join('')+'</tr></thead><tbody>'+bodyHTML+'</tbody></table></div>'
+      +'<div class="trips-foot"><span class="trips-total">共 '+total+' 条出差记录'+(total?'　当前显示第 '+(start+1)+'–'+Math.min(start+pageSize,total)+' 条':'')+'</span><div class="trips-pager"><label class="trips-size">每页 <select id="trips-page-size">'+TRIP_PAGE_SIZES.map(n=>'<option value="'+n+'"'+(n===pageSize?' selected':'')+'>'+n+'</option>').join('')+'</select> 条</label><span class="trips-pageinfo">第 '+page+' / '+pageCount+' 页</span><button class="trips-pg" data-trips-page="prev"'+(page<=1?' disabled':'')+'>上一页</button><button class="trips-pg" data-trips-page="next"'+(page>=pageCount?' disabled':'')+'>下一页</button></div></div></section>';
+    root.querySelector('#trips-page-size').onchange=event=>{const n=Number(event.target.value);pageSize=TRIP_PAGE_SIZES.includes(n)?n:20;localStorage.setItem('wb_trip_page_size',String(pageSize));page=1;paint();};
+    root.querySelectorAll('[data-trips-page]').forEach(button=>button.onclick=()=>{if(button.disabled)return;page+=button.dataset.tripsPage==='next'?1:-1;paint();});
     root.querySelector('#trips-add').onclick=()=>openTripEditor(null,load);
-    root.querySelector('#trips-export').onclick=()=>saveBlob(new Blob([tripCsv(rows)],{type:'text/csv;charset=utf-8'}),'出差记录-'+month+'.csv');
+    root.querySelector('#trips-export').onclick=()=>saveBlob(new Blob([tripCsv(rows)],{type:'text/csv;charset=utf-8'}),'出差记录-'+ymd(new Date())+'.csv');
     root.querySelector('#trips-import').onclick=()=>openTripImport(load);
     root.querySelectorAll('[data-action]').forEach(button=>button.onclick=async()=>{
-      const row=rows.find(row=>String(row.id)===button.closest('tr').dataset.tripId);if(!row)return;
+      const row=visible.find(row=>String(row.id)===button.closest('tr').dataset.tripId);if(!row)return;
       if(button.dataset.action==='edit')return openTripEditor(row,load);
       if(button.dataset.action==='detail')return showTripDetails(row);
       if(button.dataset.action==='copy')return copyTrip(row);

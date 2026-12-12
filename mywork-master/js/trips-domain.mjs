@@ -11,8 +11,9 @@ export function tripView(row) {
   const total = row.total_amount == null || row.total_amount === '' ? null : Number(row.total_amount);
   return {...row, driving, km, mileageFee:Math.round(km * 100)/100, total};
 }
+/* month 传空串 = 全部（出差次数少，页面默认全量展示，不再按月切） */
 export function tripMonthRows(rows,month) {
-  return rows.filter(row=>!row.deleted_at && String(row.start_date || '').startsWith(month))
+  return rows.filter(row=>!row.deleted_at && (!month || String(row.start_date || '').startsWith(month)))
     .sort((a,b)=>String(b.start_date).localeCompare(String(a.start_date)) || Number(b.id)-Number(a.id));
 }
 export function tripSummary(rows) {
