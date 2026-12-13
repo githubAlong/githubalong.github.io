@@ -215,6 +215,9 @@ export async function renderClassRecords(root) {
         .cr-ov-fee{display:flex;justify-content:space-between;align-items:center;gap:5px;border-top:1px solid #46628f;padding-top:8px;font-size:12px;flex-wrap:wrap}
         .cr-ov-fee strong{font-size:16px;color:#fff}
         .cr-plan-entry{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line,#e5e6eb)}
+        .cr-plan-field-wide{grid-column:1/-1}
+        .cr-plan-entry-text{flex:1 1 215px;min-width:0;overflow-wrap:anywhere}
+        .cr-plan-remark{margin:3px 0 0;color:var(--text-2,#4e5969);white-space:pre-wrap}
         .cr-plan-note{padding:9px 12px;border-radius:8px;background:var(--surface-2,#f2f6fa);color:var(--text-2,#4e5969);margin:12px 0}
         .cr-plan-review{display:flex;align-items:center;gap:8px;margin:12px 0}
         .cr-plan-review[hidden]{display:none}
@@ -292,7 +295,7 @@ export async function renderClassRecords(root) {
         .sheet-mask.cr-record-drawer-mask .sheet-body{flex:1;min-height:0;padding:0;overflow:auto}
         .cr-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
         .cr-field{min-width:0}.cr-field label{display:block;font-size:13px;color:var(--text-2,#4e5969);margin-bottom:6px}
-        .cr-field input,.cr-field select,.cr-field textarea{width:100%;min-height:40px;border:1px solid var(--line,#e5e6eb);border-radius:9px;padding:9px 11px;background:var(--card,#fff);color:var(--text,#1d2129);font:inherit}
+        .cr-field input,.cr-field select,.cr-field textarea{box-sizing:border-box;width:100%;min-height:40px;border:1px solid var(--line,#e5e6eb);border-radius:9px;padding:9px 11px;background:var(--card,#fff);color:var(--text,#1d2129);font:inherit}
         .cr-field textarea{min-height:96px;resize:vertical}.cr-required{color:var(--red,#f53f3f)}
         .cr-viewer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line,#e5e6eb);border:1px solid var(--line,#e5e6eb);border-radius:11px;overflow:hidden}
         .cr-viewer-item{display:flex;flex-direction:column;gap:5px;min-width:0;padding:11px 13px;background:var(--card,#fff)}
@@ -529,7 +532,15 @@ export async function renderClassRecords(root) {
       <div class="cr-form-grid">
         <div class="cr-field"><label for="cr-plan-start">开始日期</label><input id="cr-plan-start" type="date" value="${ymd(new Date())}"></div>
         <div class="cr-field"><label for="cr-plan-end">结束日期</label><input id="cr-plan-end" type="date" value="${ymd(new Date())}"></div>
-        <div class="cr-field"><label for="cr-plan-reason">停课原因</label><select id="cr-plan-reason"><option>学校放假</option><option>月假</option><option>公假</option><option>其他停课</option></select></div>
+        <div class="cr-field cr-plan-field-wide">
+          <label for="cr-plan-reason">停课原因</label>
+          <input id="cr-plan-reason" list="cr-plan-reasons" value="学校放假" placeholder="输入或选择停课原因" required>
+          <datalist id="cr-plan-reasons"><option value="学校放假"></option><option value="月假"></option><option value="公假"></option><option value="其他停课"></option></datalist>
+        </div>
+        <div class="cr-field cr-plan-field-wide">
+          <label for="cr-plan-remark">备注（选填）</label>
+          <textarea id="cr-plan-remark" rows="2" placeholder="补充停课说明"></textarea>
+        </div>
       </div>
       <p class="cr-plan-note" id="cr-plan-impact" aria-live="polite"></p>
       <label class="cr-plan-review" id="cr-plan-review" hidden><input type="checkbox" id="cr-plan-withdraw">同时撤销这段日期内的自动登记</label>
@@ -555,10 +566,14 @@ export async function renderClassRecords(root) {
     };
     const paintPlans = () => {
       const list = find('#cr-plan-list');
-      list.innerHTML = plans.map((plan) => '<div class="cr-plan-entry"><span>'
-        + esc(plan.reason + ' · ' + plan.start + (plan.end === plan.start ? '' : ' 至 ' + plan.end)
-          + (plan.withdraw ? ' · 已撤销自动登记' : ''))
-        + '</span><button class="cr-btn" type="button" data-cancel-plan="' + esc(plan.id) + '">取消安排</button></div>').join('')
+      list.innerHTML = plans.map((plan) => {
+        const summary = plan.reason + ' · ' + plan.start + (plan.end === plan.start ? '' : ' 至 ' + plan.end)
+          + (plan.withdraw ? ' · 已撤销自动登记' : '');
+        const remark = String(plan.remark ?? '').trim();
+        return '<div class="cr-plan-entry"><div class="cr-plan-entry-text"><span>' + esc(summary) + '</span>'
+          + (remark ? '<p class="cr-plan-remark">备注：' + esc(remark) + '</p>' : '')
+          + '</div><button class="cr-btn" type="button" data-cancel-plan="' + esc(plan.id) + '">取消安排</button></div>';
+      }).join('')
         || '<p class="cr-plan-note">暂无停课安排。</p>';
       list.querySelectorAll('[data-cancel-plan]').forEach((button) => saving(button, async () => {
         await savePlans((current) => current.filter((plan) => plan.id !== button.dataset.cancelPlan));
@@ -571,9 +586,17 @@ export async function renderClassRecords(root) {
     find('#cr-plan-close').onclick = () => sh.close();
     saving(find('#cr-plan-save'), async () => {
       if (!valid()) throw new Error('请选择有效的停课日期');
+      const reasonInput = find('#cr-plan-reason');
+      const reason = reasonInput.value.trim();
+      if (!reason) {
+        reasonInput.focus();
+        throw new Error('请输入停课原因');
+      }
       const plan = {
         id: globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2),
-        start: start.value, end: end.value, reason: find('#cr-plan-reason').value, withdraw: withdraw.checked,
+        start: start.value, end: end.value, reason,
+        remark: find('#cr-plan-remark').value.trim(),
+        withdraw: withdraw.checked,
       };
       await savePlans((current) => [...current, plan]);
       sh.close();
