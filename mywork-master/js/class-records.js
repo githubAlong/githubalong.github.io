@@ -46,6 +46,7 @@ const CUSTOM_TYPE_DEFAULTS = { amount: 0, status: '已支付' };
    也不会被新表单写入；空值/假期/考试统一走「已支付」表达「结清」语义。 */
 const PAY_OPTIONS = ['学校支付', '待支付', '已支付', '未支付'];
 const GRADE_OPTIONS = ['高一', '高二', '高三'];
+const DEFAULT_PAGE_SIZE = 20;
 const money = (v) => v === '' || v == null ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const parseMonth = (value) => {
   const m = String(value || '').match(/(20\d{2})[-/.年](\d{1,2})(?:[-/.月]|日)?/);
@@ -171,7 +172,7 @@ export async function renderClassRecords(root) {
   let rows = [];
   let month = currentMonthKey();
   let page = 1;
-  let pageSize = 10;
+  let pageSize = DEFAULT_PAGE_SIZE;
   let plans = [];
   let enrollment;
 
@@ -280,7 +281,7 @@ export async function renderClassRecords(root) {
         .cr-pagination select,.cr-page-btn{height:32px;padding:0 9px;border:1px solid var(--line,#e5e6eb);border-radius:8px;background:var(--card,#fff);color:var(--text-2,#4e5969);font:inherit;font-size:12px}
         .cr-page-btn{min-width:32px;cursor:pointer}
         .cr-page-btn:disabled{opacity:.4;cursor:not-allowed}
-        .cr-page-number{display:inline-grid;min-width:28px;height:28px;place-items:center;border-radius:7px;background:var(--primary,#4f46e5);color:#fff;font-weight:700}
+        .cr-page-number{display:inline-grid;min-height:28px;padding:0 8px;place-items:center;border-radius:7px;background:var(--primary,#4f46e5);color:#fff;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
         .cr-editor{padding:18px 22px 22px}
         .cr-form-foot{display:flex;justify-content:flex-end;gap:10px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line,#e5e6eb)}
         .cr-form-foot .cr-btn{min-width:112px}
@@ -352,6 +353,7 @@ export async function renderClassRecords(root) {
             <input id="cr-search" type="search" aria-label="搜索上课记录" placeholder="搜索学科、班级或老师">
             <button class="cr-search-clear" id="cr-search-clear" type="button" aria-label="清空搜索" hidden>×</button>
           </div>
+          <select id="cr-filter-date" aria-label="按上课日期筛选"><option value="">全部日期</option></select>
           <select id="cr-filter-subject" aria-label="按学科筛选"><option value="">全部学科</option></select>
           <select id="cr-filter-grade" aria-label="按年级筛选"><option value="">全部年级</option></select>
           <select id="cr-filter-class" aria-label="按班级筛选"><option value="">全部班级</option></select>
@@ -370,9 +372,9 @@ export async function renderClassRecords(root) {
         <div class="cr-pagination">
           <span id="cr-page-info">共 0 条记录</span>
           <div class="cr-pagination-tools">
-            <select id="cr-page-size" aria-label="每页显示条数"><option value="10">10 条/页</option><option value="20">20 条/页</option><option value="50">50 条/页</option></select>
+            <select id="cr-page-size" aria-label="每页显示条数"><option value="10">10 条/页</option><option value="${DEFAULT_PAGE_SIZE}" selected>${DEFAULT_PAGE_SIZE} 条/页</option><option value="50">50 条/页</option></select>
             <button class="cr-page-btn" id="cr-page-prev" type="button" aria-label="上一页">‹</button>
-            <span class="cr-page-number" id="cr-page-number">1</span>
+            <span class="cr-page-number" id="cr-page-number" aria-live="polite">第 0 / 0 页</span>
             <button class="cr-page-btn" id="cr-page-next" type="button" aria-label="下一页">›</button>
           </div>
         </div>
@@ -603,6 +605,9 @@ export async function renderClassRecords(root) {
     };
     const distinct = (values) => [...new Set(values.filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true }));
+    const dates = [...new Set(monthRows.map((row) => splitClassTime(row.class_time).date).filter(Boolean))]
+      .sort((a, b) => b.localeCompare(a));
+    updateOptions('#cr-filter-date', '全部日期', dates);
     updateOptions('#cr-filter-subject', '全部学科', distinct([...actual.map(subjectGroup), '信息技术', '特色课']));
     const grades = distinct(actual.map(rowGrade));
     updateOptions('#cr-filter-grade', '全部年级', [...GRADE_OPTIONS.filter(g => grades.includes(g)),
@@ -611,12 +616,14 @@ export async function renderClassRecords(root) {
     const gradeRows = grade ? actual.filter(row => rowGrade(row) === grade) : actual;
     updateOptions('#cr-filter-class', '全部班级', distinct(gradeRows.map(rowClass)));
 
+    const date = q('#cr-filter-date').value;
     const subject = q('#cr-filter-subject').value;
     const className = q('#cr-filter-class').value;
     const type = q('#cr-filter-type').value;
     const keyword = search.value.trim().toLowerCase();
     clearSearch.hidden = !search.value;
     const filtered = monthRows.filter((r) => {
+      if (date && splitClassTime(r.class_time).date !== date) return false;
       if (subject && subjectGroup(r) !== subject) return false;
       if (grade && rowGrade(r) !== grade) return false;
       if (className && rowClass(r) !== className) return false;
@@ -637,12 +644,12 @@ export async function renderClassRecords(root) {
       + subjectNames.map((name) => '<button type="button" class="cr-ov-cell" data-ov-subject="' + esc(name)
         + '" aria-pressed="' + (subject === name) + '">' + card(name, normal.filter((row) => subjectGroup(row) === name)) + '</button>').join('');
 
-    const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-    page = Math.min(page, pageCount);
+    const pageCount = Math.ceil(filtered.length / pageSize);
+    page = Math.max(1, Math.min(page, pageCount));
     const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
     q('#cr-record-count').textContent = '共 ' + filtered.length + ' 条记录';
     q('#cr-page-info').textContent = filtered.length ? monthLabel(month) + '共 ' + filtered.length + ' 条记录' : '暂无记录';
-    q('#cr-page-number').textContent = page;
+    q('#cr-page-number').textContent = '第 ' + (pageCount ? page : 0) + ' / ' + pageCount + ' 页';
     q('#cr-page-prev').disabled = page <= 1;
     q('#cr-page-next').disabled = page >= pageCount;
 
@@ -909,7 +916,7 @@ export async function renderClassRecords(root) {
   };
   q('#cr-month-input').onchange = (e) => setMonth(e.target.value);
   quick.onchange = () => { if (quick.value) setMonth(quick.value); };
-  const filterSelectors = ['#cr-filter-subject', '#cr-filter-grade', '#cr-filter-class', '#cr-filter-type'];
+  const filterSelectors = ['#cr-filter-date', '#cr-filter-subject', '#cr-filter-grade', '#cr-filter-class', '#cr-filter-type'];
   filterSelectors.forEach((selector) => { q(selector).onchange = () => { page = 1; paint(); }; });
   search.oninput = () => { page = 1; paint(); };
   clearSearch.onclick = () => {
@@ -930,7 +937,7 @@ export async function renderClassRecords(root) {
     [...q('#cr-ov-cards').querySelectorAll('[data-ov-subject]')]
       .find((button) => button.dataset.ovSubject === name)?.focus();
   };
-  q('#cr-page-size').onchange = () => { pageSize = Number(q('#cr-page-size').value) || 10; page = 1; paint(); };
+  q('#cr-page-size').onchange = () => { pageSize = Number(q('#cr-page-size').value) || DEFAULT_PAGE_SIZE; page = 1; paint(); };
   q('#cr-page-prev').onclick = () => { page = Math.max(1, page - 1); paint(); };
   q('#cr-page-next').onclick = () => { page += 1; paint(); };
   q('#cr-auto-toggle').checked = autoOn();
