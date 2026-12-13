@@ -93,13 +93,11 @@
   (function () {
     if (!('serviceWorker' in navigator)) return;
     var hadController = !!navigator.serviceWorker.controller;
-    var reloadKey = 'wb_sw_controller_reloaded';
+    var reloading = false;
+    // 防止同一次接管重复刷新。下一次发布仍可刷新已经打开的标签页。
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (!hadController) return;
-      try {
-        if (sessionStorage.getItem(reloadKey) === '1') return;
-        sessionStorage.setItem(reloadKey, '1');
-      } catch (e) { return; }
+      if (!hadController || reloading || !navigator.serviceWorker.controller) return;
+      reloading = true;
       location.reload();
     });
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
