@@ -29,6 +29,15 @@ const TYPE_DEFAULTS = {
   考试: { amount: 0, status: '已支付' }, exam: { amount: 0, status: '已支付' },
   其他: { amount: 0, status: '已支付' }, other: { amount: 0, status: '已支付' },
 };
+/* 按学科定价：自动登记时按课表里的学科取单价，没配的学科沿用「正常上课」的默认价。
+   信息技术 30 元/节，特色课 50 元/节。 */
+const SUBJECT_FEE = { 信息技术: 30, 特色课: 50 };
+const feeForSubject = (subject) => {
+  const name = normalizeLessonSubject(subject);
+  return Object.hasOwn(SUBJECT_FEE, name) ? SUBJECT_FEE[name] : TYPE_DEFAULTS['正常上课'].amount;
+};
+/* 按课表自动登记时，上课人默认填本人 */
+const DEFAULT_TEACHER = '邹龙';
 /* 表单和筛选统一显示中文。写入时，四种历史类型沿用数据库原有的值。 */
 const normalizeTypeKey = (value) => {
   const type = String(value || '').trim();
@@ -493,9 +502,9 @@ export async function renderClassRecords(root) {
         try {
           await api.post('/class_records', {
             class_type: classTypeForStorage('正常上课'), subject: rowSubject(course) || null,
-            class_name: cls, grade, teacher: null,
+            class_name: cls, grade, teacher: DEFAULT_TEACHER,
             class_time: date + (periodNo ? ' 第' + periodNo + '节' : ''), related_person: null,
-            amount: TYPE_DEFAULTS['正常上课'].amount, pay_time: null, pay_status: TYPE_DEFAULTS['正常上课'].status,
+            amount: feeForSubject(course.subject), pay_time: null, pay_status: TYPE_DEFAULTS['正常上课'].status,
             remark: '自动登记', class_month: parseMonth(date),
           });
           exists.add(key);
@@ -755,7 +764,7 @@ export async function renderClassRecords(root) {
         <div class="cr-field"><label>节次</label><input id="cr-period" list="cr-period-options" value="${esc(initialTime.period)}" placeholder="选择课表节次或手动输入"><datalist id="cr-period-options"></datalist></div>
         <div class="cr-field"><label>学科</label><input id="cr-subject" value="${esc(normalizeLessonSubject(row?.subject))}" placeholder="例如：信息技术、语文"></div>
         <div class="cr-field"><label>上课类型</label><input id="cr-type" list="cr-type-options" value="${esc(initialType)}" placeholder="选择预设或手动输入"><datalist id="cr-type-options">${TYPES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</datalist></div>
-        <div class="cr-field"><label>上课人</label><input id="cr-teacher" value="${esc(row?.teacher || initialPeople.original_teacher || '')}" placeholder="填写实际授课老师"></div>
+        <div class="cr-field"><label>上课人</label><input id="cr-teacher" value="${esc(row?.teacher || initialPeople.original_teacher || (editing ? '' : DEFAULT_TEACHER))}" placeholder="填写实际授课老师"></div>
         <div class="cr-field"><label>代课人</label><input id="cr-substitute-person" value="${esc(initialPeople.substitute_person)}" placeholder="填写代课老师"></div>
         <div class="cr-field"><label>课时费（元）</label><input id="cr-money" type="number" min="0" step="0.01" value="${row?.amount ?? ''}" placeholder="请输入金额"></div>
         <div class="cr-field"><label>支付状态</label><input id="cr-status" list="cr-status-options" value="${esc(row?.pay_status || '')}" placeholder="选择或手动输入支付状态"><datalist id="cr-status-options">${PAY_OPTIONS.map((s) => '<option value="' + s + '"></option>').join('')}</datalist></div>
@@ -786,6 +795,20 @@ export async function renderClassRecords(root) {
     };
     type.addEventListener('input', applyTypeDefaults);
     if (!editing || (row.amount == null && !row.pay_status)) applyTypeDefaults();
+
+    /* 学科也带价：新建「正常上课」时按学科取单价（信息技术 30 / 特色课 50）。
+       用户手改过金额就不再动它。 */
+    const subjectInput = form.querySelector('#cr-subject');
+    const applySubjectFee = () => {
+      if (moneyInput.dataset.touched === '1') return;
+      if (normalizeTypeKey(type.value) !== '正常上课') return;
+      const name = normalizeLessonSubject(subjectInput.value);
+      if (!name) return;
+      moneyInput.value = String(feeForSubject(name));
+    };
+    subjectInput.addEventListener('input', applySubjectFee);
+    moneyInput.addEventListener('input', () => { moneyInput.dataset.touched = '1'; });
+    if (!editing) applySubjectFee();
 
     /* 上课班级：候选来自课表（/courses）与班级名单（/rosters），两者合并去重。
        年级框一起带上 —— 选完班级顺手把上课年级补上，不用再选一遍。
