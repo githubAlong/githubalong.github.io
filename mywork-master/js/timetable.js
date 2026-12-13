@@ -545,7 +545,7 @@ export async function renderTimetable(box) {
       '<div class="field"><label class="field-label" for="tt-sp-end">结束日期</label>' +
         '<input class="input" id="tt-sp-end" type="date" value="' + esc(item?.end || ymd(new Date())) + '"></div>' +
       '<div class="field is-full"><label class="field-label" for="tt-sp-reason">停课原因</label>' +
-        '<input class="input" id="tt-sp-reason" list="tt-sp-reasons" value="' + esc(item?.reason || '') + '" placeholder="输入或选择停课原因">' +
+        '<input class="input" id="tt-sp-reason" list="tt-sp-reasons" value="' + esc(item?.reason || '学校放假') + '" placeholder="输入或选择停课原因">' +
         '<datalist id="tt-sp-reasons"><option value="学校放假"></option><option value="月假"></option><option value="公假"></option><option value="学校运动会"></option><option value="其他停课"></option></datalist></div>' +
       '<div class="field is-full"><label class="field-label" for="tt-sp-remark">备注（选填）</label>' +
         '<input class="input" id="tt-sp-remark" value="' + esc(item?.remark || '') + '" placeholder="如：周五停课一天，下周一恢复上课"></div>' +
