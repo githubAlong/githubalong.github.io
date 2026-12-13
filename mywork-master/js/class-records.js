@@ -474,6 +474,22 @@ export async function renderClassRecords(root) {
     const today = ymd(now);
     const exists = new Set(rows.map(rowKeys));
     const ignored = ignoreKeys();
+    /* 手动登记优先：只要这一天这一班的这一节已经有记录（不管是手动加的、
+       还是别的入口加的），自动登记就跳过，绝不重复补。
+       手动记录可能没写节次、班级也可能只写「1班」，所以两种写法都收进来。 */
+    const slotKey = (date, cls, period) => [date, String(cls || '').replace(/\s+/g, ''), String(period || '').replace(/\D/g, '')].join('|');
+    const takenSlots = new Set();
+    const takenDays = new Set();
+    rows.forEach((row) => {
+      const time = splitClassTime(row.class_time);
+      if (!time.date) return;
+      const name = String(rowClass(row) || row.class_name || '').trim();
+      if (!name) return;
+      [name, name.replace(/^高[一二三]/, '')].forEach((variant) => {
+        if (time.period) takenSlots.add(slotKey(time.date, variant, time.period));
+        else takenDays.add(slotKey(time.date, variant, ''));
+      });
+    });
     let added = 0;
     let failed = 0;
     for (let day = new Date(now.getFullYear(), now.getMonth(), 1); day <= now; day.setDate(day.getDate() + 1)) {
@@ -498,6 +514,12 @@ export async function renderClassRecords(root) {
         const key = autoKey(date, cls, course.subject, periodNo);
         const legacy = autoKey(date, cls, course.subject);
         const oldKey = autoKey(date, cls.replace(/^高[一二三]/, ''), course.subject);
+        const nameVariants = [cls, cls.replace(/^高[一二三]/, '')];
+        /* 这一节已经有人记过（手动优先）→ 不补 */
+        const busy = periodNo
+          ? nameVariants.some((name) => takenSlots.has(slotKey(date, name, periodNo)))
+          : nameVariants.some((name) => takenDays.has(slotKey(date, name, '')));
+        if (busy) continue;
         if (exists.has(key) || exists.has(legacy) || ignored.has(key) || ignored.has(legacy) || ignored.has(oldKey)) continue;
         try {
           await api.post('/class_records', {
@@ -526,6 +548,27 @@ export async function renderClassRecords(root) {
   const autoEnroll = () => {
     if (!enrollment) enrollment = lockAuto(performEnrollment).finally(() => { enrollment = null; });
     return enrollment;
+  };
+  /* 一次性补齐：早先「按课表自动登记」没写上课人，把这些空的上课人补成本人。
+     只动「备注是自动登记、上课人为空」的记录，代课 / 换课这类手动记录不碰。
+     本机标记只跑一次；有失败就不打标记，下次进来再试。 */
+  const TEACHER_FIXED_KEY = 'wb_cr_teacher_fixed_v1';
+  const backfillTeacher = async () => {
+    if (localStorage.getItem(TEACHER_FIXED_KEY) === '1') return 0;
+    const list = rows.filter((row) => !String(row.teacher || '').trim()
+      && String(row.remark || '').includes('自动登记'));
+    let fixed = 0;
+    let allOk = true;
+    for (const row of list) {
+      try {
+        await api.patch('/class_records/' + row.id, { teacher: DEFAULT_TEACHER });
+        fixed += 1;
+      } catch {
+        allOk = false;
+      }
+    }
+    if (allOk) localStorage.setItem(TEACHER_FIXED_KEY, '1');
+    return fixed;
   };
   const savePlans = (update) => lockAuto(async () => {
     const latest = readPlans(await api.get('/me'));
@@ -1001,7 +1044,14 @@ export async function renderClassRecords(root) {
   q('#cr-suspensions').onclick = openSuspensions;
   const me = await api.get('/me').catch(() => null);
   plans = readPlans(me);
-  if (await load() && me) await autoEnroll().catch(() => {});
+  if (await load() && me) {
+    await autoEnroll().catch(() => {});
+    const fixed = await backfillTeacher().catch(() => 0);
+    if (fixed) {
+      await load();
+      toast('已把 ' + fixed + ' 条自动登记记录的上课人补成' + DEFAULT_TEACHER);
+    }
+  }
 }
 
 
