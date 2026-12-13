@@ -168,7 +168,7 @@ function calculateLegacyDailySummary({
       seatExpected: registeredSeat.length,
       classes: taught,
       listens: listenedFromSeat + listenedFromClass,
-      research: researchCount ? '已到' : '—',
+      research: researchCount ? '已到' : '',
       leaveDays,
       overall,
       note: teacher.remark || teacher.note || '',
@@ -945,7 +945,7 @@ export function buildAttendanceExportGrid({
   const periodLabel = value => Number(value) === 0 ? '全天' : '第' + Number(value) + '节';
   const rangeText = value => {
     const range = typeof resolvePeriodRange === 'function' ? resolvePeriodRange(Number(value)) : [];
-    return Array.isArray(range) && range.filter(Boolean).length ? range.filter(Boolean).join('—') : '—';
+    return Array.isArray(range) && range.filter(Boolean).length ? range.filter(Boolean).join('—') : '';
   };
   /* 全天导出要同时算「全天登记」（__teacherGrid['0']）和第 1~9 节的分节登记：
      页面在全天模式下读的是 '0'，只遍历 1~9 会让导出全是「未登记」。 */

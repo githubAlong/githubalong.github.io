@@ -364,7 +364,7 @@ export async function renderTimetable(box) {
           '<div class="tt-focus-empty">今天停课：' + esc(restToday.reason) + '</div>' +
           '<div class="tt-focus-meta">' + esc(restToday.remark || '按学校安排，今天不上课；有补课可以手动补录。') + '</div>' +
         '</div><div class="tt-focus-aside"><div class="tt-focus-date">' + esc(formatDate(now) + ' ' + weekday) + '</div>' +
-          '<div class="tt-focus-countdown-label">今日课程安排</div><div class="tt-focus-countdown">—</div>' +
+          '<div class="tt-focus-countdown-label">今日课程安排</div><div class="tt-focus-countdown"></div>' +
         '</div></div>';
     }
     let mode = 'free';
@@ -400,7 +400,7 @@ export async function renderTimetable(box) {
       label = '距离上课还有';
     }
 
-    const countdown = target ? countdownText(target.getTime() - now.getTime()) : '—';
+    const countdown = target ? countdownText(target.getTime() - now.getTime()) : '';
     const lesson = info.current || info.next;
     const remaining = info.todayCourses.filter((item) => item.end > info.now).length;
     if (!lesson && info.todayCourses.length) {
@@ -517,7 +517,7 @@ export async function renderTimetable(box) {
       return '<tr>' +
         '<td class="tt-sp-date">' + esc(suspensionRangeText(item)) + '</td>' +
         '<td class="tt-sp-reason">' + esc(item.reason) + '</td>' +
-        '<td class="tt-sp-remark' + (remark ? '' : ' is-empty') + '">' + esc(remark || '—') + '</td>' +
+        '<td class="tt-sp-remark' + (remark ? '' : ' is-empty') + '">' + esc(remark || '') + '</td>' +
         '<td class="tt-sp-state"><span class="tt-sp-chip ' + st.cls + '">' + st.text + '</span></td>' +
         '<td class="tt-sp-acts">' +
           '<button class="tt-link" type="button" data-susp-goto="' + esc(item.id) + '">定位课表</button>' +

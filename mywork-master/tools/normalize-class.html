@@ -145,7 +145,7 @@ function planRow(table, row) {
     const g1 = normGrade(g0) || inferGrade(c0);
     const c1 = normClass(c0, g1);
     if (g1 === g0 && c1 === c0) return null;
-    return { patch: { grade: g1, class_name: c1 }, from: `${g0 || '—'} / ${c0 || '—'}`, to: `${g1 || '—'} / ${c1 || '—'}` };
+    return { patch: { grade: g1, class_name: c1 }, from: `${g0 || ''} / ${c0 || ''}`, to: `${g1 || ''} / ${c1 || ''}` };
   }
   if (STORE.includes(table)) {
     const c0 = String(row.class_name ?? '').trim();

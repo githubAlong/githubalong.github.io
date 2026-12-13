@@ -989,7 +989,7 @@ function renderHome() {
           </div>
           <div class="quote-en"><span class="qt" id="q-en">${esc(d.quote.en)}</span></div>
           <div class="quote-zh" id="q-zh">${esc(d.quote.zh)}</div>
-          <div class="quote-author" id="q-author">— ${esc(d.quote.author||'')}</div>
+          <div class="quote-author" id="q-author">${d.quote.author ? '— ' + esc(d.quote.author) : ''}</div>
           <button class="speak-btn" id="speak-btn" title="朗读英文" aria-label="朗读英文">${icon('speak',15)}</button>
         </div>
       </section>
@@ -2190,7 +2190,7 @@ function bindHome() {
       if (!r || !r.en) return toast('没拿到新句子，稍后再试', 'warn');
       const en = q('#q-en'); if (en) en.textContent = r.en;
       const zh = q('#q-zh'); if (zh) zh.textContent = r.zh || '';
-      const au = q('#q-author'); if (au) au.textContent = '— ' + (r.author || '');
+      const au = q('#q-author'); if (au) au.textContent = r.author ? '— ' + r.author : '';
       homeData.quote = r;
       nextQuoteBtn.blur();
     } catch (e) {

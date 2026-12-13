@@ -4120,7 +4120,7 @@ function attAggregate(grade, year, roster, tabs, detailOf) {
   const tempAgg = (rows) => {
     const temps = rows.filter((r) => r.temp);
     if (!temps.length) return null;
-    const agg = emptyPerson(`临时老师（${temps.length} 人）`, '—', 1);
+    const agg = emptyPerson(`临时老师（${temps.length} 人）`, '', 1);
     for (const r of temps) {
       for (const k of ['classes', 'research', 'days', 'leaves', 'absent', 'sick', 'personal', 'unknown', 'am', 'pm', 'full']) agg[k] += r[k];
       agg.hours += r.hours;

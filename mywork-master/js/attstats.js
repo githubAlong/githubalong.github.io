@@ -154,7 +154,7 @@ export async function statsSheet(grade, container = null) {
       <td>${r.hours ? String(Math.round(r.hours * 10) / 10) : ''}</td>
     </tr>`).join('');
     const aggTr = agg ? `<tr class="stt-agg">
-      <td class="bold">${esc(agg.name)}</td><td>—</td>
+      <td class="bold">${esc(agg.name)}</td><td></td>
       <td>${agg.classes}</td><td>${agg.research}</td><td>${agg.days || ''}</td><td>${agg.leaves}</td><td>${agg.absent}</td>
       <td>${agg.sick}</td><td>${agg.personal}</td><td>${agg.unknown}</td>
       <td>${agg.am}</td><td>${agg.pm}</td><td>${agg.full}</td>
@@ -186,7 +186,7 @@ export async function statsSheet(grade, container = null) {
       [`${grade} 教师考勤统计 · ${range}`],
       COLS.map(([h]) => h),
       ...rows.map((r) => COLS.map(([, k]) => (k === 'hours' ? (r.hours ? Math.round(r.hours * 10) / 10 : '') : r[k] ?? ''))),
-      ...(agg ? [COLS.map(([, k]) => (k === 'name' ? agg.name : k === 'subject' ? '—' : k === 'hours' ? Math.round(agg.hours * 10) / 10 : agg[k]))] : []),
+      ...(agg ? [COLS.map(([, k]) => (k === 'name' ? agg.name : k === 'subject' ? '' : k === 'hours' ? Math.round(agg.hours * 10) / 10 : agg[k]))] : []),
     ];
     const blob = makeXlsx({ title: `${grade}考勤统计${range}`, grid });
     saveBlob(blob, `${grade}考勤统计-${range}.xlsx`);

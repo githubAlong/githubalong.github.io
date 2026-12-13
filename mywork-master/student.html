@@ -723,7 +723,7 @@ function paintCheckin() {
     <div class="row" style="align-items:center;gap:8px">
       <div style="flex:1"><div class="bold" style="font-size:17px">${esc(clsName(s0.grade, s0.class_name))}</div>
         <div class="tiny muted">${s0.period_no ? '第 ' + s0.period_no + ' 节 · ' : ''}${esc(s0.subject || '')} · 应到 ${s0.expect} 人</div></div>
-      <span class="chip blue" id="cnt">—</span>
+      <span class="chip blue" id="cnt"></span>
     </div>
     ${me ? `<div class="ck-me">你是 <b>${esc(me.name || me.stu_no)}</b> <button class="btn ghost sm" id="swho" style="margin-left:auto">不是我</button></div>` : ''}
     <div id="who" class="${me ? 'hidden' : ''}" style="margin-top:14px">

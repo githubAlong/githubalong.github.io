@@ -394,7 +394,7 @@ export function mountExamCountdown(container, { policy } = {}) {
   function render() {
     const current = countdown || confirmed || draft();
     const remaining = countdown ? countdown.remaining : current.seconds;
-    const time = remaining === undefined ? '—' : format(remaining);
+    const time = remaining === undefined ? '' : format(remaining);
     const subject = current.subject || '剩余时间';
     const state = countdown?.state || 'ready';
     const statusText = { ready: '准备就绪', running: '倒计时中', paused: '已暂停', done: '考试结束' }[state];

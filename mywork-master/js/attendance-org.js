@@ -145,7 +145,7 @@ export async function renderAttendanceOrg(root) {
   const CN_GRADE = ['一', '二', '三', '四', '五', '六'];
   function gradeLabel(v) {
     const s = String(v ?? '').trim();
-    if (!s) return '—';
+    if (!s) return '';
     const hit = /^(高|初)([一二三四五六])$/.exec(s);
     if (hit) return `${hit[1]}${hit[2]}年级`;
     const num = /^([1-6])$/.exec(s);
@@ -228,7 +228,7 @@ export async function renderAttendanceOrg(root) {
   /* 部门行里的年级标签：最多平铺 4 个，多的折成「+N」，别让一个部门把行撑到两屏 */
   function gradeTags(grades) {
     const list = (grades || []).map((g) => gradeLabel(g.name));
-    if (!list.length) return '<span class="org-dash">—</span>';
+    if (!list.length) return '<span class="org-dash"></span>';
     const shown = list.slice(0, 4).map((g) => `<span class="org-tag">${esc(g)}</span>`).join('');
     const rest = list.length - 4;
     return `<span class="org-tags">${shown}${rest > 0 ? `<span class="org-tag more">+${rest}</span>` : ''}</span>`;
@@ -358,11 +358,11 @@ export async function renderAttendanceOrg(root) {
       return `<tr>
         <td class="c-no"><span class="org-no">${start + i + 1}</span></td>
         <td class="org-name">${esc(t.name || '')}</td>
-        <td>${esc(t.department || '—')}</td>
+        <td>${esc(t.department || '')}</td>
         <td>${esc(gradeLabel(t.grade))}</td>
-        <td>${t.subject ? `<span class="org-subj" data-c="${esc(t.subject)}">${esc(t.subject)}</span>` : '<span class="org-dash">—</span>'}</td>
+        <td>${t.subject ? `<span class="org-subj" data-c="${esc(t.subject)}">${esc(t.subject)}</span>` : '<span class="org-dash"></span>'}</td>
         <td><span class="org-status ${st}">${esc(status)}</span></td>
-        <td class="org-remark">${esc(t.remark || '—')}</td>
+        <td class="org-remark">${esc(t.remark || '')}</td>
         <td class="c-ops">
           <button class="org-link" data-act="teacher-edit" data-id="${esc(t.id)}">编辑</button>
           <button class="org-link danger" data-act="teacher-del" data-id="${esc(t.id)}">删除</button>

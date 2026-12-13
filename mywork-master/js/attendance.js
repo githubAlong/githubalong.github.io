@@ -121,13 +121,13 @@ function periodOptions(cur, { allowEmpty = true } = {}) {
 }
 /* 节次 chip（点开才能改，不用进编辑弹层） */
 function periodChip(t) {
-  return `<button class="ap-chip" id="att-edit-period" title="点这里改节次">第 ${esc(t.periods || '—')} 节</button>`;
+  return `<button class="ap-chip" id="att-edit-period" title="点这里改节次">${t.periods ? '第 ' + esc(t.periods) + ' 节' : '未设节次'}</button>`;
 }
 /* 日期 chip：同样点一下就能改 */
 function dateChip(t) {
   const d = t.sheet_date ? new Date(t.sheet_date + 'T00:00:00') : null;
   const ok = d && !Number.isNaN(d.getTime());
-  const txt = ok ? `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日` : (t.month || '—');
+  const txt = ok ? `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日` : (t.month || '');
   const wd = ok ? `星期${WD[d.getDay()]}` : (t.weekday ? `星期${t.weekday}` : '');
   return `<button class="ap-chip" id="att-edit-date" title="点这里改日期">
     <b>${esc(txt)}</b>${wd ? `<span class="apc-wd">${esc(wd)}</span>` : ''}</button>`;
@@ -399,10 +399,10 @@ export async function renderAttendance(box, opts = {}) {
         <thead><tr><th>序号</th><th>姓名</th><th>学科</th>${displayColumns.map((col) => `<th>${esc(col.label)}</th>`).join('')}</tr></thead>
         <tbody>${list.length ? list.map((r) => {
           const ix = detail.rows.findIndex((x) => (r.id && String(x.id) === String(r.id)) || (r._uiKey && x._uiKey === r._uiKey) || (!r.id && !r._uiKey && !x.id && String(x.teacher || '').trim() === String(r.teacher || '').trim()));
-          return `<tr data-row="${ix}"><td>${ix + 1}</td><td class="aw-name">${esc(r.teacher || '')}${r.data?.__temp ? '<span class="aw-temp">临时</span>' : ''}</td><td>${esc(r.subject || '—')}</td>
+          return `<tr data-row="${ix}"><td>${ix + 1}</td><td class="aw-name">${esc(r.teacher || '')}${r.data?.__temp ? '<span class="aw-temp">临时</span>' : ''}</td><td>${esc(r.subject || '')}</td>
             ${displayColumns.map((col) => col.type === 'check'
               ? `<td class="aw-check-cell"><button class="aw-mark aw-big-mark ${r.data?.[col.key] === '1' ? 'on' : ''}" data-row="${ix}" data-key="${esc(col.key)}" aria-label="${esc(col.label)}">${r.data?.[col.key] === '1' ? '✓' : ''}</button></td>`
-              : `<td><input class="aw-cell-input" data-cell-input data-row="${ix}" data-key="${esc(col.key)}" value="${esc(r.data?.[col.key] || '')}" placeholder="—"></td>`).join('')}
+              : `<td><input class="aw-cell-input" data-cell-input data-row="${ix}" data-key="${esc(col.key)}" value="${esc(r.data?.[col.key] || '')}" placeholder=""></td>`).join('')}
           </tr>`;
         }).join('') : `<tr><td colspan="${3 + displayColumns.length}" class="muted" style="text-align:center;padding:24px">${isClass ? '当前年级暂无在册教师，请先维护花名册。' : '暂无教师记录。'}</td></tr>`}</tbody>
       </table></div>`;

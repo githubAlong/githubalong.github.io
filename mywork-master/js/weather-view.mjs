@@ -143,7 +143,7 @@ export function weekRows(raw) {
     return {
       date,
       index: i,
-      label: i === 0 ? '今天' : i === 1 ? '明天' : (Number.isNaN(d.getTime()) ? '—' : `周${WD[d.getDay()]}`),
+      label: i === 0 ? '今天' : i === 1 ? '明天' : (Number.isNaN(d.getTime()) ? '' : `周${WD[d.getDay()]}`),
       shortDate: String(date).slice(5).replace('-', '/'),
       code: at('weather_code', i),
       hi: at('temperature_2m_max', i),

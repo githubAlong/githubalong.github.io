@@ -33,7 +33,7 @@ export async function renderGradeList(box) {
       </span>
       <span class="agd-grade-content">
         <span class="agd-grade-count${count ? '' : ' is-empty'}">
-          <b>${count || '—'}</b><span>${count ? '位教师' : '还没有教师'}</span>
+          <b>${count || ''}</b><span>${count ? '位教师' : '还没有教师'}</span>
         </span>
         <span class="agd-grade-scope">${WORKSPACE_SCOPE.map(esc).join('<i>·</i>')}</span>
         <span class="agd-grade-foot"><b>进入考勤工作台 ${icon('right', 17)}</b></span>

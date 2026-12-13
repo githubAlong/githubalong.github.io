@@ -54,8 +54,8 @@ export async function renderAttendanceDepartments(root) {
           <div class="ahub-crumb">考勤 <span>/</span> 部门管理</div>
           <div class="ahub-dept-titlerow">
             <h1>部门管理</h1>
-            <span class="ahub-dept-badge" id="ad-badge-dept">共 — 个部门</span>
-            <span class="ahub-dept-badge" id="ad-badge-grade">共 — 个年级</span>
+            <span class="ahub-dept-badge" id="ad-badge-dept">共 个部门</span>
+            <span class="ahub-dept-badge" id="ad-badge-grade">共 个年级</span>
             <div class="ahub-head-right">
               <button class="ahub-btn primary" id="ad-dept-add">＋ 新建部门</button>
               <button class="ahub-btn" id="ad-grade-add">＋ 新建年级</button>
@@ -70,21 +70,21 @@ export async function renderAttendanceDepartments(root) {
           <span class="ahub-stat-ico">${ICONS.dept}</span>
           <div class="ahub-stat-body">
             <span class="ahub-stat-lb">部门总数</span>
-            <b class="ahub-stat-num" id="ad-stat-dept">—</b>
+            <b class="ahub-stat-num" id="ad-stat-dept"></b>
           </div>
         </div>
         <div class="ahub-stat">
           <span class="ahub-stat-ico">${ICONS.grade}</span>
           <div class="ahub-stat-body">
             <span class="ahub-stat-lb">年级总数</span>
-            <b class="ahub-stat-num" id="ad-stat-grade">—</b>
+            <b class="ahub-stat-num" id="ad-stat-grade"></b>
           </div>
         </div>
         <div class="ahub-stat">
           <span class="ahub-stat-ico">${ICONS.teacher}</span>
           <div class="ahub-stat-body">
             <span class="ahub-stat-lb">在编教师</span>
-            <b class="ahub-stat-num" id="ad-stat-teacher">—</b>
+            <b class="ahub-stat-num" id="ad-stat-teacher"></b>
           </div>
         </div>
       </section>
@@ -164,7 +164,7 @@ export async function renderAttendanceDepartments(root) {
       rows.push(`<tr class="ahub-dept-sub" data-grade="${esc(g.name)}">
         <td><span class="ahub-dept-name"><span class="ahub-tree">└</span>${esc(g.name)}<span class="ahub-pill gray">年级</span><span class="ahub-pill orange">未分配</span></span></td>
         <td>${g.teacherCount || 0}</td>
-        <td>—</td>
+        <td></td>
         <td class="ahub-ops">
           <button class="ahub-link" data-act="grade-edit" data-name="${esc(g.name)}">编辑</button>
           <button class="ahub-link danger" data-act="grade-del" data-name="${esc(g.name)}">删除</button>

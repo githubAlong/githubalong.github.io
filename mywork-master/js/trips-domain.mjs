@@ -41,11 +41,11 @@ export function tripPayload(values) {
 }
 export function tripText(row) {
   const v=tripView(row);
-  return ['出差记录','日期：'+v.start_date,'出发地：'+(v.from_place||'—'),'目的地：'+(v.to_place||'—'),'出差事由：'+(v.reason||'—'),'出差人员：'+(v.companions||'—'),'是否开车：'+(v.driving?'是':'否'),'开车人：'+(v.driving?v.driver||'—':'—'),'公里数：'+tripMoney(v.km)+' km','里程费（单独统计）：¥'+tripMoney(v.mileageFee),'合计金额（不含里程费）：'+(v.total==null?'未填写':'¥'+tripMoney(v.total)),'备注：'+(v.remark||'无')].join('\n');
+  return ['出差记录','日期：'+v.start_date,'出发地：'+(v.from_place||''),'目的地：'+(v.to_place||''),'出差事由：'+(v.reason||''),'出差人员：'+(v.companions||''),'是否开车：'+(v.driving?'是':'否'),'开车人：'+(v.driving?v.driver||'':''),'公里数：'+tripMoney(v.km)+' km','里程费（单独统计）：¥'+tripMoney(v.mileageFee),'合计金额（不含里程费）：'+(v.total==null?'未填写':'¥'+tripMoney(v.total)),'备注：'+(v.remark||'无')].join('\n');
 }
 export function tripCsv(rows) {
   const cell=v=>{const text=String(v??'');return '"'+(/^[=+@\t\r-]/.test(text)?"'":'')+text.replace(/"/g,'""')+'"';};
-  return '\uFEFF'+[TRIP_COLUMNS.slice(0,-1),...rows.map(row=>{const v=tripView(row);return [v.start_date,v.from_place,v.to_place,v.reason,v.companions,v.driving?'是':'否',v.driving?v.driver:'—',v.km,v.mileageFee,v.total??'',v.remark||'无'];})].map(row=>row.map(cell).join(',')).join('\r\n');
+  return '\uFEFF'+[TRIP_COLUMNS.slice(0,-1),...rows.map(row=>{const v=tripView(row);return [v.start_date,v.from_place,v.to_place,v.reason,v.companions,v.driving?'是':'否',v.driving?v.driver:'',v.km,v.mileageFee,v.total??'',v.remark||'无'];})].map(row=>row.map(cell).join(',')).join('\r\n');
 }
 export function parseTripCsv(text) {
   const rows=[];let row=[],value='',quoted=false;

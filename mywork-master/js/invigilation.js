@@ -44,12 +44,12 @@ function money(value) {
 function dateLabel(value) {
   const text = String(value || '');
   const match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  return match ? Number(match[1]) + '年' + Number(match[2]) + '月' + Number(match[3]) + '日' : text || '—';
+  return match ? Number(match[1]) + '年' + Number(match[2]) + '月' + Number(match[3]) + '日' : text || '';
 }
 function timeLabel(row) {
   const start = String(row.start_time || '').slice(0, 5);
   const end = String(row.end_time || '').slice(0, 5);
-  return start && end ? start + '—' + end : start || end || '—';
+  return start && end ? start + '—' + end : start || end || '';
 }
 function rowType(row) {
   return row.duty_type || 'school';
@@ -236,9 +236,9 @@ export async function renderInvigilation(box, profileName) {
       + '<td><span class="iv-type ' + (type === 'school' ? 'school' : type === '替他人' ? 'earn' : 'pay') + '">' + esc(typeLabel(row)) + '</span></td>'
       /* 用户 11-15 要求：考试名称、科目、年级各占一列，不再合并成「考试 / 科目」 */
       + '<td class="iv-exam"><b>' + esc(row.exam_name || '未填写考试名称') + '</b></td>'
-      + '<td>' + esc(row.subject || '—') + '</td>'
-      + '<td>' + esc(row.grade || '—') + '</td>'
-      + '<td>' + esc(row.room || row.place || '—') + '</td>'
+      + '<td>' + esc(row.subject || '') + '</td>'
+      + '<td>' + esc(row.grade || '') + '</td>'
+      + '<td>' + esc(row.room || row.place || '') + '</td>'
       + '<td class="iv-time">' + esc(timeLabel(row)) + '</td>'
       + '<td class="iv-num">' + money(row.duration_min || row.minutes || 0) + ' 分钟</td>'
       + '<td>' + esc(peerLabel(row)) + '</td>'
@@ -275,7 +275,7 @@ export async function renderInvigilation(box, profileName) {
 
   function renderSettlementRow(row) {
     const state = settlementOf(row);
-    return '<tr><td>' + esc(dateLabel(row.date)) + '</td><td>' + esc(row.exam_name || row.subject || '监考') + '</td><td>' + esc(row.room || row.place || '—') + '</td><td>' + esc(timeLabel(row)) + '</td><td class="iv-num">¥' + money(state.total) + '</td><td class="iv-num">¥' + money(state.paid) + '</td><td class="iv-num">¥' + money(state.remaining) + '</td><td><span class="iv-status ' + statusClass(state) + '">' + esc(statusLabel(row, state)) + '</span></td><td>' + (state.remaining > 0 && state.status !== 'unpriced'
+    return '<tr><td>' + esc(dateLabel(row.date)) + '</td><td>' + esc(row.exam_name || row.subject || '监考') + '</td><td>' + esc(row.room || row.place || '') + '</td><td>' + esc(timeLabel(row)) + '</td><td class="iv-num">¥' + money(state.total) + '</td><td class="iv-num">¥' + money(state.paid) + '</td><td class="iv-num">¥' + money(state.remaining) + '</td><td><span class="iv-status ' + statusClass(state) + '">' + esc(statusLabel(row, state)) + '</span></td><td>' + (state.remaining > 0 && state.status !== 'unpriced'
       ? '<button class="iv-action primary" data-pay="' + esc(row.id) + '">' + paymentActionLabel(row) + '</button>'
       : '') + '<button class="iv-action" data-edit="' + esc(row.id) + '">编辑</button></td></tr>';
   }

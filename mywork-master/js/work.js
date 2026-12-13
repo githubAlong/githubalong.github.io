@@ -435,9 +435,9 @@ async function renderLessons(box) {
         const typeLabel = SUB_LABEL[type] || type;
         return `<tr data-row="${esc(String(r.id))}">
           <td class="ls-date"><b>${esc(String(r.date).slice(5))}</b><span>${r.period_no ? '第' + r.period_no + '节' : '未排节次'}${r.start_time ? ' · ' + esc(r.start_time) : ''}</span></td>
-          <td class="ls-class">${esc(r.class_name || '—')}</td>
-          <td class="lc-content">${esc(r.content || '—')}${r.next_content ? `<div class="lc-next">下次：${esc(r.next_content)}</div>` : ''}${r.discipline ? `<div class="tiny" style="color:var(--amber)">⚠ ${esc(r.discipline)}</div>` : ''}${r.remark ? `<div class="lc-remark">${icon('edit', 11)}<span>${esc(r.remark)}</span></div>` : ''}</td>
-          <td class="ls-progress-cell">${esc(r.progress || '—')}</td>
+          <td class="ls-class">${esc(r.class_name || '')}</td>
+          <td class="lc-content">${esc(r.content || '')}${r.next_content ? `<div class="lc-next">下次：${esc(r.next_content)}</div>` : ''}${r.discipline ? `<div class="tiny" style="color:var(--amber)">⚠ ${esc(r.discipline)}</div>` : ''}${r.remark ? `<div class="lc-remark">${icon('edit', 11)}<span>${esc(r.remark)}</span></div>` : ''}</td>
+          <td class="ls-progress-cell">${esc(r.progress || '')}</td>
           <td class="ls-type-cell"><span class="chip ${typeClass}">${esc(typeLabel)}</span>${type !== 'normal' && r.peer_name ? `<span class="ls-peer">${esc(r.peer_name)}</span>` : ''}</td>
           <td class="num">${esc(String(r.hours ?? 0))}</td>
           <td class="td-ops">
@@ -4138,7 +4138,7 @@ async function renderNotes(box) {
     return [...new Set(list.map((item) => String(item || '').trim()).filter(Boolean))];
   };
   const catName = (id) => cats.find((c) => String(c.id) === String(id))?.name || '';
-  const dateText = (note) => String(note?.created_at || note?.updated_at || '').slice(0, 10) || '—';
+  const dateText = (note) => String(note?.created_at || note?.updated_at || '').slice(0, 10) || '';
   const summaryOf = (note) => String(note?.content || '').replace(/[#*>`\n-]/g, ' ').replace(/\s+/g, ' ').trim();
   const allTags = () => [...new Set(notes.flatMap(readTags))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
   const visibleNotes = () => notes.filter((note) => {
@@ -4160,12 +4160,12 @@ async function renderNotes(box) {
       return '<tr>' +
         '<td class="kb-no">' + (index + 1) + '</td>' +
         '<td class="kb-date">' + esc(dateText(note)) + '</td>' +
-        '<td>' + esc(catName(note.category_id) || '—') + '</td>' +
+        '<td>' + esc(catName(note.category_id) || '') + '</td>' +
         '<td class="kb-title" title="' + esc(note.title) + '">' + esc(note.title || '未命名笔记') + '</td>' +
         '<td class="kb-tags">' + (tags.length
           ? tags.map((item, index) => '<span class="kb-tag kb-tag-' + (index % 4 + 1) + '">' + esc(item) + '</span>').join('')
-          : '<span class="kb-muted">—</span>') + '</td>' +
-        '<td class="kb-summary" title="' + esc(summary) + '"><div class="kb-clip">' + esc(summary || '—') + '</div></td>' +
+          : '<span class="kb-muted"></span>') + '</td>' +
+        '<td class="kb-summary" title="' + esc(summary) + '"><div class="kb-clip">' + esc(summary || '') + '</div></td>' +
         '<td class="kb-row-acts">' +
           '<button class="kb-act kb-act-preview" type="button" data-note-preview="' + id + '">预览</button>' +
           '<button class="kb-act kb-act-edit" type="button" data-note-edit="' + id + '">编辑</button>' +

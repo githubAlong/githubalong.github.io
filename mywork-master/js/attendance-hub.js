@@ -119,7 +119,7 @@ export async function renderAttendanceHub(root, { sheet = 'roster' } = {}) {
         </div>
         <div class="ahub-head-right">
           <span class="ahub-tag">独立表 · ${esc(HUB_SHEETS[key].table)}</span>
-          <span class="ahub-count" id="ahub-count">—</span>
+          <span class="ahub-count" id="ahub-count"></span>
         </div>
       </header>
 
@@ -183,7 +183,7 @@ export async function renderAttendanceHub(root, { sheet = 'roster' } = {}) {
           </table>
         </div>
         <div class="ahub-pager">
-          <span class="ahub-pager-total" id="ahub-page-total">—</span>
+          <span class="ahub-pager-total" id="ahub-page-total"></span>
           <div class="ahub-pager-right">
             <button class="ahub-btn ghost" id="ahub-prev">← 上一页</button>
             <span id="ahub-page">第 1 页</span>
@@ -311,7 +311,7 @@ export async function renderAttendanceHub(root, { sheet = 'roster' } = {}) {
       ? pageRows.map((r) => `<tr data-id="${esc(r.id)}">${cols.map((c) => {
         const v = r[c.key];
         const cls = c.type === 'select' && v ? `ahub-status ahub-st-${statusCls(v)}` : '';
-        return `<td${cls ? ` class="${cls}"` : ''}>${v === '' || v == null ? '<span class="ahub-dash">—</span>' : esc(v)}</td>`;
+        return `<td${cls ? ` class="${cls}"` : ''}>${v === '' || v == null ? '<span class="ahub-dash"></span>' : esc(v)}</td>`;
       }).join('')}<td class="ahub-ops">
         <button class="ahub-link" data-act="edit">编辑</button>
         <button class="ahub-link danger" data-act="del">删除</button></td></tr>`).join('')

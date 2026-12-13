@@ -40,7 +40,7 @@ export function openCleanDemoSheet() {
 
   const rows = scan.groups.map((g) =>
     `<tr><td>${esc(g.label)}</td><td class="demo-num">${g.remove}</td>` +
-    `<td class="demo-num">${g.keep ? g.keep : '—'}</td></tr>`
+    `<td class="demo-num">${g.keep ? g.keep : ''}</td></tr>`
   ).join('');
 
   const body = el(

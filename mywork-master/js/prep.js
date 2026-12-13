@@ -129,12 +129,12 @@ export async function renderPreps(box) {
       const clipped = truncateTwoLines(record.process, 60);
       return '<tr>' +
         '<td class="prep-no">' + (index + 1) + '</td>' +
-        '<td class="prep-col-date">' + esc(record.planDate || '—') + '</td>' +
-        '<td>' + esc(record.subject || '—') + '</td>' +
-        '<td>' + esc(record.grade || '—') + '</td>' +
-        '<td class="prep-topic" title="' + esc(record.title) + '">' + esc(record.title || '—') + '</td>' +
-        '<td class="prep-process" title="' + esc(record.process) + '"><div class="prep-clip">' + esc(clipped.text || '—') + '</div></td>' +
-        '<td class="prep-remark" title="' + esc(record.remark) + '"><div class="prep-clip">' + esc(record.remark || '—') + '</div></td>' +
+        '<td class="prep-col-date">' + esc(record.planDate || '') + '</td>' +
+        '<td>' + esc(record.subject || '') + '</td>' +
+        '<td>' + esc(record.grade || '') + '</td>' +
+        '<td class="prep-topic" title="' + esc(record.title) + '">' + esc(record.title || '') + '</td>' +
+        '<td class="prep-process" title="' + esc(record.process) + '"><div class="prep-clip">' + esc(clipped.text || '') + '</div></td>' +
+        '<td class="prep-remark" title="' + esc(record.remark) + '"><div class="prep-clip">' + esc(record.remark || '') + '</div></td>' +
         '<td class="prep-actions">' +
           '<button class="prep-act prep-act-preview" type="button" data-preview="' + id + '">预览</button>' +
           '<button class="prep-act prep-act-edit" type="button" data-edit="' + id + '">编辑</button>' +
@@ -286,14 +286,14 @@ function validateSimpleFields(root) {
 }
 
 function openPreview(record) {
-  const multiLine = (value) => esc(value || '—').replace(/\n/g, '<br>');
+  const multiLine = (value) => esc(value || '').replace(/\n/g, '<br>');
   const body = el(
     '<div class="prep-preview">' +
       '<div class="prep-preview-meta">' +
-        '<div><span>备课时间</span><b>' + esc(record.planDate || '—') + '</b></div>' +
-        '<div><span>学科</span><b>' + esc(record.subject || '—') + '</b></div>' +
-        '<div><span>年级</span><b>' + esc(record.grade || '—') + '</b></div>' +
-        '<div><span>标题</span><b>' + esc(record.title || '—') + '</b></div>' +
+        '<div><span>备课时间</span><b>' + esc(record.planDate || '') + '</b></div>' +
+        '<div><span>学科</span><b>' + esc(record.subject || '') + '</b></div>' +
+        '<div><span>年级</span><b>' + esc(record.grade || '') + '</b></div>' +
+        '<div><span>标题</span><b>' + esc(record.title || '') + '</b></div>' +
       '</div>' +
       '<section class="prep-preview-section"><h4>授课内容</h4><p>' + multiLine(record.process) + '</p></section>' +
       '<section class="prep-preview-section"><h4>备注</h4><p>' + multiLine(record.remark) + '</p></section>' +

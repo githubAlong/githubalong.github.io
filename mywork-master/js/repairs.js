@@ -205,11 +205,11 @@ export async function renderRepairsBody(box) {
       const status = repairStatusView(r.status);
       return `<tr>
         <td class="rp-ledger-no">${start + index + 1}</td>
-        <td>${esc(r.date || '—')}</td>
-        <td class="rp-ledger-item">${esc(r.item || '—')}</td>
-        <td>${esc(r.place || '—')}</td>
-        <td class="rp-ledger-record">${esc(r.fault || '—')}</td>
-        <td>${esc(r.reporter || '—')}</td>
+        <td>${esc(r.date || '')}</td>
+        <td class="rp-ledger-item">${esc(r.item || '')}</td>
+        <td>${esc(r.place || '')}</td>
+        <td class="rp-ledger-record">${esc(r.fault || '')}</td>
+        <td>${esc(r.reporter || '')}</td>
         <td><span class="rp-ledger-state is-${status.key}">${esc(status.label)}</span></td>
         <td><span class="rp-ledger-track ${tracked ? 'is-tracked' : ''}">${tracked ? '是' : '否'}</span></td>
         <td class="rp-ledger-remark">${esc(r.remark || '')}</td>
@@ -383,8 +383,8 @@ export async function renderRepairsBody(box) {
     const preview = records.slice(0, 8).map((r, i) => `<tr>
       <td class="rp-imp-no">${i + 1}</td>
       <td>${esc(r.date)}</td>
-      <td>${esc(r.item || '—')}</td>
-      <td>${esc(r.fault || '—')}</td>
+      <td>${esc(r.item || '')}</td>
+      <td>${esc(r.fault || '')}</td>
       <td>${esc(r.status)}</td>
     </tr>`).join('');
     const body = document.createElement('div');

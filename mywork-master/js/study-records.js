@@ -17,7 +17,7 @@ const dayKey=d=>`${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}
 const shiftDay=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 const daysBetween=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);
 /* 分钟 → 1.5h / 45min；0 显示破折号 */
-const hourLabel=m=>{const v=Math.round(Number(m)||0);if(!v)return '—';return v>=60?(Math.round(v/6)/10).toString().replace(/\.0$/,'')+'h':v+'min';};
+const hourLabel=m=>{const v=Math.round(Number(m)||0);if(!v)return '';return v>=60?(Math.round(v/6)/10).toString().replace(/\.0$/,'')+'h':v+'min';};
 const spanLabel=m=>{const v=Math.round(Number(m)||0);if(!v)return '0 分钟';return v>=60?(Math.round(v/6)/10).toString().replace(/\.0$/,'')+' 小时':v+' 分钟';};
 const minutesOf=row=>{try{return Number(durationMinutes(row.actual_duration)||0);}catch{return 0;}};
 const planMinutesOf=row=>{try{return Number(durationMinutes(row.planned_duration)||0);}catch{return 0;}};
@@ -366,11 +366,11 @@ export async function renderStudyRecords(root) {
       +'<td class="sr-no">'+(start+index+1)+'</td>'
       +'<td class="sr-nowrap">'+esc(row.date)+'</td>'
       +'<td class="sr-strong">'+esc(row.title)+'</td>'
-      +'<td class="sr-wrap">'+esc(row.goal||'—')+'</td>'
-      +'<td class="sr-time"><span>计划：'+esc(row.planned_duration||'—')+'</span><span>实际：'+esc(row.actual_duration||'—')+'</span></td>'
+      +'<td class="sr-wrap">'+esc(row.goal||'')+'</td>'
+      +'<td class="sr-time"><span>计划：'+esc(row.planned_duration||'')+'</span><span>实际：'+esc(row.actual_duration||'')+'</span></td>'
       +'<td><span class="sr-st '+esc(row.status)+'">'+esc(STATE_LABEL[row.status])+'</span></td>'
-      +'<td class="sr-wrap">'+esc(row.content||'—')+'</td>'
-      +'<td class="sr-wrap">'+esc(row.remark||'—')+'</td>'
+      +'<td class="sr-wrap">'+esc(row.content||'')+'</td>'
+      +'<td class="sr-wrap">'+esc(row.remark||'')+'</td>'
       +'<td><div class="sr-item-acts"><button type="button" data-act="detail" data-id="'+esc(row.id)+'">详情</button><button type="button" data-act="edit" data-id="'+esc(row.id)+'">编辑</button><button type="button" class="danger" data-act="del" data-id="'+esc(row.id)+'">删除</button></div></td>'
       +'</tr>').join(''):'<tr><td colspan="9" class="sr-empty-cell">还没有符合条件的学习记录</td></tr>';
     return '<div class="sr-table-wrap"><table class="sr-table"><thead><tr><th>序号</th>'+STUDY_COLUMNS.map(label=>'<th>'+label+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';

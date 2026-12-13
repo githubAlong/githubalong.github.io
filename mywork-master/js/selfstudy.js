@@ -684,7 +684,7 @@ async function renderMySelfstudy(box) {
   };
 
   const rowHTML = (r) => `<div class="ss-row">
-    <div class="ss-no">${esc(r.seq || '—')}</div>
+    <div class="ss-no">${esc(r.seq || '')}</div>
     <div class="ss-main">
       <div class="ss-t">
         <b>${esc(clsOf(r))}</b>

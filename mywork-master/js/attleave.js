@@ -137,11 +137,11 @@ export async function renderLeavePage(container, grade) {
             return `<tr>
               <td>${esc(entry.date)}</td>
               <td class="leave-person">${esc(entry.teacher)}</td>
-              <td>${esc(entry.subject || '—')}</td>
+              <td>${esc(entry.subject || '')}</td>
               <td><span class="leave-type-tag ${entry.type === '病假' ? 'sick' : entry.type === '事假' ? 'personal' : ''}">${esc(entry.type)}</span></td>
               <td>${esc(entry.period)}</td>
               <td>${Number(entry.duration) || 0} 天</td>
-              <td class="leave-remark">${esc(entry.remark || '—')}</td>
+              <td class="leave-remark">${esc(entry.remark || '')}</td>
               <td><div class="leave-row-actions"><button data-edit="${index}">编辑</button><button data-delete="${index}" class="danger">删除</button></div></td>
             </tr>`;
           }).join('') : `<tr><td colspan="8" class="leave-empty">${loading ? '正在读取…' : '本月暂无请假记录'}</td></tr>`}
