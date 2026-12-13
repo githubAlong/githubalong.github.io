@@ -233,8 +233,16 @@ export async function renderClassRecords(root) {
         .cr-auto-switch input:focus-visible + i{box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#4f46e5) 18%,transparent)}
         .cr-filter-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
         .cr-filter-bar select,.cr-search{height:38px;min-width:125px;padding:0 11px;border:1px solid var(--line,#e5e6eb);border-radius:9px;background:var(--card,#fff);color:var(--text-2,#4e5969);font:inherit;font-size:12px}
-        .cr-search{display:flex;align-items:center;gap:8px;flex:1 1 210px;min-width:180px}
-        .cr-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--text,#1d2129);font:inherit}
+        .cr-search{display:flex;align-items:center;gap:9px;flex:1 1 285px;min-width:230px;max-width:460px;cursor:text}
+        .cr-search:focus-within{border-color:var(--primary,#4f46e5);box-shadow:0 0 0 2px color-mix(in srgb,var(--primary,#4f46e5) 18%,transparent)}
+        .cr-search-icon{position:relative;width:12px;height:12px;flex:none;border:1.5px solid currentColor;border-radius:50%;margin-right:2px}
+        .cr-search-icon::after{content:"";position:absolute;width:5px;height:1.5px;background:currentColor;right:-4px;bottom:-2px;transform:rotate(45deg);border-radius:1px}
+        .cr-search input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:transparent;color:var(--text,#1d2129);font:inherit}
+        .cr-search input::placeholder{color:var(--text-2,#4e5969);opacity:1}
+        .cr-search input::-webkit-search-cancel-button{appearance:none}
+        .cr-search-clear{display:grid;place-items:center;flex:none;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:18px;line-height:1}
+        .cr-search-clear:hover{background:var(--surface-2,#f5f6f8)}
+        .cr-search-clear[hidden]{display:none}
         .cr-filter-reset{height:38px;padding:0 12px;border:1px solid var(--line,#e5e6eb);border-radius:9px;background:var(--card,#fff);color:var(--text-2,#4e5969);font:inherit;font-size:12px;cursor:pointer}
         .cr-table-wrap{width:100%;overflow:auto;border:1px solid var(--line,#e5e6eb);border-radius:12px;background:var(--card,#fff);box-shadow:var(--shadow-s,0 2px 8px rgba(31,35,41,.035));-webkit-overflow-scrolling:touch}
         .cr-table{width:100%;min-width:1424px;border-collapse:separate;border-spacing:0;font-size:12.5px}
@@ -295,7 +303,7 @@ export async function renderClassRecords(root) {
           .cr-page{gap:14px}.cr-header{align-items:flex-start}.cr-title{font-size:22px}
           .cr-month-quick,.cr-month-today{display:none}
           .cr-records-head{align-items:flex-start;flex-wrap:wrap}.cr-filter-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-          .cr-filter-bar select{width:100%;min-width:0}.cr-search{grid-column:1/-1;width:100%;min-width:0}
+          .cr-filter-bar select{width:100%;min-width:0}.cr-search{grid-column:1/-1;width:100%;min-width:0;max-width:none}
           .cr-filter-reset{grid-column:1/-1}.cr-pagination{align-items:flex-start;flex-direction:column}
           .sheet-mask.cr-record-drawer-mask{padding:12px}
           .cr-editor{padding:15px 15px 18px}.cr-editor .cr-form-grid,.cr-viewer-grid{grid-template-columns:1fr;gap:12px}
@@ -339,6 +347,11 @@ export async function renderClassRecords(root) {
           </div>
         </div>
         <div class="cr-filter-bar">
+          <div class="cr-search" role="search" aria-label="上课记录">
+            <label class="cr-search-icon" for="cr-search" aria-hidden="true"></label>
+            <input id="cr-search" type="search" aria-label="搜索上课记录" placeholder="搜索学科、班级或老师">
+            <button class="cr-search-clear" id="cr-search-clear" type="button" aria-label="清空搜索" hidden>×</button>
+          </div>
           <select id="cr-filter-subject" aria-label="按学科筛选"><option value="">全部学科</option></select>
           <select id="cr-filter-grade" aria-label="按年级筛选"><option value="">全部年级</option></select>
           <select id="cr-filter-class" aria-label="按班级筛选"><option value="">全部班级</option></select>
@@ -346,7 +359,6 @@ export async function renderClassRecords(root) {
             <option value="">全部上课类型</option>
             ${TYPES.filter(([v]) => ACTUAL_TYPES.has(v)).map(([v]) => '<option value="' + esc(v) + '">' + esc(labelOf(v)) + '</option>').join('')}
           </select>
-          <label class="cr-search"><span aria-hidden="true">⌕</span><input id="cr-search" type="search" placeholder="搜索学科、班级或老师"></label>
           <button class="cr-filter-reset" id="cr-filter-reset" type="button">重置筛选</button>
         </div>
         <div class="cr-table-wrap">
@@ -369,6 +381,8 @@ export async function renderClassRecords(root) {
 
   const q = (s) => root.querySelector(s);
   const quick = q('#cr-month-quick');
+  const search = q('#cr-search');
+  const clearSearch = q('#cr-search-clear');
   quick.innerHTML = '<option value="">最近一年…</option>' + recentMonths().map((m) => '<option value="' + m + '">' + monthLabel(m) + '</option>').join('');
 
   const load = async () => {
@@ -600,7 +614,8 @@ export async function renderClassRecords(root) {
     const subject = q('#cr-filter-subject').value;
     const className = q('#cr-filter-class').value;
     const type = q('#cr-filter-type').value;
-    const keyword = q('#cr-search').value.trim().toLowerCase();
+    const keyword = search.value.trim().toLowerCase();
+    clearSearch.hidden = !search.value;
     const filtered = monthRows.filter((r) => {
       if (subject && subjectGroup(r) !== subject) return false;
       if (grade && rowGrade(r) !== grade) return false;
@@ -896,8 +911,14 @@ export async function renderClassRecords(root) {
   quick.onchange = () => { if (quick.value) setMonth(quick.value); };
   const filterSelectors = ['#cr-filter-subject', '#cr-filter-grade', '#cr-filter-class', '#cr-filter-type'];
   filterSelectors.forEach((selector) => { q(selector).onchange = () => { page = 1; paint(); }; });
-  q('#cr-search').oninput = () => { page = 1; paint(); };
-  q('#cr-filter-reset').onclick = () => { filterSelectors.forEach(selector => { q(selector).value = ''; }); q('#cr-search').value = ''; page = 1; paint(); };
+  search.oninput = () => { page = 1; paint(); };
+  clearSearch.onclick = () => {
+    search.value = '';
+    page = 1;
+    paint();
+    search.focus();
+  };
+  q('#cr-filter-reset').onclick = () => { filterSelectors.forEach(selector => { q(selector).value = ''; }); search.value = ''; page = 1; paint(); };
   q('#cr-ov-cards').onclick = (event) => {
     const cell = event.target.closest('[data-ov-subject]');
     if (!cell) return;
