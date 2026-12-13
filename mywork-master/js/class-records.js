@@ -56,7 +56,7 @@ const CUSTOM_TYPE_DEFAULTS = { amount: 0, status: '已支付' };
 const PAY_OPTIONS = ['学校支付', '待支付', '已支付', '未支付'];
 const GRADE_OPTIONS = ['高一', '高二', '高三'];
 const DEFAULT_PAGE_SIZE = 20;
-const money = (v) => v === '' || v == null ? '—' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const money = (v) => v === '' || v == null ? '' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const parseMonth = (value) => {
   const m = String(value || '').match(/(20\d{2})[-/.年](\d{1,2})(?:[-/.月]|日)?/);
   if (!m) return '';
@@ -744,21 +744,22 @@ export async function renderClassRecords(root) {
       const people = parseRelatedPeople(r.related_person, r.class_type);
       const classTime = splitClassTime(r.class_time);
         const status = r.pay_status || '未填写';
-      const amount = r.amount == null || r.amount === '' ? '—' : money(r.amount);
+      const amount = r.amount == null || r.amount === '' ? '' : money(r.amount);
       const remark = String(r.remark || '');
+      /* 空值就留白：表格里一排「—」比空着更乱，用户明确要求不要占位符。 */
       return '<tr>' +
         '<td class="cr-no">' + no + '</td>' +
-        '<td>' + esc(classTime.date || '—') + '</td>' +
-        '<td>' + esc(normGrade(r.grade) || inferGrade(r.class_name) || '—') + '</td>' +
-        '<td>' + esc(clsShort(r.grade, r.class_name) || '—') + '</td>' +
-        '<td>' + esc(classTime.period || '—') + '</td>' +
-        '<td>' + esc(rowSubject(r) || '—') + '</td>' +
+        '<td>' + esc(classTime.date || '') + '</td>' +
+        '<td>' + esc(normGrade(r.grade) || inferGrade(r.class_name) || '') + '</td>' +
+        '<td>' + esc(clsShort(r.grade, r.class_name) || '') + '</td>' +
+        '<td>' + esc(classTime.period || '') + '</td>' +
+        '<td>' + esc(rowSubject(r) || '') + '</td>' +
         '<td><span class="cr-type-badge ' + typeBadgeClass(r.class_type) + '">' + esc(typeLabel) + '</span></td>' +
-        '<td>' + esc(r.teacher || people.original_teacher || '—') + '</td>' +
-        '<td>' + esc(people.substitute_person || '—') + '</td>' +
+        '<td>' + esc(r.teacher || people.original_teacher || '') + '</td>' +
+        '<td>' + esc(people.substitute_person || '') + '</td>' +
         '<td>' + esc(amount) + '</td>' +
         '<td><span class="cr-status ' + statusClass(status) + '" title="' + esc(status) + '">' + esc(status) + '</span></td>' +
-        '<td title="' + esc(remark) + '">' + esc(clip(remark) || '—') + '</td>' +
+        '<td title="' + esc(remark) + '">' + esc(clip(remark) || '') + '</td>' +
         '<td><div class="cr-row-actions"><button class="cr-row-action" data-view="' + esc(r.id) + '">查看</button><button class="cr-row-action" data-edit="' + esc(r.id) + '">编辑</button><button class="cr-row-action danger" data-delete="' + esc(r.id) + '">删除</button></div></td>' +
       '</tr>';
     }).join('');
@@ -787,7 +788,7 @@ export async function renderClassRecords(root) {
       ['备注说明', row.remark, 'full'],
     ];
     const form = el('<div class="cr-editor cr-viewer"><div class="cr-viewer-grid">' +
-      fields.map(([label, value, span]) => '<div class="cr-viewer-item' + (span ? ' ' + span : '') + '"><span>' + esc(label) + '</span><strong>' + esc(value || '—') + '</strong></div>').join('') +
+      fields.map(([label, value, span]) => '<div class="cr-viewer-item' + (span ? ' ' + span : '') + '"><span>' + esc(label) + '</span><strong>' + esc(value || '') + '</strong></div>').join('') +
       '</div><div class="cr-form-foot"><button class="cr-btn primary" id="cr-view-close" type="button">关闭</button></div></div>');
     const sh = sheet({ title: '查看上课记录', body: form, cls: 'cr-record-drawer' });
     sh.wrap.classList.add('cr-record-drawer-mask');
