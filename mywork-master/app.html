@@ -45,6 +45,8 @@
       'css/assistant-settings.css',
       /* UI v2 设计基线：必须排在最后加载，才能压其它页面样式表。 */
       'css/ui-v2.css',
+      /* 课表 v2：在 ui-v2 之后再覆盖，只作用于课表页 */
+      'css/timetable-v2.css',
     ].forEach(function (href) {
       var link = document.createElement('link');
       link.rel = 'stylesheet';

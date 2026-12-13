@@ -172,7 +172,35 @@ function saveViewPreference(type, grade) {
 function normalizeShownDays(value) {
   const list = Array.isArray(value) ? value.map(Number) : [];
   const picked = DAYS.filter((day) => list.includes(day));
-  return picked.length ? picked : [...DAYS];
+  /* 没设置过就按「周一到周五」出图：周末没课的老师不必横向滚一张空表 */
+  return picked.length ? picked : [1, 2, 3, 4, 5];
+}
+/* 停课安排：{ id, date:'YYYY-MM-DD', reason, remark }，按日期升序 */
+function normalizeSuspensions(value) {
+  const list = Array.isArray(value) ? value : [];
+  return list
+    .filter((item) => item && /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || '')))
+    .map((item, index) => ({
+      id: String(item.id || ('susp-' + item.date + '-' + index)),
+      date: String(item.date),
+      reason: String(item.reason || '').trim() || '停课',
+      remark: String(item.remark || '').trim(),
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+/* 这一周的周一（周日记作上一周的周日） */
+function mondayOf(date) {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const wd = d.getDay();
+  d.setDate(d.getDate() + (wd === 0 ? -6 : 1 - wd));
+  return d;
+}
+function mdText(date) {
+  return (date.getMonth() + 1) + '/' + date.getDate();
+}
+function weeksBetween(from, to) {
+  const a = mondayOf(from), b = mondayOf(to);
+  return Math.round((b.getTime() - a.getTime()) / 604800000);
 }
 /* 课表标题：本机先读，登录后用「我的设置」里的云端值覆盖，保证多端一致。 */
 function readLocalTitle() {
@@ -193,8 +221,11 @@ export async function renderTimetable(box) {
      appliedType / appliedGrade 只保留为内部变量，用于作息时间轴与设置存取，不再过滤课程。 */
   let { type: appliedType, grade: appliedGrade } = loadTimetableViewPreference();
   let titleText = readLocalTitle();
-  /* 课表显示哪几天：在「作息设置」里勾选，存进「我的设置」，默认七天全显示。 */
+  /* 课表显示哪几天：在「作息设置」里勾选，存进「我的设置」，默认只排工作日。 */
   let shownDays = [...DAYS];
+  let weekOffset = 0;
+  /* 停课安排：整天不上课，和「按周课表」分开记，存 settings.timetable.suspensions */
+  let suspensions = [];
   let clockTimer = null;
   let lastDate = ymd();
   let loading = false;
@@ -232,6 +263,7 @@ export async function renderTimetable(box) {
       periodTimes = parseJson(timetable.periodTimes, {});
       periodDefinitions = parseJson(timetable.periodDefinitions, {});
       shownDays = normalizeShownDays(timetable.visibleDays);
+      suspensions = normalizeSuspensions(timetable.suspensions);
       const periodOptions = { periodTimes, scheduleType: appliedType };
       const rawCourses = Array.isArray(results[0]) ? results[0] : [];
       allCourses = rawCourses.map((course) => {
@@ -297,6 +329,17 @@ export async function renderTimetable(box) {
     const now = new Date();
     const info = currentLesson(courses);
     const weekday = '周' + WD_SHORT[now.getDay()];
+    /* 今天整天停课：先把焦点卡换成停课说明，再谈有没有课 */
+    const restToday = suspensionOn(ymd(now));
+    if (restToday) {
+      return '<div class="tt-reminder tt-focus-card free is-rest" id="tt-reminder-card">' +
+        '<div class="tt-focus-main"><span class="tt-focus-kicker">今日停课</span>' +
+          '<div class="tt-focus-empty">今天停课：' + esc(restToday.reason) + '</div>' +
+          '<div class="tt-focus-meta">' + esc(restToday.remark || '按学校安排，今天不上课；有补课可以手动补录。') + '</div>' +
+        '</div><div class="tt-focus-aside"><div class="tt-focus-date">' + esc(formatDate(now) + ' ' + weekday) + '</div>' +
+          '<div class="tt-focus-countdown-label">今日课程安排</div><div class="tt-focus-countdown">—</div>' +
+        '</div></div>';
+    }
     let mode = 'free';
     let statusText = '今日无课';
     let title = '今天没有安排课程';
@@ -368,26 +411,133 @@ export async function renderTimetable(box) {
       '</div>';
   }
 
+  function weekDays() {
+    const base = mondayOf(new Date());
+    base.setDate(base.getDate() + weekOffset * 7);
+    return shownDays.map((day) => {
+      const d = new Date(base);
+      d.setDate(base.getDate() + DAYS.indexOf(day));
+      return { day, date: d, iso: ymd(d) };
+    });
+  }
+
+  function suspensionOn(iso) {
+    return suspensions.find((item) => item.date === iso) || null;
+  }
+
+  function weekNavHtml() {
+    const days = weekDays();
+    const range = days.length ? mdText(days[0].date) + ' 至 ' + mdText(days[days.length - 1].date) : '';
+    return '<div class="tt-week-nav">' +
+      '<button class="tt-week-step" type="button" data-week-step="-1" aria-label="上一周" title="上一周">' + icon('left', 14) + '</button>' +
+      '<span class="tt-week-range">' + esc(range) + '</span>' +
+      '<button class="tt-week-step" type="button" data-week-step="1" aria-label="下一周" title="下一周">' + icon('right', 14) + '</button>' +
+      '<button class="tt-week-back" type="button" data-week-back' + (weekOffset === 0 ? ' disabled' : '') + '>回到本周</button>' +
+      '</div>';
+  }
+
   function gridHtml(courses, periods) {
     if (!periods.length) return '<div class="tt-state"><b>还没有设置上课节次</b><span>新增课程时输入节次名称即可自动创建。</span></div>';
+    const todayIso = ymd(new Date());
+    const days = weekDays();
     const rows = periods.map((period) => {
       const pNo = Number(period.period_no);
       const rowCourses = courses.filter((course) => getCanonicalPeriodNumber(course) === pNo);
       const firstCourse = rowCourses.find((course) => course.start_time || course.end_time) || {};
       const time = courseTime({ ...firstCourse, period_no:pNo }, period, periodTimes, appliedType);
-      if (pNo === 5.5 || String(period.name || '').includes('午休')) return '<tr class="tt-lunch-row"><td class="tt-period-cell"><strong>午休</strong></td><td class="tt-lunch-cell" colspan="' + (shownDays.length + 1) + '"><div class="tt-lunch-content">' + icon('clock', 23) + '<span>午休</span><strong>' + esc(time === '时间待设置' ? '12:20–14:10' : time) + '</strong></div></td></tr>';
-      const cells = shownDays.map((day) => {
+      if (pNo === 5.5 || String(period.name || '').includes('午休')) return '<tr class="tt-lunch-row"><td class="tt-period-cell"><strong>午休</strong></td><td class="tt-lunch-cell" colspan="' + (days.length + 1) + '"><div class="tt-lunch-content">' + icon('clock', 18) + '<span>午休</span><strong>' + esc(time === '时间待设置' ? '12:20–14:10' : time) + '</strong></div></td></tr>';
+      const cells = days.map(({ day, iso }) => {
         const list = rowCourses.filter((course) => Number(course.weekday) === day);
-        return '<td class="tt-slot ' + (list.length ? 'has-course' : 'is-empty') + (day === new Date().getDay() ? ' is-today' : '') + '" data-slot="1" data-day="' + day + '" data-period="' + pNo + '">' + (list.length ? list.map((course) => renderCourse(course, period)).join('') : '<button class="tt-empty-add" type="button" aria-label="新增课程">＋</button>') + '</td>';
+        const resting = suspensionOn(iso);
+        return '<td class="tt-slot ' + (list.length ? 'has-course' : 'is-empty') + (iso === todayIso ? ' is-today' : '') + (resting ? ' is-suspended' : '') + '" data-slot="1" data-day="' + day + '" data-period="' + pNo + '">' + (list.length ? list.map((course) => renderCourse(course, period)).join('') : '<button class="tt-empty-add" type="button" aria-label="新增课程">＋</button>') + '</td>';
       }).join('');
       return '<tr><td class="tt-period-cell"><strong>' + esc(periodName(period)) + '</strong></td><td class="tt-time-cell"><span>' + esc(time || '时间待设置') + '</span></td>' + cells + '</tr>';
     }).join('');
     /* 标题常驻、可修改：不再只在「冬令时 + 高二」时显示。 */
-    const title = '<div class="tt-grid-title" id="tt-grid-title"><span class="tt-grid-title-icon">' + icon('cal', 20) + '</span>' +
+    const title = '<div class="tt-grid-title" id="tt-grid-title"><span class="tt-grid-title-icon">' + icon('cal', 17) + '</span>' +
       '<strong id="tt-grid-title-text">' + esc(titleText) + '</strong>' +
-      '<button class="tt-title-edit" type="button" id="tt-title-edit" aria-label="修改课表标题" title="修改课表标题">' + icon('edit', 14) + '</button>' +
+      '<button class="tt-title-edit" type="button" id="tt-title-edit" aria-label="修改课表标题" title="修改课表标题">' + icon('edit', 13) + '</button>' +
       '<span class="tt-grid-title-note">每周课程安排</span></div>';
-    return title + '<div class="tt-grid-scroll"><table class="tt-grid-table tt-week-grid" aria-label="周课表"><colgroup><col class="tt-col-period"><col class="tt-col-time">' + shownDays.map(() => '<col class="tt-col-day">').join('') + '</colgroup><thead><tr><th class="tt-grid-corner">节次</th><th class="tt-grid-corner">时间</th>' + shownDays.map((day) => '<th class="tt-weekday-head ' + (day === new Date().getDay() ? 'is-today' : '') + '">' + DAY_NAMES[DAYS.indexOf(day)] + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+    const heads = days.map(({ day, date, iso }) => {
+      const resting = suspensionOn(iso);
+      return '<th class="tt-weekday-head' + (iso === todayIso ? ' is-today' : '') + (resting ? ' is-suspended' : '') + '">' +
+        '<span class="tt-wd-name">' + DAY_NAMES[DAYS.indexOf(day)] + '</span>' +
+        '<span class="tt-wd-date">' + mdText(date) + (resting ? '<i class="tt-wd-x">停课</i>' : '') + '</span></th>';
+    }).join('');
+    return '<section class="tt-card tt-schedule" id="tt-schedule">' +
+      '<div class="tt-schedule-head">' + title + weekNavHtml() + '</div>' +
+      '<div class="tt-grid-scroll"><table class="tt-grid-table tt-week-grid" aria-label="周课表"><colgroup><col class="tt-col-period"><col class="tt-col-time">' + days.map(() => '<col class="tt-col-day">').join('') + '</colgroup><thead><tr><th class="tt-grid-corner">节次</th><th class="tt-grid-corner">时间</th>' + heads + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="tt-scroll-hint">左右滑动查看一周</div>' +
+      '</section>';
+  }
+
+  function suspensionStatus(item) {
+    const today = ymd(new Date());
+    if (item.date > today) return { text: '待生效', cls: 'wait' };
+    if (item.date === today) return { text: '今天停课', cls: 'now' };
+    return { text: '已结束', cls: 'done' };
+  }
+
+  function suspensionsHtml() {
+    const list = suspensions.slice().sort((a, b) => a.date.localeCompare(b.date));
+    const rows = list.map((item) => {
+      const st = suspensionStatus(item);
+      return '<tr>' +
+        '<td class="tt-sp-date">' + esc(item.date) + '</td>' +
+        '<td class="tt-sp-reason">' + esc(item.reason) + '</td>' +
+        '<td class="tt-sp-remark' + (item.remark ? '' : ' is-empty') + '">' + esc(item.remark || '—') + '</td>' +
+        '<td class="tt-sp-state"><span class="tt-sp-chip ' + st.cls + '">' + st.text + '</span></td>' +
+        '<td class="tt-sp-acts">' +
+          '<button class="tt-link" type="button" data-susp-goto="' + esc(item.id) + '">定位课表</button>' +
+          '<button class="tt-link" type="button" data-susp-edit="' + esc(item.id) + '">编辑</button>' +
+          '<button class="tt-link danger" type="button" data-susp-del="' + esc(item.id) + '">取消安排</button>' +
+        '</td></tr>';
+    }).join('');
+    return '<section class="tt-card tt-susp" id="tt-susp">' +
+      '<div class="tt-susp-head"><div class="tt-susp-copy">' +
+        '<h3 class="tt-susp-title">停课安排</h3>' +
+        '<p class="tt-susp-note">停课期间跳过按课表自动登记，仍可手动补录实际上的课。</p>' +
+      '</div>' +
+      '<button class="btn primary sm" type="button" id="tt-susp-add">' + icon('plus', 13) + ' 新增停课</button></div>' +
+      (list.length
+        ? '<div class="tt-susp-table-wrap"><table class="tt-susp-table"><thead><tr><th>停课日期</th><th>停课原因</th><th>备注</th><th>状态</th><th class="is-right">操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+        : '<div class="tt-susp-empty">还没有停课安排。运动会、月假这类整天不上课的日子，记在这里。</div>') +
+      '</section>';
+  }
+
+  function openSuspensionEditor(item) {
+    const isNew = !item;
+    const body = el('<div class="form-grid">' +
+      '<div class="field"><label class="field-label" for="tt-sp-date">停课日期</label>' +
+        '<input class="input" id="tt-sp-date" type="date" value="' + esc(item?.date || ymd(new Date())) + '"></div>' +
+      '<div class="field"><label class="field-label" for="tt-sp-reason">停课原因</label>' +
+        '<input class="input" id="tt-sp-reason" value="' + esc(item?.reason || '') + '" placeholder="如：学校运动会、月假"></div>' +
+      '<div class="field is-full"><label class="field-label" for="tt-sp-remark">备注</label>' +
+        '<input class="input" id="tt-sp-remark" value="' + esc(item?.remark || '') + '" placeholder="可不填，如：周五停课一天，下周一恢复上课"></div>' +
+      '</div>');
+    const s = sheet({
+      title: isNew ? '新增停课' : '编辑停课安排',
+      body,
+      footer: '<button class="btn ghost" type="button" data-cancel>取消</button><button class="btn primary" type="button" data-save>保存</button>',
+    });
+    s.wrap.querySelector('[data-cancel]').onclick = () => s.close();
+    const saveBtn = s.wrap.querySelector('[data-save]');
+    saving(saveBtn, async () => {
+      const date = String(body.querySelector('#tt-sp-date').value || '').trim();
+      const reason = String(body.querySelector('#tt-sp-reason').value || '').trim();
+      const remark = String(body.querySelector('#tt-sp-remark').value || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('请选择停课日期', 'err'); return; }
+      if (!reason) { toast('请填写停课原因', 'err'); return; }
+      if (suspensions.some((row) => row.date === date && row.id !== item?.id)) { toast('这一天已经有停课安排了', 'err'); return; }
+      const next = isNew
+        ? [...suspensions, { id: 'susp-' + Date.now().toString(36), date, reason, remark }]
+        : suspensions.map((row) => (row.id === item.id ? { ...row, date, reason, remark } : row));
+      await saveTimetablePrefs({ suspensions: normalizeSuspensions(next) });
+      suspensions = normalizeSuspensions(next);
+      s.close();
+      toast(isNew ? '已新增停课安排' : '已保存停课安排');
+      paint();
+    });
   }
 
   function paint() {
@@ -403,7 +553,7 @@ export async function renderTimetable(box) {
       '</div></div>' +
       reminderHtml(visible) +
       gridHtml(visible, periods) +
-      '<div class="tt-summary-bar"><span>当前课表共 ' + visible.length + ' 节课程</span><span>课程数据在本机保存，并通过工作台现有云同步机制同步到其他设备</span></div>' +
+      suspensionsHtml() +
       '</section>';
     box.querySelector('.tt-workspace')?.style.setProperty('--tt-period-count', String(Math.max(periods.length, 1)));
     bind(visible, periods);
@@ -628,6 +778,44 @@ export async function renderTimetable(box) {
 
   function bind(visible, periods) {
     box.querySelector('#tt-title-edit')?.addEventListener('click', openTitleEditor);
+    box.querySelectorAll('[data-week-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        weekOffset += Number(btn.dataset.weekStep) || 0;
+        paint();
+      });
+    });
+    box.querySelector('[data-week-back]')?.addEventListener('click', () => {
+      weekOffset = 0;
+      paint();
+    });
+    box.querySelector('#tt-susp-add')?.addEventListener('click', () => openSuspensionEditor(null));
+    box.querySelectorAll('[data-susp-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => openSuspensionEditor(suspensions.find((row) => row.id === btn.dataset.suspEdit) || null));
+    });
+    box.querySelectorAll('[data-susp-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const item = suspensions.find((row) => row.id === btn.dataset.suspDel);
+        if (!item) return;
+        const ok = await confirmDialog('取消 ' + item.date + ' 的停课安排「' + item.reason + '」？', { title: '取消停课安排', danger: true, okText: '取消安排' });
+        if (!ok) return;
+        try {
+          const next = suspensions.filter((row) => row.id !== item.id);
+          await saveTimetablePrefs({ suspensions: next });
+          suspensions = next;
+          toast('已取消停课安排');
+          paint();
+        } catch (error) { toast(error?.message || '取消失败', 'err'); }
+      });
+    });
+    box.querySelectorAll('[data-susp-goto]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = suspensions.find((row) => row.id === btn.dataset.suspGoto);
+        if (!item) return;
+        weekOffset = weeksBetween(new Date(), new Date(item.date + 'T00:00:00'));
+        paint();
+        box.querySelector('#tt-schedule')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
+    });
     box.querySelector('#tt-add')?.addEventListener('click', () => openCourseEditor(null, periods));
     box.querySelector('#tt-period-settings')?.addEventListener('click', () => openPeriodSettings());
     box.querySelector('#tt-import')?.addEventListener('click', () => openImportDialog());

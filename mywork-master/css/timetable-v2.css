@@ -1,0 +1,561 @@
+/* ==========================================================================
+   课表 v2 —— 对齐「我的课表」设计稿
+   （周切换 + 日期表头 + 扁平课程块 + 停课安排）
+   加载顺序在 ui-v2.css 之后，只覆盖课表页，不动其它页面。
+   ========================================================================== */
+
+/* ---------- 页面骨架 ---------- */
+#main .tt-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  /* 行高固定 46：设计稿就是「9 节 + 午休」一屏能看完的密度 */
+  --tt-row-height: 46px;
+  --ttv-line: #eef0f7;
+  --ttv-line-soft: #f4f5fa;
+  --ttv-ink: #1f2544;
+  --ttv-ink-2: #6b7290;
+  --ttv-ink-3: #9aa0b8;
+  --ttv-purple: #7c3aed;
+  --ttv-purple-bg: #f4edff;
+  --ttv-purple-line: #e7d8fc;
+}
+
+#main .tt-workspace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 2px 0;
+}
+#main .tt-workspace-title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: .2px;
+  color: var(--ttv-ink);
+}
+#main .tt-workspace-head .tt-toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#main .tt-workspace-head .tt-toolbar-actions .btn.sm { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 9px; }
+
+/* ---------- 今日焦点卡 ---------- */
+#main .tt-workspace .tt-reminder.tt-focus-card {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 0;
+  padding: 16px 22px;
+  background: #fff;
+  border: 1px solid var(--ttv-line);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(31, 37, 68, .03);
+}
+#main .tt-focus-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#main .tt-focus-kicker {
+  align-self: flex-start;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ttv-ink-3);
+  letter-spacing: .2px;
+}
+#main .tt-focus-empty { font-size: 15.5px; font-weight: 700; color: var(--ttv-ink); }
+#main .tt-focus-pair { display: flex; align-items: baseline; gap: 12px; }
+#main .tt-focus-class { font-size: 17px; font-weight: 800; color: var(--ttv-ink); }
+#main .tt-focus-time { font-size: 14px; font-weight: 700; color: var(--ttv-purple); font-variant-numeric: tabular-nums; }
+#main .tt-focus-meta { font-size: 12.5px; color: var(--ttv-ink-2); }
+
+#main .tt-focus-aside {
+  flex: 0 0 auto;
+  min-width: 168px;
+  padding-left: 22px;
+  border-left: 1px solid var(--ttv-line-soft);
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+#main .tt-focus-date { font-size: 11.5px; color: var(--ttv-ink-3); margin-bottom: 0 !important; }
+#main .tt-focus-countdown-label { font-size: 11.5px; color: var(--ttv-ink-3); }
+#main .tt-focus-countdown {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ttv-ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+/* 今天没课：右侧那条横线（设计稿里就是一道短杠，不写数字）。
+   ui-v2 把 .free 状态下的数字 display:none 了，这里要显式放出来。 */
+#main .tt-focus-card.free .tt-focus-countdown {
+  display: block !important;
+  font-size: 0;
+  color: transparent;
+}
+#main .tt-focus-card.free .tt-focus-countdown::after {
+  content: '';
+  display: block;
+  width: 46px;
+  height: 2px;
+  margin-top: 6px;
+  border-radius: 1px;
+  background: #1f2544;
+}
+#main .tt-focus-card.class .tt-focus-countdown { color: var(--ttv-purple); }
+#main .tt-focus-card.is-rest { border-color: #f7e2c8; background: #fffdf8; }
+#main .tt-focus-card.is-rest .tt-focus-kicker { color: #b57608; }
+
+/* ---------- 卡片外壳 ---------- */
+#main .tt-workspace .tt-card {
+  background: #fff;
+  border: 1px solid var(--ttv-line);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(31, 37, 68, .03);
+  overflow: hidden;
+}
+
+/* ---------- 课表卡头 ---------- */
+#main .tt-workspace .tt-schedule-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--ttv-line-soft);
+}
+#main .tt-workspace .tt-grid-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+#main .tt-workspace .tt-grid-title-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--ttv-purple-bg);
+  color: var(--ttv-purple);
+}
+#main .tt-workspace .tt-grid-title strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ttv-ink);
+  letter-spacing: .1px;
+}
+#main .tt-workspace .tt-title-edit {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--ttv-ink-3);
+  cursor: pointer;
+  opacity: .85;
+}
+#main .tt-workspace .tt-title-edit:hover { border-color: var(--ttv-line); background: #fafbfe; color: var(--ttv-ink); }
+#main .tt-workspace .tt-grid-title-note {
+  margin-left: 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ttv-ink-3);
+}
+
+/* 周切换 */
+#main .tt-week-nav { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+#main .tt-week-step {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 1px solid var(--ttv-line);
+  border-radius: 8px;
+  background: #fff;
+  color: #5b6280;
+  cursor: pointer;
+  transition: background .13s, color .13s, border-color .13s;
+}
+#main .tt-week-step:hover { background: #f7f8fd; color: var(--ttv-ink); border-color: #dfe3ef; }
+#main .tt-week-range {
+  min-width: 100px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #3a4160;
+  font-variant-numeric: tabular-nums;
+}
+#main .tt-week-back {
+  height: 27px;
+  margin-left: 3px;
+  padding: 0 10px;
+  border: 1px solid var(--ttv-line);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+  color: #5b6280;
+  cursor: pointer;
+}
+#main .tt-week-back:hover:not(:disabled) { background: #f7f8fd; color: var(--ttv-ink); }
+#main .tt-week-back:disabled { opacity: .45; cursor: default; }
+
+/* ---------- 表格 ---------- */
+#main .tt-workspace .tt-grid-scroll {
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+  background: #fff;
+}
+#main .tt-workspace .tt-grid-table.tt-week-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+#main .tt-workspace .tt-week-grid .tt-col-period { width: 78px; }
+#main .tt-workspace .tt-week-grid .tt-col-time { width: 96px; }
+
+#main .tt-workspace .tt-week-grid { table-layout: fixed; }
+#main .tt-workspace .tt-scroll-hint { display: none; }
+#main .tt-workspace .tt-week-grid .tt-col-period { width: 66px; }
+#main .tt-workspace .tt-week-grid .tt-col-time { width: 112px; }
+#main .tt-workspace .tt-week-grid th,
+#main .tt-workspace .tt-week-grid td {
+  border-right: 1px solid var(--ttv-line-soft);
+  border-bottom: 1px solid var(--ttv-line-soft);
+}
+#main .tt-workspace .tt-week-grid tbody tr { height: 46px; }
+#main .tt-workspace .tt-week-grid tr > *:last-child { border-right: 0; }
+#main .tt-workspace .tt-week-grid tbody tr:last-child > * { border-bottom: 0; }
+
+#main .tt-workspace .tt-week-grid thead th {
+  height: 46px;
+  padding: 6px 8px;
+  background: #fafbfe;
+  font-weight: 600;
+  color: var(--ttv-ink-2);
+}
+#main .tt-workspace .tt-week-grid .tt-grid-corner {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ttv-ink-3);
+  text-align: center;
+}
+#main .tt-weekday-head { text-align: center; }
+#main .tt-wd-name { display: block; font-size: 12.5px; font-weight: 700; color: #3a4160; }
+#main .tt-wd-date {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ttv-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+#main .tt-weekday-head.is-today .tt-wd-name { color: var(--ttv-purple); }
+#main .tt-weekday-head.is-today .tt-wd-date { color: var(--ttv-purple); }
+#main .tt-weekday-head.is-suspended .tt-wd-date { color: #b57608; }
+#main .tt-wd-x {
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 700;
+  border-radius: 4px;
+  background: #fff3df;
+  color: #b57608;
+}
+
+#main .tt-workspace .tt-week-grid .tt-period-cell {
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ttv-ink);
+  background: #fff;
+}
+#main .tt-workspace .tt-week-grid .tt-time-cell {
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ttv-ink-2);
+  font-variant-numeric: tabular-nums;
+  background: #fff;
+}
+
+/* 单元格 */
+#main .tt-workspace .tt-slot {
+  padding: 2px !important;
+  vertical-align: middle;
+  background: #fff;
+  transition: background .13s;
+}
+#main .tt-workspace .tt-slot.is-today { background: #fcfaff; }
+#main .tt-workspace .tt-slot.is-empty:hover { background: #faf8ff; }
+#main .tt-workspace .tt-slot.is-suspended { background: #fffdf8; }
+
+#main .tt-workspace .tt-empty-add {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 42px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #ccd1e2;
+  font-size: 15px;
+  font-weight: 400;
+  cursor: pointer;
+  opacity: .6;
+  transition: background .13s, color .13s, opacity .13s;
+}
+#main .tt-workspace .tt-slot.is-empty:hover .tt-empty-add { background: #f2ecff; color: var(--ttv-purple); opacity: 1; }
+
+/* 课程块：纯色 + 左侧竖条，去掉渐变和图标，信息更清楚 */
+#main .tt-workspace .tt-course-block {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  text-align: left;
+  gap: 1px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px 4px 9px;
+  border: 0;
+  border-left: 3px solid #8b5cf6;
+  border-radius: 8px;
+  background: var(--ttv-purple-bg);
+  box-shadow: none;
+  transform: none;
+}
+#main .tt-workspace .tt-course-block:hover { box-shadow: 0 3px 10px rgba(90, 60, 160, .10); transform: none; }
+#main .tt-workspace .tt-course-icon,
+#main .tt-workspace .tt-course-time { display: none !important; }
+#main .tt-workspace .tt-course-content { display: flex; flex-direction: column; align-items: flex-start; gap: 0; width: 100%; min-width: 0; }
+#main .tt-workspace .tt-course-heading { width: 100%; }
+#main .tt-workspace .tt-course-subject {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #3b2b63;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#main .tt-workspace .tt-course-class {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #7b6a9c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 年级配色：保持区分度，但都压成同一套扁平质感 */
+#main .tt-workspace .tt-course-block.tt-grade-1 {
+  border-color: #cfe0fd; border-left-color: #2f6fe4; background: #eff5ff; color: #1c4ba8;
+}
+#main .tt-workspace .tt-course-block.tt-grade-1 .tt-course-subject { color: #1c4ba8; }
+#main .tt-workspace .tt-course-block.tt-grade-1 .tt-course-class { color: #5b7cb5; }
+#main .tt-workspace .tt-course-block.tt-grade-2 {
+  border-color: var(--ttv-purple-line); border-left-color: #8b5cf6; background: var(--ttv-purple-bg); color: #3b2b63;
+}
+#main .tt-workspace .tt-course-block.tt-grade-2 .tt-course-subject { color: #3b2b63; }
+#main .tt-workspace .tt-course-block.tt-grade-2 .tt-course-class { color: #7b6a9c; }
+#main .tt-workspace .tt-course-block.tt-grade-3 {
+  border-color: #fbd9dd; border-left-color: #dc4c5c; background: #fff1f2; color: #a42534;
+}
+#main .tt-workspace .tt-course-block.tt-grade-3 .tt-course-subject { color: #a42534; }
+#main .tt-workspace .tt-course-block.tt-grade-3 .tt-course-class { color: #b96773; }
+#main .tt-workspace .tt-course-block.tt-grade-all {
+  border-color: #c8ebd9; border-left-color: #22a06b; background: #eaf8f1; color: #0f7a4e;
+}
+#main .tt-workspace .tt-course-block.tt-grade-all .tt-course-subject { color: #0f7a4e; }
+#main .tt-workspace .tt-course-block.tt-grade-all .tt-course-class { color: #5c9a80; }
+
+/* 课程块上的小操作：hover 才出现 */
+#main .tt-workspace .tt-course-actions { top: 3px; right: 3px; gap: 2px; }
+#main .tt-workspace .tt-course-action {
+  width: 19px; height: 19px; border-radius: 5px;
+  background: rgba(255, 255, 255, .86);
+  border: 1px solid rgba(31, 37, 68, .06);
+  color: #6b7290;
+}
+#main .tt-workspace .tt-course-action:hover { color: var(--ttv-ink); background: #fff; }
+#main .tt-workspace .tt-course-action.danger:hover { color: #d64545; background: #fff5f5; }
+
+/* 当前课/下一节课标记 */
+#main .tt-workspace .tt-course-block.now { outline: 2px solid #e69a36; outline-offset: -1px; box-shadow: 0 0 0 3px rgba(230, 154, 54, .12); }
+#main .tt-workspace .tt-next-badge { background: #e69a36; border-radius: 5px; font-size: 9.5px; padding: 0 4px; }
+
+/* 午休横条 */
+#main .tt-workspace .tt-lunch-row .tt-period-cell { font-size: 12px; font-weight: 700; color: #7c5cd6; background: #fbf8ff; }
+#main .tt-workspace .tt-lunch-cell {
+  height: 40px !important;
+  background: #f5efff !important;
+  color: #7c5cd6 !important;
+  border-right: 0 !important;
+}
+#main .tt-workspace .tt-lunch-content { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
+#main .tt-workspace .tt-lunch-content span { font-weight: 600; }
+#main .tt-workspace .tt-lunch-content strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---------- 停课安排 ---------- */
+#main .tt-susp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 12px;
+}
+#main .tt-susp-title { margin: 0; font-size: 16px; font-weight: 800; color: var(--ttv-ink); }
+#main .tt-susp-note { margin: 5px 0 0; font-size: 12px; color: var(--ttv-ink-2); }
+#main .tt-susp-head .btn.sm { height: 32px; padding: 0 13px; font-size: 13px; border-radius: 9px; flex: 0 0 auto; }
+
+#main .tt-susp-table-wrap { overflow-x: auto; }
+#main .tt-susp-table { width: 100%; border-collapse: collapse; }
+#main .tt-susp-table th {
+  padding: 9px 18px;
+  background: #fafbfe;
+  border-top: 1px solid var(--ttv-line-soft);
+  border-bottom: 1px solid var(--ttv-line-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ttv-ink-3);
+  text-align: left;
+  white-space: nowrap;
+}
+#main .tt-susp-table th.is-right { text-align: right; }
+#main .tt-susp-table td {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--ttv-line-soft);
+  font-size: 13px;
+  color: var(--ttv-ink);
+  vertical-align: middle;
+}
+#main .tt-susp-table tr:last-child td { border-bottom: 0; }
+#main .tt-susp-table .tt-sp-date { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+#main .tt-susp-table .tt-sp-remark { color: var(--ttv-ink-2); }
+#main .tt-susp-table .tt-sp-acts { text-align: right; white-space: nowrap; }
+
+#main .tt-sp-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#main .tt-sp-chip.wait { background: #fff3df; color: #b57608; }
+#main .tt-sp-chip.now { background: #ffe9e9; color: #c62828; }
+#main .tt-sp-chip.done { background: #f1f3f9; color: #8a90a8; }
+
+#main .tt-link {
+  margin-left: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #3b6ef6;
+  cursor: pointer;
+}
+#main .tt-link:first-child { margin-left: 0; }
+#main .tt-link:hover { text-decoration: underline; }
+#main .tt-link.danger { color: #d64545; }
+
+#main .tt-susp-empty {
+  margin: 0 18px 18px;
+  padding: 22px 16px;
+  border: 1px dashed var(--ttv-line);
+  border-radius: 10px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ttv-ink-3);
+}
+
+/* ---------- 手机 ---------- */
+@media (max-width: 760px) {
+  #main .tt-workspace { gap: 12px; }
+  #main .tt-workspace-head { align-items: flex-start; }
+  #main .tt-workspace-title { font-size: 20px; }
+  #main .tt-workspace-head .tt-toolbar-actions { gap: 6px; }
+  #main .tt-workspace-head .tt-toolbar-actions .btn.sm { height: 30px; padding: 0 10px; font-size: 12px; }
+
+  #main .tt-workspace .tt-reminder.tt-focus-card { flex-direction: column; gap: 10px; padding: 14px 16px; }
+  #main .tt-focus-aside {
+    min-width: 0;
+    width: 100%;
+    padding-left: 0;
+    padding-top: 10px;
+    border-left: 0;
+    border-top: 1px dashed var(--ttv-line-soft);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  #main .tt-workspace .tt-schedule-head { flex-wrap: wrap; gap: 10px; padding: 12px 14px; }
+  #main .tt-week-nav { width: 100%; justify-content: space-between; }
+  #main .tt-week-range { min-width: 0; flex: 1; }
+
+  #main .tt-workspace .tt-week-grid .tt-col-period { width: 62px; }
+  #main .tt-workspace .tt-week-grid .tt-col-time { width: 74px; }
+  #main .tt-workspace .tt-week-grid thead th { height: 42px; }
+  #main .tt-workspace .tt-scroll-hint {
+    display: block;
+    padding: 8px 14px 12px;
+    font-size: 11.5px;
+    color: var(--ttv-ink-3);
+    text-align: center;
+  }
+  #main .tt-workspace .tt-course-subject { font-size: 12px; }
+  #main .tt-workspace .tt-course-class { font-size: 11px; }
+
+  #main .tt-susp-head { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 14px 10px; }
+  #main .tt-susp-head .btn.sm { align-self: flex-start; }
+
+  /* 停课表在窄屏改成一行一卡：日期 + 状态在上，原因/备注换行，操作在底部 */
+  #main .tt-susp-table,
+  #main .tt-susp-table tbody { display: block; width: 100%; }
+  #main .tt-susp-table thead { display: none; }
+  #main .tt-susp-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "date state"
+      "reason reason"
+      "remark remark"
+      "acts acts";
+    gap: 2px 10px;
+    margin: 0 12px 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--ttv-line-soft);
+  }
+  #main .tt-susp-table tr:last-child { border-bottom: 0; margin-bottom: 4px; }
+  #main .tt-susp-table td {
+    display: block;
+    border: 0;
+    padding: 0;
+    white-space: normal;
+    word-break: break-word;
+  }
+  #main .tt-susp-table .tt-sp-date { grid-area: date; font-size: 14px; font-weight: 700; color: var(--ttv-ink); }
+  #main .tt-susp-table .tt-sp-state { grid-area: state; justify-self: end; }
+  #main .tt-susp-table .tt-sp-reason { grid-area: reason; font-size: 13px; color: var(--ttv-ink-2); }
+  #main .tt-susp-table .tt-sp-reason::before { content: "原因 · "; color: var(--ttv-ink-3); }
+  #main .tt-susp-table .tt-sp-remark { grid-area: remark; font-size: 12px; color: var(--ttv-ink-3); line-height: 1.5; }
+  #main .tt-susp-table .tt-sp-remark.is-empty { display: none; }
+  #main .tt-susp-table .tt-sp-acts { grid-area: acts; display: flex; gap: 14px; margin-top: 8px; }
+  #main .tt-susp-table .tt-sp-acts .tt-link { font-size: 12.5px; }
+}
