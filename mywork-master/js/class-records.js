@@ -1,5 +1,6 @@
 import { api, classPickerAuto, esc, el, sheet, saving, confirmDialog, toast, download, normGrade, inferGrade, normClass, clsShort } from './core.js';
-import { cleanPeriodTime, resolveTimetablePeriods } from './timetable-periods.mjs';
+import { normalizeLessonSubject } from './lesson-subject.mjs';
+import { cleanPeriodTime, getCanonicalPeriodNumber, resolveTimetablePeriods } from './timetable-periods.mjs';
 
 /* 上课类型：预设 + 可手动输入。预设用来带默认课时费与支付状态；
    手动输入或自定义类型按「课时费 0 / 已支付」兜底。
@@ -109,7 +110,17 @@ const packRelatedPeople = (substitutePerson, originalTeacher = '', originalClass
   };
   return value.substitute_person || value.original_teacher || value.original_class ? JSON.stringify(value) : null;
 };
-const rowSubject = (row) => String(row.subject || '').trim();
+const rowSubject = (row) => normalizeLessonSubject(row.subject);
+const subjectGroup = (row) => rowSubject(row) || '未填写学科';
+const ACTUAL_TYPES = new Set(['正常上课', '我代别人上课', '换课']);
+const isNormal = (row) => normalizeTypeKey(row.class_type) === '正常上课';
+const isAutomatic = (row) => isNormal(row) && String(row.remark || '').trim() === '自动登记';
+const totalFee = (rows) => rows.reduce((total, row) => total + (Number(row.amount) || 0), 0);
+const within = (date, plan) => date >= plan.start && date <= plan.end;
+const isWithdrawn = (row, plans) => isAutomatic(row) && plans.some((plan) =>
+  plan.withdraw && within(splitClassTime(row.class_time).date, plan));
+const actualLessons = (rows, plans) => rows.filter((row) =>
+  ACTUAL_TYPES.has(normalizeTypeKey(row.class_type)) && !isWithdrawn(row, plans));
 const rowGrade = (row) => normGrade(row.grade) || inferGrade(row.class_name);
 const rowClass = (row) => normClass(row.class_name, rowGrade(row));
 const rowMonth = (row) => row.class_month || parseMonth(row.class_time);
@@ -134,12 +145,6 @@ const typeBadgeClass = (type) => {
     '考试': 'exam', exam: 'exam'
   })[chi] || 'other';
 };
-/* 「本月上课总览」格子配色：类型沿用徽章的七种颜色，学科按出现顺序分色。 */
-const OV_TYPE_COLOR = {
-  normal: '#12835b', 'i-substitute': '#286fc5', substituted: '#7650c9',
-  swap: '#d48806', holiday: '#b15a00', exam: '#6a1fb5', other: '#9aa3af',
-};
-const OV_SUBJ_COLORS = ['#2563eb', '#7c3aed', '#0891b2', '#c2410c', '#15803d', '#a16207', '#be185d', '#4b5563'];
 /* 一个状态一种颜色，扫一眼就知道哪些钱还没着落：绿色只留给真的已到账，
    学校代付、待付、没付分开标；「无需支付」是已下线的历史值，用最弱的灰；
    空值单独给虚线框，漏填的记录在表里要能一眼挑出来。 */
@@ -156,7 +161,7 @@ const clip = (value, max = 26) => {
   const text = String(value || '').replace(/\s+/g, ' ').trim();
   return text.length > max ? text.slice(0, max) + '…' : text;
 };
-const labelOf = (type) => TYPE_LABEL[type] || TYPE_LABEL_ENG[type] || type || '未分类';
+const labelOf = (type) => normalizeTypeKey(type) === '换课' ? '实际换课' : TYPE_LABEL[type] || TYPE_LABEL_ENG[type] || type || '未分类';
 
 /* 表单与列表共用的列顺序 —— 改这里之前先确认「列表显示顺序跟表单一致」这条约定。 */
 const COLUMNS = ['上课日期', '上课年级', '上课班级', '节次', '学科', '上课类型', '上课人', '代课人', '课时费（元）', '支付状态', '备注说明'];
@@ -167,11 +172,14 @@ export async function renderClassRecords(root) {
   let month = currentMonthKey();
   let page = 1;
   let pageSize = 10;
+  let plans = [];
+  let enrollment;
 
   root.innerHTML = `
     <section class="cr-page">
       <style>
         .cr-page{display:flex;flex-direction:column;gap:18px;min-width:0}
+        .cr-page *{box-sizing:border-box}
         .cr-header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
         .cr-heading{min-width:240px}
         .cr-eyebrow{font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--primary,#4f46e5);margin-bottom:5px}
@@ -191,67 +199,25 @@ export async function renderClassRecords(root) {
         .cr-btn:hover{border-color:var(--primary,#4f46e5);color:var(--primary,#4f46e5)}
         .cr-btn.primary{background:var(--primary,#4f46e5);border-color:var(--primary,#4f46e5);color:#fff;box-shadow:0 4px 12px color-mix(in srgb,var(--primary,#4f46e5) 20%,transparent)}
         .cr-btn.primary:hover{filter:brightness(.97);color:#fff}
-        .cr-section-head,.cr-records-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:11px}
-        .cr-section-title{font-size:15px;font-weight:700;color:var(--text,#1d2129)}
-        .cr-section-note{font-size:12px;color:var(--text-3,#86909c);margin-top:4px}
-        .cr-section-hint{font-size:12px;font-weight:650;color:var(--text-2,#4e5969);white-space:nowrap}
-        .cr-kpi-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-        .cr-kpi-card{position:relative;overflow:hidden;min-width:0;padding:16px 17px 14px;background:var(--card,#fff);border:1px solid var(--line,#e5e6eb);border-radius:13px;box-shadow:var(--shadow-s,0 2px 8px rgba(31,35,41,.035))}
-        .cr-kpi-card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--cr-accent,var(--primary,#4f46e5))}
-        .cr-kpi-card.total{--cr-accent:var(--primary,#4f46e5)}
-        .cr-kpi-card.normal{--cr-accent:#16a36a}
-        .cr-kpi-card.i-substitute{--cr-accent:#4387e8}
-        .cr-kpi-card.substituted{--cr-accent:#7650c9}
-        .cr-kpi-card.swap{--cr-accent:#e69a32}
-        .cr-kpi-label{font-size:12px;color:var(--text-3,#86909c);font-weight:600}
-        .cr-kpi-number{font-size:29px;line-height:1.25;font-weight:750;letter-spacing:-.03em;color:var(--text,#1d2129);margin-top:8px;font-variant-numeric:tabular-nums}
-        .cr-kpi-foot{font-size:11px;color:var(--text-3,#86909c);margin-top:5px}
-        .cr-subject-summary{display:flex;flex-direction:column;gap:8px;margin-top:12px}
-        .cr-subject-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}
-        .cr-subject-stat{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 14px;padding:11px 14px;border:1px solid var(--line,#e5e6eb);border-radius:9px;background:var(--card,#fff);font-size:13px}
-        .cr-subject-stat span{color:var(--text-2,#4e5969);font-variant-numeric:tabular-nums}
-        /* 本月上课总览：类型与学科共用一套格子，点格子即筛选 */
-        .cr-ov{border:1px solid var(--line,#e5e6eb);border-radius:14px;background:var(--card,#fff);box-shadow:var(--shadow-s,0 2px 8px rgba(31,35,41,.035))}
-        .cr-ov-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:13px 20px 11px}
-        .cr-ov-title{font-size:15px;font-weight:700;color:var(--text,#1d2129);white-space:nowrap}
-        .cr-ov-note{font-size:12px;color:var(--text-3,#86909c)}
-        .cr-ov-pill{display:none;align-items:center;gap:6px;height:24px;padding:0 5px 0 9px;border-radius:7px;background:color-mix(in srgb,var(--primary,#4f46e5) 9%,#fff);color:var(--primary,#4f46e5);font-size:11.5px;font-weight:650}
-        .cr-ov-pill.on{display:inline-flex}
-        .cr-ov-pill button{width:16px;height:16px;padding:0;border:0;border-radius:5px;background:color-mix(in srgb,var(--primary,#4f46e5) 15%,#fff);color:inherit;font-size:10px;line-height:1;cursor:pointer}
-        .cr-ov-range{margin-left:auto;font-size:12px;color:var(--text-3,#86909c);font-variant-numeric:tabular-nums;white-space:nowrap}
-        .cr-ov-body{padding:0 20px 16px}
-        /* 总览改成竖排列表：类型、学科各一栏，一行一项，不再横着铺一串小格子 */
-        #cr-ov-flow{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
-        .cr-ov-col{min-width:0}
-        .cr-ov-label{display:flex;align-items:center;gap:7px;margin:0 0 8px 1px;font-size:11.5px;color:var(--text-3,#86909c)}
-        .cr-ov-label i{flex:1;height:1px;background:var(--line,#eef0f3)}
-        .cr-ov-label em{font-style:normal}
-        .cr-ov-grid{display:grid;grid-template-columns:1fr;gap:6px}
-        .cr-ov-cell{position:relative;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:14px;height:42px;min-width:0;padding:0 13px;border:1px solid #eef0f4;border-radius:9px;background:var(--card,#fff);font:inherit;text-align:left;cursor:pointer;overflow:hidden;transition:border-color .12s,box-shadow .12s,background .12s}
-        .cr-ov-cell:before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:0 3px 3px 0;background:var(--c,#86909c);opacity:.9}
-        .cr-ov-cell:hover{border-color:color-mix(in srgb,var(--primary,#4f46e5) 28%,#eef0f4);box-shadow:0 1px 4px rgba(31,35,41,.06)}
-        .cr-ov-top{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--text-2,#4e5969);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-        .cr-ov-top i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--c,#86909c)}
-        .cr-ov-num{display:flex;align-items:baseline;gap:3px;min-width:0;margin-left:auto;flex:none}
-        .cr-ov-num b{font-size:17px;font-weight:750;line-height:1;letter-spacing:-.02em;color:var(--text,#1d2129);font-variant-numeric:tabular-nums}
-        .cr-ov-num s{text-decoration:none;font-size:10.5px;color:var(--text-3,#86909c)}
-        .cr-ov-num u{text-decoration:none;margin-left:8px;min-width:52px;text-align:right;font-size:11.5px;color:var(--text-3,#86909c);font-variant-numeric:tabular-nums}
-        @media (max-width: 960px){ #cr-ov-flow{grid-template-columns:1fr;gap:16px} }
-        .cr-ov-cell.zero{background:#fbfcfe;border-color:#eef1f6}
-        .cr-ov-cell.zero:before{display:none}
-        .cr-ov-cell.zero .cr-ov-top{color:#aeb6c2}
-        .cr-ov-cell.zero .cr-ov-top i{background:#fff;border:1.5px solid #d7dde6}
-        .cr-ov-cell.zero .cr-ov-num b{color:#c2c9d4}
-        .cr-ov-cell.zero .cr-ov-num u{color:#c8cfd9}
-        .cr-ov-cell.sel{border-color:var(--primary,#4f46e5);background:color-mix(in srgb,var(--primary,#4f46e5) 6%,#fff);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary,#4f46e5) 10%,transparent)}
-        .cr-ov-cell.sel .cr-ov-top,.cr-ov-cell.sel .cr-ov-num b{color:var(--primary,#4f46e5)}
-        .cr-ov-cell.dim{opacity:.45}
-        .cr-ov-cell.total{background:var(--surface-2,#f5f6f8);border-color:#e6ebf3;cursor:default}
-        .cr-ov-cell.total:before{display:none}
-        .cr-ov-cell.total .cr-ov-top{color:var(--text-3,#86909c)}
-        .cr-ov-cell.total .cr-ov-top em{margin-left:auto;font-style:normal;font-size:10.5px;font-weight:600;color:#d48806;letter-spacing:0}
-        .cr-ov-cell.total .cr-ov-num u{color:var(--text-2,#4e5969);font-weight:650}
-        .cr-ov-blank{display:none;padding:26px 0 8px;text-align:center;color:var(--text-3,#86909c);font-size:12.5px}.cr-ov-body.is-empty #cr-ov-flow{display:none}.cr-ov-body.is-empty .cr-ov-blank{display:block}.cr-ov-empty{grid-column:1/-1;display:flex;align-items:center;justify-content:center;height:56px;border:1px dashed var(--line,#e5e6eb);border-radius:10px;color:var(--text-3,#86909c);font-size:12px}
+        .cr-ov-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+        .cr-ov-title{font-size:18px;font-weight:750;color:var(--text,#1d2129)}
+        .cr-ov-note{font-size:12px;color:var(--text-2,#4e5969)}
+        .cr-ov-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+        .cr-ov-cell{box-sizing:border-box;display:grid;grid-template-rows:auto 1fr auto;gap:8px;min-width:0;min-height:150px;padding:16px 21px;border:0;border-radius:13px;background:#17366a;color:#fff;font:inherit;text-align:left}
+        button.cr-ov-cell{cursor:pointer}
+        button.cr-ov-cell:hover,button.cr-ov-cell[aria-pressed="true"]{background:#234781}
+        button.cr-ov-cell[aria-pressed="true"]{box-shadow:inset 0 0 0 2px #93b8ff}
+        button.cr-ov-cell:focus-visible{outline:3px solid #7faaff;outline-offset:2px}
+        .cr-ov-label,.cr-ov-fee{color:#d7e7ff}
+        .cr-ov-number{font-size:37px;line-height:1.15;letter-spacing:-.05em;font-weight:750;font-variant-numeric:tabular-nums}
+        .cr-ov-number small{font-size:14px;letter-spacing:0;margin-left:5px}
+        .cr-ov-fee{display:flex;justify-content:space-between;align-items:center;gap:5px;border-top:1px solid #46628f;padding-top:8px;font-size:12px;flex-wrap:wrap}
+        .cr-ov-fee strong{font-size:16px;color:#fff}
+        .cr-plan-entry{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line,#e5e6eb)}
+        .cr-plan-note{padding:9px 12px;border-radius:8px;background:var(--surface-2,#f2f6fa);color:var(--text-2,#4e5969);margin:12px 0}
+        .cr-plan-review{display:flex;align-items:center;gap:8px;margin:12px 0}
+        .cr-plan-review[hidden]{display:none}
+        @media(max-width:720px){.cr-ov-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cr-ov-cell{min-height:132px;padding:12px 14px}.cr-ov-cell:first-child{grid-column:1/-1}}
         .cr-records-section{display:flex;flex-direction:column;gap:12px;min-width:0}
         .cr-records-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:0}
         .cr-records-head h3{margin:0;font-size:18px;font-weight:750;color:var(--text,#1d2129)}
@@ -324,13 +290,11 @@ export async function renderClassRecords(root) {
         .cr-viewer-item span{font-size:11.5px;color:var(--text-3,#86909c);font-weight:600}
         .cr-viewer-item strong{font-size:13px;color:var(--text,#1d2129);font-weight:650;word-break:break-all}
         .cr-viewer-item.full{grid-column:1/-1}
-        @media(max-width:1100px){.cr-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.cr-filter-bar select{min-width:115px}.cr-ov-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+        @media(max-width:1100px){.cr-filter-bar select{min-width:115px}}
         @media(max-width:720px){
           .cr-page{gap:14px}.cr-header{align-items:flex-start}.cr-title{font-size:22px}
-          .cr-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cr-kpi-card{padding:12px}.cr-kpi-number{font-size:24px}
-          .cr-ov-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.cr-ov-cell{height:58px;padding:7px 9px 8px}.cr-ov-num b{font-size:18px}.cr-ov-body{padding:0 14px 14px}
           .cr-month-quick,.cr-month-today{display:none}
-          .cr-records-head{align-items:flex-start}.cr-filter-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+          .cr-records-head{align-items:flex-start;flex-wrap:wrap}.cr-filter-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
           .cr-filter-bar select{width:100%;min-width:0}.cr-search{grid-column:1/-1;width:100%;min-width:0}
           .cr-filter-reset{grid-column:1/-1}.cr-pagination{align-items:flex-start;flex-direction:column}
           .sheet-mask.cr-record-drawer-mask{padding:12px}
@@ -341,7 +305,7 @@ export async function renderClassRecords(root) {
       <div class="cr-header">
         <div class="cr-heading">
           <div class="cr-title">上课记录</div>
-          <div class="cr-subtitle">按月份、上课类型和结算状态，清晰查看每一条授课记录</div>
+          <div class="cr-subtitle">按月查看实际授课明细和正常课时费</div>
         </div>
         <div class="cr-header-actions">
           <div class="cr-month-nav" role="group" aria-label="切换统计月份">
@@ -357,33 +321,20 @@ export async function renderClassRecords(root) {
         </div>
       </div>
 
-      <section class="cr-ov">
+      <section class="cr-ov" aria-labelledby="cr-ov-title">
         <div class="cr-ov-head">
-          <div class="cr-ov-title">本月上课总览</div>
-          <span class="cr-ov-note">点任一类型或学科，直接筛出对应记录</span>
-          <span class="cr-ov-pill" id="cr-ov-pill">已筛：<b id="cr-ov-pill-txt"></b><button type="button" id="cr-ov-pill-x" aria-label="清除筛选">✕</button></span>
-          <span class="cr-ov-range" id="cr-ov-range"></span>
+          <div class="cr-ov-title" id="cr-ov-title">本月上课总览</div>
+          <span class="cr-ov-note">学科统计仅计入正常上课</span>
         </div>
-        <div class="cr-ov-body" id="cr-ov-body">
-          <div id="cr-ov-flow">
-            <div class="cr-ov-col">
-              <div class="cr-ov-label">按上课类型<i></i></div>
-              <div class="cr-ov-grid" id="cr-ov-types"></div>
-            </div>
-            <div class="cr-ov-col">
-              <div class="cr-ov-label">按学科<i></i><em id="cr-ov-subj-count"></em></div>
-              <div class="cr-ov-grid" id="cr-ov-subjects"></div>
-            </div>
-          </div>
-          <div class="cr-ov-blank">本月还没有上课记录，新增后这里会按类型和学科汇总</div>
-        </div>
+        <div class="cr-ov-grid" id="cr-ov-cards"></div>
       </section>
 
       <section class="cr-records-section">
         <div class="cr-records-head">
-          <div><h3>我的上课记录</h3><p>按月份查看，列表顺序与新增表单保持一致</p></div>
+          <div><h3>我的上课记录</h3><p>明细包含本人实际上的正常课、代课和换课。</p></div>
           <div class="cr-records-side">
             <label class="cr-auto-switch" title="每节课下课后按课表自动补一条「正常上课」记录，代课、换课自己改"><input type="checkbox" id="cr-auto-toggle"><i></i><span>按课表自动登记</span></label>
+            <button class="cr-btn" id="cr-suspensions" type="button">停课安排</button>
             <span class="cr-record-count" id="cr-record-count">共 0 条记录</span>
           </div>
         </div>
@@ -393,7 +344,7 @@ export async function renderClassRecords(root) {
           <select id="cr-filter-class" aria-label="按班级筛选"><option value="">全部班级</option></select>
           <select id="cr-filter-type" aria-label="按上课类型筛选">
             <option value="">全部上课类型</option>
-            ${TYPES.map(([v, t]) => '<option value="' + esc(v) + '">' + esc(t) + '</option>').join('')}
+            ${TYPES.filter(([v]) => ACTUAL_TYPES.has(v)).map(([v]) => '<option value="' + esc(v) + '">' + esc(labelOf(v)) + '</option>').join('')}
           </select>
           <label class="cr-search"><span aria-hidden="true">⌕</span><input id="cr-search" type="search" placeholder="搜索学科、班级或老师"></label>
           <button class="cr-filter-reset" id="cr-filter-reset" type="button">重置筛选</button>
@@ -421,9 +372,16 @@ export async function renderClassRecords(root) {
   quick.innerHTML = '<option value="">最近一年…</option>' + recentMonths().map((m) => '<option value="' + m + '">' + monthLabel(m) + '</option>').join('');
 
   const load = async () => {
-    rows = await api.get('/class_records').catch((e) => { toast(e.message || '上课记录加载失败', 'err'); return []; });
-    rows = Array.isArray(rows) ? rows : [];
-    paint();
+    try {
+      const result = await api.get('/class_records');
+      rows = Array.isArray(result) ? result : [];
+      paint();
+      return true;
+    } catch (error) {
+      toast(error.message || '上课记录加载失败', 'err');
+      paint();
+      return false;
+    }
   };
 
   const setMonth = (next) => {
@@ -433,106 +391,191 @@ export async function renderClassRecords(root) {
     paint();
   };
 
-  /* ---------- 按课表自动登记 ----------
-     开关默认开，只在打开本页时补一次，不后台跑。
-     补登范围：本月 1 号到今天；当天只补「这一节已经下课」的课，
-     拿不到节次结束时间就跳过、等第二天再补，避免把正在上的课提前登记。
-     去重键 = 日期 + 班级 + 学科；用户删掉的记录进忽略表，不会再被补回来。 */
   const AUTO_ON_KEY = 'wb_cr_auto_on';
   const AUTO_IGNORE_KEY = 'wb_cr_auto_ignore';
+  const autoOn = () => localStorage.getItem(AUTO_ON_KEY) !== '0';
   const readJson = (value, fallback) => {
     if (value && typeof value === 'object') return value;
-    try { return JSON.parse(value || ''); } catch { return fallback; }
+    try { return JSON.parse(value || '') ?? fallback; } catch { return fallback; }
   };
-  const autoOn = () => localStorage.getItem(AUTO_ON_KEY) !== '0';
-  /* 键里去掉空格和年级前缀：「高二6班」和课表里的「6班」要算同一条。 */
-  const autoKey = (date, cls, subject) => [
-    date,
-    String(cls || '').replace(/\s+/g, '').replace(/^高[一二三]/, ''),
-    String(subject || '').replace(/\s+/g, ''),
+  const readPlans = (me) => {
+    const value = readJson(me?.settings, {}).classRecordSuspensions;
+    return Array.isArray(value) ? value.filter((plan) => plan?.id && plan.start && plan.end) : [];
+  };
+  const lockAuto = (run) => globalThis.navigator?.locks
+    ? navigator.locks.request('wb-class-records-auto', run)
+    : run();
+  const autoKey = (date, cls, subject, period = '') => [
+    date, String(cls || '').replace(/\s+/g, ''),
+    normalizeLessonSubject(String(subject || '').replace(/\s+/g, '')), String(period || '').replace(/\D/g, ''),
   ].join('|');
-  const ignoreKeys = () => new Set(readJson(localStorage.getItem(AUTO_IGNORE_KEY), []) || []);
-  const rememberIgnore = (key) => {
+  const rowKeys = (row) => {
+    const time = splitClassTime(row.class_time);
+    return autoKey(time.date, rowClass(row) || row.class_name, row.subject, time.period);
+  };
+  const ignoreKeys = () => {
+    const value = readJson(localStorage.getItem(AUTO_IGNORE_KEY), []);
+    return new Set((Array.isArray(value) ? value : []).map((key) => autoKey(...String(key).split('|'))));
+  };
+  const rememberIgnore = (row) => {
     const keys = ignoreKeys();
-    keys.add(key);
+    keys.add(rowKeys(row));
     localStorage.setItem(AUTO_IGNORE_KEY, JSON.stringify([...keys].slice(-800)));
   };
   const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 
-  const autoEnroll = async () => {
+  const performEnrollment = async () => {
     if (!autoOn()) return 0;
-    let periods = []; let courses = []; let me = null;
-    try {
-      [periods, courses, me] = await Promise.all([api.get('/periods'), api.get('/courses'), api.get('/me')]);
-    } catch { return 0; }
-    const list = (Array.isArray(courses) ? courses : []).filter((c) => c && Number.isFinite(Number(c.weekday)));
-    if (!list.length) return 0;
-
+    const [periods, courses, me, currentRows] = await Promise.all([
+      api.get('/periods'), api.get('/courses'), api.get('/me'), api.get('/class_records'),
+    ]);
+    plans = readPlans(me);
+    rows = Array.isArray(currentRows) ? currentRows : [];
+    const list = (Array.isArray(courses) ? courses : []).filter((course) =>
+      course && course.weekday !== '' && course.weekday != null && Number.isFinite(Number(course.weekday))
+      && !rowSubject(course).includes('午休'));
     const preference = readJson(localStorage.getItem('wb_timetable_view_v1'), {});
     const scheduleType = preference.type === '冬令时课表' ? '冬令时课表' : '夏令时课表';
-    const periodTimes = readJson(readJson(me?.settings, {}).timetable, {}).periodTimes || {};
-    const endOf = (periodNo) => {
-      const override = (periodTimes[scheduleType] || {})[String(periodNo)] || {};
-      const period = (Array.isArray(periods) ? periods : []).find((p) => Number(p.period_no) === Number(periodNo)) || {};
-      return cleanPeriodTime(override.end_time) || cleanPeriodTime(period.end_time) || '';
-    };
-
+    const timetable = readJson(readJson(me?.settings, {}).timetable, {});
+    const periodTimes = readJson(timetable.periodTimes, {});
+    const periodOptions = { periodTimes, scheduleType };
+    const schedulePeriods = resolveTimetablePeriods({
+      ...periodOptions, periodDefinitions: readJson(timetable.periodDefinitions, {}), periods, courses: list,
+    });
     const now = new Date();
     const today = ymd(now);
-    const exists = new Set(rows.map((r) => {
-      const t = splitClassTime(r.class_time);
-      return autoKey(t.date, normClass(r.class_name, r.grade) || r.class_name, r.subject);
-    }));
+    const exists = new Set(rows.map(rowKeys));
     const ignored = ignoreKeys();
-    const fresh = [];
-
-    for (let cursor = new Date(now.getFullYear(), now.getMonth(), 1); cursor <= now; cursor.setDate(cursor.getDate() + 1)) {
-      const day = new Date(cursor);
+    let added = 0;
+    let failed = 0;
+    for (let day = new Date(now.getFullYear(), now.getMonth(), 1); day <= now; day.setDate(day.getDate() + 1)) {
       const date = ymd(day);
-      const weekday = day.getDay();
+      if (plans.some((plan) => within(date, plan))) continue;
       for (const course of list) {
-        if (Number(course.weekday) % 7 !== weekday) continue;
+        if (!autoOn()) break;
+        if (Number(course.weekday) % 7 !== day.getDay()) continue;
+        if ((course.start_date && date < String(course.start_date).slice(0, 10))
+          || (course.end_date && date > String(course.end_date).slice(0, 10))) continue;
+        const periodNo = getCanonicalPeriodNumber(course, periodOptions);
+        const period = schedulePeriods.find((item) => Number(item.period_no) === periodNo);
+        if (String(period?.name || '').includes('午休')) continue;
         if (date === today) {
-          const end = endOf(course.period_no);
-          const [hh, mm] = end.split(':').map(Number);
-          if (!Number.isFinite(hh)) continue;
-          const deadline = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm || 0, 0, 0);
-          if (now < deadline) continue;
+          const end = cleanPeriodTime(periodTimes[scheduleType]?.[String(periodNo)]?.end_time)
+            || cleanPeriodTime(course.end_time) || cleanPeriodTime(period?.end_time);
+          if (!end || end > now.toTimeString().slice(0, 5)) continue;
         }
-        const cls = normClass(course.class_name, course.grade) || String(course.class_name || '').trim();
-        if (!cls) continue;
-        const key = autoKey(date, cls, course.subject);
-        if (exists.has(key) || ignored.has(key)) continue;
-        exists.add(key);
-        fresh.push({ date, cls, course, periodNo: Number(course.period_no) });
+        const cls = rowClass(course) || String(course.class_name || '').trim();
+        const grade = rowGrade(course);
+        if (!cls || !grade) continue;
+        const key = autoKey(date, cls, course.subject, periodNo);
+        const legacy = autoKey(date, cls, course.subject);
+        const oldKey = autoKey(date, cls.replace(/^高[一二三]/, ''), course.subject);
+        if (exists.has(key) || exists.has(legacy) || ignored.has(key) || ignored.has(legacy) || ignored.has(oldKey)) continue;
+        try {
+          await api.post('/class_records', {
+            class_type: classTypeForStorage('正常上课'), subject: rowSubject(course) || null,
+            class_name: cls, grade, teacher: null,
+            class_time: date + (periodNo ? ' 第' + periodNo + '节' : ''), related_person: null,
+            amount: TYPE_DEFAULTS['正常上课'].amount, pay_time: null, pay_status: TYPE_DEFAULTS['正常上课'].status,
+            remark: '自动登记', class_month: parseMonth(date),
+          });
+          exists.add(key);
+          added++;
+        } catch {
+          failed++;
+        }
       }
     }
-    if (!fresh.length) return 0;
-
-    for (const item of fresh) {
-      await api.post('/class_records', {
-        class_type: classTypeForStorage('正常上课'),
-        subject: String(item.course.subject || '').trim() || null,
-        class_name: item.cls,
-        grade: normGrade(item.course.grade) || inferGrade(item.course.class_name) || null,
-        teacher: null,
-        class_time: item.date + (item.periodNo ? ' 第' + item.periodNo + '节' : ''),
-        related_person: null,
-        amount: TYPE_DEFAULTS['正常上课'].amount,
-        pay_time: null,
-        pay_status: TYPE_DEFAULTS['正常上课'].status,
-        remark: '自动登记',
-        class_month: parseMonth(item.date),
-      }).catch(() => null);
+    if (added) {
+      await load();
+      toast('已按课表补登 ' + added + ' 条上课记录');
+    } else {
+      paint();
     }
-    rows = await api.get('/class_records').catch(() => rows);
+    if (failed) toast(failed + ' 条课表记录暂未保存，下次进入时重试', 'warn');
+    return added;
+  };
+  const autoEnroll = () => {
+    if (!enrollment) enrollment = lockAuto(performEnrollment).finally(() => { enrollment = null; });
+    return enrollment;
+  };
+  const savePlans = (update) => lockAuto(async () => {
+    const latest = readPlans(await api.get('/me'));
+    const next = update(latest);
+    await api.patch('/me', { settings: { classRecordSuspensions: next } });
+    plans = next;
     paint();
-    toast('已按课表补登 ' + fresh.length + ' 条上课记录');
-    return fresh.length;
+  });
+
+  const openSuspensions = () => {
+    const form = el(`<div class="cr-editor">
+      <p class="cr-plan-note">停课期间跳过课表自动登记，结束后按课表恢复。临时补课可以手动新增。</p>
+      <div class="cr-form-grid">
+        <div class="cr-field"><label for="cr-plan-start">开始日期</label><input id="cr-plan-start" type="date" value="${ymd(new Date())}"></div>
+        <div class="cr-field"><label for="cr-plan-end">结束日期</label><input id="cr-plan-end" type="date" value="${ymd(new Date())}"></div>
+        <div class="cr-field"><label for="cr-plan-reason">停课原因</label><select id="cr-plan-reason"><option>学校放假</option><option>月假</option><option>公假</option><option>其他停课</option></select></div>
+      </div>
+      <p class="cr-plan-note" id="cr-plan-impact" aria-live="polite"></p>
+      <label class="cr-plan-review" id="cr-plan-review" hidden><input type="checkbox" id="cr-plan-withdraw">同时撤销这段日期内的自动登记</label>
+      <strong>已设停课日期</strong><div id="cr-plan-list"></div>
+      <div class="cr-form-foot"><button class="cr-btn" id="cr-plan-close" type="button">关闭</button><button class="cr-btn primary" id="cr-plan-save" type="button">保存停课安排</button></div>
+    </div>`);
+    const sh = sheet({ title: '停课安排', body: form, cls: 'cr-record-drawer' });
+    sh.wrap.classList.add('cr-record-drawer-mask');
+    const find = (selector) => form.querySelector(selector);
+    const start = find('#cr-plan-start');
+    const end = find('#cr-plan-end');
+    const withdraw = find('#cr-plan-withdraw');
+    const valid = () => start.value && end.value && start.value <= end.value;
+    const updateImpact = () => {
+      const dates = { start: start.value, end: end.value };
+      end.min = start.value;
+      const count = valid() ? rows.filter((row) => isAutomatic(row) && !isWithdrawn(row, plans)
+        && within(splitClassTime(row.class_time).date, dates)).length : 0;
+      find('#cr-plan-review').hidden = count === 0;
+      if (!count) withdraw.checked = false;
+      find('#cr-plan-impact').textContent = !valid() ? '请选择有效日期，结束日期不能早于开始日期。'
+        : count ? '这段日期已有 ' + count + ' 条自动登记。核对后可一并撤销。' : '这段日期没有待处理的自动登记。';
+    };
+    const paintPlans = () => {
+      const list = find('#cr-plan-list');
+      list.innerHTML = plans.map((plan) => '<div class="cr-plan-entry"><span>'
+        + esc(plan.reason + ' · ' + plan.start + (plan.end === plan.start ? '' : ' 至 ' + plan.end)
+          + (plan.withdraw ? ' · 已撤销自动登记' : ''))
+        + '</span><button class="cr-btn" type="button" data-cancel-plan="' + esc(plan.id) + '">取消安排</button></div>').join('')
+        || '<p class="cr-plan-note">暂无停课安排。</p>';
+      list.querySelectorAll('[data-cancel-plan]').forEach((button) => saving(button, async () => {
+        await savePlans((current) => current.filter((plan) => plan.id !== button.dataset.cancelPlan));
+        paintPlans();
+        updateImpact();
+        toast('已取消停课安排');
+      }));
+    };
+    start.oninput = end.oninput = () => { withdraw.checked = false; updateImpact(); };
+    find('#cr-plan-close').onclick = () => sh.close();
+    saving(find('#cr-plan-save'), async () => {
+      if (!valid()) throw new Error('请选择有效的停课日期');
+      const plan = {
+        id: globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2),
+        start: start.value, end: end.value, reason: find('#cr-plan-reason').value, withdraw: withdraw.checked,
+      };
+      await savePlans((current) => [...current, plan]);
+      sh.close();
+      toast('已保存停课安排');
+    });
+    updateImpact();
+    paintPlans();
+    if (enrollment) enrollment.then(() => {
+      if (form.isConnected) { updateImpact(); paintPlans(); }
+    }).catch(() => {});
   };
 
   const paint = () => {
-    const monthRows = rows.filter((r) => rowMonth(r) === month);
+    const actual = actualLessons(rows, plans);
+    const monthRows = actual.filter((r) => rowMonth(r) === month);
+    const normal = monthRows.filter(isNormal);
+    q('#cr-ov-title').textContent = month === currentMonthKey() ? '本月上课总览' : monthLabel(month) + '上课总览';
+    q('#cr-suspensions').textContent = plans.length ? '停课安排 · ' + plans.length + ' 项' : '停课安排';
     q('#cr-month-pick').textContent = monthLabel(month);
     q('#cr-month-input').value = month;
     quick.value = recentMonths().includes(month) ? month : '';
@@ -546,12 +589,12 @@ export async function renderClassRecords(root) {
     };
     const distinct = (values) => [...new Set(values.filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true }));
-    updateOptions('#cr-filter-subject', '全部学科', distinct(rows.map(rowSubject)));
-    const grades = distinct(rows.map(rowGrade));
+    updateOptions('#cr-filter-subject', '全部学科', distinct([...actual.map(subjectGroup), '信息技术', '特色课']));
+    const grades = distinct(actual.map(rowGrade));
     updateOptions('#cr-filter-grade', '全部年级', [...GRADE_OPTIONS.filter(g => grades.includes(g)),
       ...grades.filter(g => !GRADE_OPTIONS.includes(g))]);
     const grade = q('#cr-filter-grade').value;
-    const gradeRows = grade ? rows.filter(row => rowGrade(row) === grade) : rows;
+    const gradeRows = grade ? actual.filter(row => rowGrade(row) === grade) : actual;
     updateOptions('#cr-filter-class', '全部班级', distinct(gradeRows.map(rowClass)));
 
     const subject = q('#cr-filter-subject').value;
@@ -559,68 +602,25 @@ export async function renderClassRecords(root) {
     const type = q('#cr-filter-type').value;
     const keyword = q('#cr-search').value.trim().toLowerCase();
     const filtered = monthRows.filter((r) => {
-      if (subject && rowSubject(r) !== subject) return false;
+      if (subject && subjectGroup(r) !== subject) return false;
       if (grade && rowGrade(r) !== grade) return false;
       if (className && rowClass(r) !== className) return false;
       if (type && normalizeTypeKey(r.class_type) !== normalizeTypeKey(type)) return false;
       if (keyword) {
         const people = parseRelatedPeople(r.related_person, r.class_type);
-        const haystack = [r.subject, r.grade, r.class_name, r.class_time, r.teacher, people.original_teacher, people.substitute_person, r.pay_status, r.remark].join(' ').toLowerCase();
+        const haystack = [rowSubject(r), r.grade, r.class_name, r.class_time, r.teacher, people.original_teacher, people.substitute_person, r.pay_status, r.remark].join(' ').toLowerCase();
         if (!haystack.includes(keyword)) return false;
       }
       return true;
     }).sort((a, b) => rowSortValue(b) - rowSortValue(a));
 
-    /* 本月上课总览：类型和学科共用一套格子，点格子把筛选写回下方下拉，列表跟着联动。 */
-    const ovFee = (list) => list.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-    /* 待结算：支付状态不是「已支付 / 无需支付 / 学校支付」的，算还欠着，在合计格里单列 */
-    const ovPending = (list) => list.reduce((sum, r) => {
-      const st = String(r.pay_status || '');
-      return /已支付|无需支付|学校支付/.test(st) ? sum : sum + (Number(r.amount) || 0);
-    }, 0);
-    q('#cr-ov-types').innerHTML = TYPES.map(([key, label]) => {
-      const list = monthRows.filter((r) => normalizeTypeKey(r.class_type) === key);
-      const fee = ovFee(list);
-      const sel = !!type && normalizeTypeKey(type) === key;
-      const cls = [list.length ? '' : 'zero', sel ? 'sel' : '', type && !sel ? 'dim' : ''].filter(Boolean).join(' ');
-      const color = OV_TYPE_COLOR[typeBadgeClass(key)] || '#9aa3af';
-      return '<button type="button" class="cr-ov-cell ' + cls + '" data-ov-type="' + esc(key) + '" style="--c:' + color + '">'
-        + '<span class="cr-ov-top"><i></i>' + esc(label) + '</span>'
-        + '<span class="cr-ov-num"><b>' + list.length + '</b><s>次</s><u>' + (fee ? '¥' + money(fee) : '—') + '</u></span>'
-        + '</button>';
-    }).join('') + '<div class="cr-ov-cell total"><span class="cr-ov-top">合计'
-      + (ovPending(monthRows) ? '<em class="cr-ov-pend">待结 ¥' + money(ovPending(monthRows)) + '</em>' : '')
-      + '</span><span class="cr-ov-num"><b>'
-      + monthRows.length + '</b><s>次</s><u>¥' + money(ovFee(monthRows)) + '</u></span></div>';
-
-    const subjectMap = new Map();
-    for (const row of monthRows) {
-      const name = rowSubject(row) || '未填写学科';
-      const total = subjectMap.get(name) || { count: 0, amount: 0 };
-      total.count += 1;
-      total.amount += Number(row.amount) || 0;
-      subjectMap.set(name, total);
-    }
-    /* 竖排列表：一项一行，学科多少都不影响排版 */
-    const subjRows = [...subjectMap].sort((a, b) => b[1].count - a[1].count);
-    const subjGrid = q('#cr-ov-subjects');
-    subjGrid.style.gridTemplateColumns = '';
-    subjGrid.innerHTML = subjRows.length
-      ? subjRows.map(([name, total], i) => {
-        const sel = subject === name;
-        const cls = [sel ? 'sel' : '', subject && !sel ? 'dim' : ''].filter(Boolean).join(' ');
-        return '<button type="button" class="cr-ov-cell ' + cls + '" data-ov-subject="' + esc(name) + '" style="--c:' + OV_SUBJ_COLORS[i % OV_SUBJ_COLORS.length] + '">'
-          + '<span class="cr-ov-top"><i></i>' + esc(name) + '</span>'
-          + '<span class="cr-ov-num"><b>' + total.count + '</b><s>次</s><u>¥' + money(total.amount) + '</u></span>'
-          + '</button>';
-      }).join('')
-      : '<div class="cr-ov-empty">本月还没有上课记录，新增后这里会按学科汇总</div>';
-    q('#cr-ov-body').classList.toggle('is-empty', !monthRows.length);
-    q('#cr-ov-subj-count').textContent = '共 ' + subjectMap.size + ' 个学科';
-    q('#cr-ov-range').textContent = monthLabel(month) + ' · 共 ' + monthRows.length + ' 次课';
-    const ovActive = type ? labelOf(type) : subject;
-    q('#cr-ov-pill').classList.toggle('on', !!ovActive);
-    q('#cr-ov-pill-txt').textContent = ovActive || '';
+    const card = (name, list) => '<span class="cr-ov-label">' + esc(name)
+      + '</span><strong class="cr-ov-number">' + list.length + '<small>节</small></strong>'
+      + '<span class="cr-ov-fee"><span>课时费合计</span><strong>¥' + money(totalFee(list)) + '</strong></span>';
+    const subjectNames = [...new Set(['信息技术', '特色课', ...distinct(normal.map(subjectGroup))])];
+    q('#cr-ov-cards').innerHTML = '<div class="cr-ov-cell">' + card('正常上课', normal) + '</div>'
+      + subjectNames.map((name) => '<button type="button" class="cr-ov-cell" data-ov-subject="' + esc(name)
+        + '" aria-pressed="' + (subject === name) + '">' + card(name, normal.filter((row) => subjectGroup(row) === name)) + '</button>').join('');
 
     const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
     page = Math.min(page, pageCount);
@@ -655,7 +655,7 @@ export async function renderClassRecords(root) {
         '<td>' + esc(normGrade(r.grade) || inferGrade(r.class_name) || '—') + '</td>' +
         '<td>' + esc(clsShort(r.grade, r.class_name) || '—') + '</td>' +
         '<td>' + esc(classTime.period || '—') + '</td>' +
-        '<td>' + esc(r.subject || '—') + '</td>' +
+        '<td>' + esc(rowSubject(r) || '—') + '</td>' +
         '<td><span class="cr-type-badge ' + typeBadgeClass(r.class_type) + '">' + esc(typeLabel) + '</span></td>' +
         '<td>' + esc(r.teacher || people.original_teacher || '—') + '</td>' +
         '<td>' + esc(people.substitute_person || '—') + '</td>' +
@@ -681,7 +681,7 @@ export async function renderClassRecords(root) {
       ['上课年级', normGrade(row.grade) || inferGrade(row.class_name)],
       ['上课班级', clsShort(row.grade, row.class_name)],
       ['节次', classTime.period],
-      ['学科', row.subject],
+      ['学科', rowSubject(row)],
       ['上课类型', labelOf(row.class_type)],
       ['上课人', row.teacher || people.original_teacher],
       ['代课人', people.substitute_person],
@@ -708,18 +708,25 @@ export async function renderClassRecords(root) {
         <div class="cr-field"><label>上课年级 <span class="cr-required">*</span></label><input id="cr-grade" list="cr-grade-options" value="${esc(normGrade(row?.grade) || inferGrade(row?.class_name))}" placeholder="如：高一 / 高二 / 高三"><datalist id="cr-grade-options">${GRADE_OPTIONS.map((g) => '<option value="' + g + '"></option>').join('')}</datalist></div>
         <div class="cr-field"><label for="cr-class">上课班级 <span class="cr-required">*</span></label><input id="cr-class" value="${esc(normClass(row?.class_name, row?.grade))}" placeholder="选择课表班级或手动输入"></div>
         <div class="cr-field"><label>节次</label><input id="cr-period" list="cr-period-options" value="${esc(initialTime.period)}" placeholder="选择课表节次或手动输入"><datalist id="cr-period-options"></datalist></div>
-        <div class="cr-field"><label>学科</label><input id="cr-subject" value="${esc(row?.subject || '')}" placeholder="例如：信息技术、语文"></div>
+        <div class="cr-field"><label>学科</label><input id="cr-subject" value="${esc(normalizeLessonSubject(row?.subject))}" placeholder="例如：信息技术、语文"></div>
         <div class="cr-field"><label>上课类型</label><input id="cr-type" list="cr-type-options" value="${esc(initialType)}" placeholder="选择预设或手动输入"><datalist id="cr-type-options">${TYPES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</datalist></div>
         <div class="cr-field"><label>上课人</label><input id="cr-teacher" value="${esc(row?.teacher || initialPeople.original_teacher || '')}" placeholder="填写实际授课老师"></div>
         <div class="cr-field"><label>代课人</label><input id="cr-substitute-person" value="${esc(initialPeople.substitute_person)}" placeholder="填写代课老师"></div>
         <div class="cr-field"><label>课时费（元）</label><input id="cr-money" type="number" min="0" step="0.01" value="${row?.amount ?? ''}" placeholder="请输入金额"></div>
         <div class="cr-field"><label>支付状态</label><input id="cr-status" list="cr-status-options" value="${esc(row?.pay_status || '')}" placeholder="选择或手动输入支付状态"><datalist id="cr-status-options">${PAY_OPTIONS.map((s) => '<option value="' + s + '"></option>').join('')}</datalist></div>
       </div>
+      <p class="cr-plan-note" id="cr-manual-plan" hidden>这天已设停课，手动添加的实际授课记录会保留。</p>
       <div class="cr-field" style="margin-top:14px"><label>备注说明</label><textarea id="cr-remark" placeholder="换课说明、特殊情况备注等">${esc(row?.remark || '')}</textarea></div>
       <div class="cr-form-foot"><button class="cr-btn" id="cr-cancel" type="button">关闭</button><button class="cr-btn primary" id="cr-save" type="button">${editing ? '保存修改' : '保存'}</button></div>
     </div>`);
     const sh = sheet({ title: editing ? '编辑上课记录' : '新增上课记录', body: form, cls: 'cr-record-drawer' });
     sh.wrap.classList.add('cr-record-drawer-mask');
+    const dateInput = form.querySelector('#cr-date');
+    const updateManualPlan = () => {
+      form.querySelector('#cr-manual-plan').hidden = !plans.some((plan) => within(dateInput.value, plan));
+    };
+    dateInput.addEventListener('input', updateManualPlan);
+    updateManualPlan();
     const type = form.querySelector('#cr-type');
     const moneyInput = form.querySelector('#cr-money');
     const statusInput = form.querySelector('#cr-status');
@@ -809,7 +816,7 @@ export async function renderClassRecords(root) {
       const classTime = joinClassTime(date, periodInput.value, autoTime);
       const data = {
         class_type: classTypeForStorage(type.value),
-        subject: form.querySelector('#cr-subject').value.trim(),
+        subject: normalizeLessonSubject(form.querySelector('#cr-subject').value),
         class_name: className,
         grade: grade || null,
         teacher: form.querySelector('#cr-teacher').value.trim() || null,
@@ -821,8 +828,19 @@ export async function renderClassRecords(root) {
         remark: form.querySelector('#cr-remark').value.trim() || null,
         class_month: parseMonth(date),
       };
-      if (editing) await api.patch('/class_records/' + row.id, data);
-      else await api.post('/class_records', data);
+      if (editing) {
+        if (data.remark === '自动登记') data.remark = '手动修订';
+        await lockAuto(async () => {
+          await api.patch('/class_records/' + row.id, data);
+          const oldTime = splitClassTime(row.class_time);
+          if (isAutomatic(row) || (isNormal(row) && (oldTime.date !== date || oldTime.period !== periodInput.value))) {
+            rememberIgnore(row);
+          }
+        });
+      } else {
+        if (data.remark === '自动登记') data.remark = '手动登记';
+        await lockAuto(() => api.post('/class_records', data));
+      }
       sh.close();
       toast(editing ? '上课记录已更新' : '上课记录已新增');
       month = data.class_month || month;
@@ -833,33 +851,37 @@ export async function renderClassRecords(root) {
   const removeRow = async (id) => {
     const row = rows.find((r) => String(r.id) === String(id));
     if (!row) return;
-    const ok = await confirmDialog(`确定删除「${row.subject} · ${row.class_name || '未填写班级'}」这条上课记录吗？`, { title: '删除上课记录', okText: '确认删除', danger: true });
+    const ok = await confirmDialog(`确定删除「${rowSubject(row)} · ${row.class_name || '未填写班级'}」这条上课记录吗？`, { title: '删除上课记录', okText: '确认删除', danger: true });
     if (!ok) return;
-    /* 删过的这天这节不再被自动补回来；只记键，不影响其它记录。 */
-    const removedTime = splitClassTime(row.class_time);
-    rememberIgnore(autoKey(removedTime.date, normClass(row.class_name, row.grade) || row.class_name, row.subject));
-    await api.del('/class_records/' + id);
+    await lockAuto(async () => {
+      await api.del('/class_records/' + id);
+      rememberIgnore(row);
+    });
     toast('已删除');
     await load();
   };
 
   const exportMonth = () => {
-    const list = rows.filter((r) => rowMonth(r) === month);
-      const data = list.map((r) => {
-      const classTime = splitClassTime(r.class_time);
-      const people = parseRelatedPeople(r.related_person, r.class_type);
-      return [
-        classTime.date, r.grade, r.class_name, classTime.period, r.subject,
-        labelOf(r.class_type),
-        r.teacher || people.original_teacher, people.substitute_person,
-        r.amount, r.pay_status, r.remark,
-      ];
+    const list = actualLessons(rows, plans).filter((row) => rowMonth(row) === month && isNormal(row));
+    const groups = new Map();
+    for (const row of list) {
+      const name = subjectGroup(row);
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(row);
+    }
+    const summary = [['学科', '正常上课节数', '课时费（元）'], ['合计', list.length, totalFee(list)],
+      ...[...groups].map(([name, rows]) => [name, rows.length, totalFee(rows)])];
+    const details = list.map((row) => {
+      const { date, period } = splitClassTime(row.class_time);
+      const people = parseRelatedPeople(row.related_person, row.class_type);
+      return [date, row.grade, row.class_name, period, rowSubject(row), labelOf(row.class_type),
+        row.teacher || people.original_teacher, people.substitute_person, row.amount, row.pay_status, row.remark];
     });
-    const csv = '\ufeff' + [COLUMNS, ...data].map((row) => row.map(escapeCsv).join(',')).join('\r\n');
+    const csv = '\ufeff' + [...summary, [], COLUMNS, ...details].map((row) => row.map(escapeCsv).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     download(url, '上课记录统计_' + month + '.csv');
-    URL.revokeObjectURL(url);
-    toast('已导出' + month + '共' + list.length + '条记录');
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('已导出' + month + '的正常上课统计');
   };
 
   q('#cr-month-prev').onclick = () => setMonth(monthShift(month, -1));
@@ -876,30 +898,16 @@ export async function renderClassRecords(root) {
   filterSelectors.forEach((selector) => { q(selector).onchange = () => { page = 1; paint(); }; });
   q('#cr-search').oninput = () => { page = 1; paint(); };
   q('#cr-filter-reset').onclick = () => { filterSelectors.forEach(selector => { q(selector).value = ''; }); q('#cr-search').value = ''; page = 1; paint(); };
-  /* 总览格子：点类型 / 点学科都只是把对应下拉改写一次，再走同一条 paint 路径。 */
-  q('#cr-ov-types').onclick = (e) => {
-    const cell = e.target.closest('[data-ov-type]');
-    if (!cell) return;
-    const select = q('#cr-filter-type');
-    const key = cell.dataset.ovType;
-    select.value = normalizeTypeKey(select.value) === normalizeTypeKey(key) ? '' : key;
-    page = 1;
-    paint();
-  };
-  q('#cr-ov-subjects').onclick = (e) => {
-    const cell = e.target.closest('[data-ov-subject]');
+  q('#cr-ov-cards').onclick = (event) => {
+    const cell = event.target.closest('[data-ov-subject]');
     if (!cell) return;
     const select = q('#cr-filter-subject');
     const name = cell.dataset.ovSubject;
     select.value = select.value === name ? '' : name;
     page = 1;
     paint();
-  };
-  q('#cr-ov-pill-x').onclick = () => {
-    q('#cr-filter-type').value = '';
-    q('#cr-filter-subject').value = '';
-    page = 1;
-    paint();
+    [...q('#cr-ov-cards').querySelectorAll('[data-ov-subject]')]
+      .find((button) => button.dataset.ovSubject === name)?.focus();
   };
   q('#cr-page-size').onchange = () => { pageSize = Number(q('#cr-page-size').value) || 10; page = 1; paint(); };
   q('#cr-page-prev').onclick = () => { page = Math.max(1, page - 1); paint(); };
@@ -908,13 +916,18 @@ export async function renderClassRecords(root) {
   q('#cr-auto-toggle').onchange = async (e) => {
     localStorage.setItem(AUTO_ON_KEY, e.target.checked ? '1' : '0');
     if (!e.target.checked) { toast('已关闭按课表自动登记'); return; }
-    const added = await autoEnroll().catch(() => 0);
-    if (!added) toast('已开启，本月暂时没有需要补的课');
+    try {
+      if (!await autoEnroll()) toast('已开启按课表自动登记');
+    } catch (error) {
+      toast(error.message || '自动登记暂不可用，请稍后重试', 'warn');
+    }
   };
   q('#cr-add').onclick = () => openEditor();
   q('#cr-export').onclick = exportMonth;
-  await load();
-  await autoEnroll().catch(() => {});
+  q('#cr-suspensions').onclick = openSuspensions;
+  const me = await api.get('/me').catch(() => null);
+  plans = readPlans(me);
+  if (await load() && me) await autoEnroll().catch(() => {});
 }
 
 

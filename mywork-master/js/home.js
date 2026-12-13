@@ -1,3 +1,4 @@
+import { normalizeLessonSubject } from './lesson-subject.mjs';
 import { resolvePlace, locationWarning } from './weather-location.mjs';
 import { DEFAULT_PLACE, lookupLocalPlaces, placeNames, todayMetrics, hoursForDate, weekRows } from './weather-view.mjs';
 import { api, el, esc, toast, sheet, confirmDialog, promptDialog, ymd, pad2, WD_CN, WD_SHORT, fmtTime, fmtDateTime, relDay, parseDT, countdown, speak, stopSpeak, colorOf, ls, exportUrl, download, addToSystemCalendar, dateTime24Field, readDateTime24 } from './core.js';
@@ -1377,7 +1378,7 @@ function renderTodayCourses(coursesOverride = null, lessonsOverride = null, date
   const dayRelation = date.localeCompare(today);
   const lessonPath = (course) => 'work/lessons?add=1&period=' + encodeURIComponent(course.period_no)
     + '&class=' + encodeURIComponent(course.class_name || '')
-    + '&subject=' + encodeURIComponent(course.subject || '');
+    + '&subject=' + encodeURIComponent(normalizeLessonSubject(course.subject));
   box.innerHTML = list.map((course) => {
     const start = String(course.start_time || '00:00').slice(0, 5).split(':').map(Number);
     const end = String(course.end_time || '00:00').slice(0, 5).split(':').map(Number);
@@ -1390,7 +1391,7 @@ function renderTodayCourses(coursesOverride = null, lessonsOverride = null, date
       String(row.date || '') === String(course.date || date)
       && Number(row.period_no) === Number(course.period_no)
       && String(row.class_name || '').trim() === String(course.class_name || '').trim()
-      && String(row.subject || '').trim() === String(course.subject || '').trim()
+      && normalizeLessonSubject(row.subject) === normalizeLessonSubject(course.subject)
     );
     const action = status === 'upcoming' || status === 'unscheduled'
       ? { type: 'timetable', label: '查看课表' }
@@ -1403,7 +1404,7 @@ function renderTodayCourses(coursesOverride = null, lessonsOverride = null, date
       <span class="course-bar" style="background:${colorOf(course.class_name)}"></span>
       <span class="course-time">${esc(String(course.start_time || '').slice(0, 5))}<br><span class="muted">${esc(String(course.end_time || '').slice(0, 5))}</span></span>
       <div class="course-main">
-        <div class="course-name">${esc(clsShort(course.grade, course.class_name))} <span class="small muted">${esc(course.subject)} · ${esc(course.period_name || `第${course.period_no}节`)}</span></div>
+        <div class="course-name">${esc(clsShort(course.grade, course.class_name))} <span class="small muted">${esc(normalizeLessonSubject(course.subject))} · ${esc(course.period_name || `第${course.period_no}节`)}</span></div>
         <div class="course-meta">
           <span class="course-room">${esc(course.room || '')}</span>
           <span class="course-state state-${status}">${labels[status]}</span>
@@ -1411,7 +1412,7 @@ function renderTodayCourses(coursesOverride = null, lessonsOverride = null, date
         </div>
       </div>
       <button class="btn ghost sm course-action" data-course-action="${action.type}"
-        data-period="${esc(course.period_no)}" data-class="${esc(course.class_name)}" data-subject="${esc(course.subject)}">${action.label}</button>
+        data-period="${esc(course.period_no)}" data-class="${esc(course.class_name)}" data-subject="${esc(normalizeLessonSubject(course.subject))}">${action.label}</button>
     </div>`;
   }).join('');
   box.querySelectorAll('[data-course-action]').forEach((button) => {
@@ -1667,7 +1668,7 @@ async function loadDay(date) {
   const events = [];
   for (const course of getHomeTimetableCourses(dayData.courses, date)) events.push({
     s: course.start_time || '', e: course.end_time || '', k: 'course',
-    title: `${course.class_name || ''} ${course.subject || '课程'}`.trim(),
+    title: `${course.class_name || ''} ${normalizeLessonSubject(course.subject) || '课程'}`.trim(),
     sub: `${course.period_name || `第${course.period_no}节`}${course.room ? ' · ' + course.room : ''}`,
     color: 'var(--teal)', id: course.course_id,
   });

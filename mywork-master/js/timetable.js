@@ -1,3 +1,4 @@
+import { normalizeLessonSubject } from './lesson-subject.mjs';
 import { api, el, esc, toast, sheet, saving, confirmDialog, WD_SHORT, ymd, classPickerAuto, normalizeClock24 } from './core.js';
 import { normClass, normGrade } from './grade-class.mjs';
 import { state, icon, onViewLeave } from './ui.js';
@@ -83,7 +84,7 @@ function visibleByGrade(course, grade) {
   return value === grade || value === '全部' || value === '全体';
 }
 function courseKey(course) {
-  return [course.weekday, course.period_no, course.grade, course.class_name, course.subject].map((x) => String(x || '').trim().toLowerCase()).join('|');
+  return [course.weekday, course.period_no, course.grade, course.class_name, normalizeLessonSubject(course.subject)].map((x) => String(x || '').trim().toLowerCase()).join('|');
 }
 function periodOrder(period) {
   return getCanonicalPeriodNumber(period) ?? 0;
@@ -237,6 +238,7 @@ export async function renderTimetable(box) {
         const number = getCanonicalPeriodNumber(course, periodOptions);
         return {
           ...course,
+          subject: normalizeLessonSubject(course.subject),
           ...(number == null ? {} : { period_no: number }),
           start_time: cleanPeriodTime(course.start_time),
           end_time: cleanPeriodTime(course.end_time),
@@ -787,7 +789,7 @@ export async function renderTimetable(box) {
       };
     }
     saving(body.querySelector('#tt-course-save'), async () => {
-      const subject = body.querySelector('#tt-course-name').value.trim();
+      const subject = normalizeLessonSubject(body.querySelector('#tt-course-name').value);
       const grade = body.querySelector('#tt-course-grade').value.trim();
       const weekday = parseWeekday(body.querySelector('#tt-course-weekday').value);
       const periodLabel = body.querySelector('#tt-course-period').value.trim();
@@ -1242,7 +1244,7 @@ export async function renderTimetable(box) {
     let rawImage = null;
     let entries = [];
     let sourceNote = '';
-    const defaultSubject = String(state.user?.subject || '');
+    const defaultSubject = normalizeLessonSubject(state.user?.subject);
     const body = el('<div class="sheet-body tt-import-body">' +
       '<p class="small muted">支持 PDF、Excel（.xlsx / CSV）和 PNG/JPG。上传后先预览识别结果，核对学科、年级和班级后再导入。</p>' +
       '<div class="tt-import-settings">' +
@@ -1271,7 +1273,7 @@ export async function renderTimetable(box) {
     const saveButton = body.querySelector('#tt-import-save');
     body.querySelector('#tt-import-cancel').onclick = modal.close;
 
-    function selectedSubject() { return body.querySelector('#tt-import-subject').value.trim(); }
+    function selectedSubject() { return normalizeLessonSubject(body.querySelector('#tt-import-subject').value); }
     function selectedGrade() { return body.querySelector('#tt-import-grade').value.trim(); }
 
     /* 图片识别只读得出「哪个格子有字」，读不出时间列文字。
@@ -1460,7 +1462,7 @@ export async function renderTimetable(box) {
           period_no: Number(periodRow.period_no),
           grade: entry.grade,
           class_name: entry.class_name,
-          subject: entry.subject,
+          subject: normalizeLessonSubject(entry.subject),
           start_time: periodRow.start_time,
           end_time: periodRow.end_time,
         };
@@ -1520,16 +1522,22 @@ export async function renderTimetable(box) {
         });
       }
     }
-    const hasSubject = selectedSubject && raw.some((entry) => entry.sourceText.includes(selectedSubject));
+    const subjectMatcher = selectedSubject === '信息技术'
+      ? /信息技术|信息课|信息(?=$|[\s\d（(]|高[一二三])/u
+      : selectedSubject;
+    const matchesSubject = (text) => typeof subjectMatcher === 'string'
+      ? text.includes(subjectMatcher)
+      : subjectMatcher.test(text);
+    const hasSubject = selectedSubject && raw.some((entry) => matchesSubject(entry.sourceText));
     if (selectedSubject && !hasSubject && !fillSubjectWhenMissing) {
       throw new Error('表格中没有找到“' + selectedSubject + '”。如果这份表没有标出学科，请勾选“按我的学科填充全部有课格”。');
     }
-    return raw.filter((entry) => !hasSubject || entry.sourceText.includes(selectedSubject)).map((entry) => {
+    return raw.filter((entry) => !hasSubject || matchesSubject(entry.sourceText)).map((entry) => {
       const explicitGrade = gradeFromText(entry.sourceText);
       const grade = explicitGrade || defaultGrade;
       let className = classFromText(entry.sourceText, grade);
       if (!className) {
-        const cleaned = entry.sourceText.replace(selectedSubject || /$^/, '').replace(parseTimeRange(entry.sourceText)?.join('-') || /$^/, '').trim();
+        const cleaned = entry.sourceText.replace(subjectMatcher || /$^/, '').replace(parseTimeRange(entry.sourceText)?.join('-') || /$^/, '').trim();
         className = cleaned && cleaned !== selectedSubject ? cleaned : '';
       }
       return {
