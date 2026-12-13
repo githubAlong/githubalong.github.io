@@ -175,18 +175,31 @@ function normalizeShownDays(value) {
   /* 没设置过就按「周一到周五」出图：周末没课的老师不必横向滚一张空表 */
   return picked.length ? picked : [1, 2, 3, 4, 5];
 }
-/* 停课安排：{ id, date:'YYYY-MM-DD', reason, remark }，按日期升序 */
+/* 停课安排：和「课堂记录」共用 settings.classRecordSuspensions，
+   结构 { id, start, end, reason, remark, withdraw }，按开始日期升序。
+   两个页面读写同一份数据，这边记了停课，课堂记录的自动登记立刻跳过。 */
 function normalizeSuspensions(value) {
   const list = Array.isArray(value) ? value : [];
   return list
-    .filter((item) => item && /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || '')))
-    .map((item, index) => ({
-      id: String(item.id || ('susp-' + item.date + '-' + index)),
-      date: String(item.date),
-      reason: String(item.reason || '').trim() || '停课',
-      remark: String(item.remark || '').trim(),
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .filter((item) => item && /^\d{4}-\d{2}-\d{2}$/.test(String(item.start || '')))
+    .map((item, index) => {
+      const start = String(item.start);
+      const rawEnd = String(item.end || '');
+      const end = /^\d{4}-\d{2}-\d{2}$/.test(rawEnd) && rawEnd >= start ? rawEnd : start;
+      return {
+        id: String(item.id || ('susp-' + start + '-' + index)),
+        start,
+        end,
+        reason: String(item.reason || '').trim() || '停课',
+        remark: String(item.remark || '').trim(),
+        withdraw: !!item.withdraw,
+      };
+    })
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+/* 停课区间之间的重叠（含首尾相接的同一天） */
+function overlaps(a, b) {
+  return a.start <= b.end && b.start <= a.end;
 }
 /* 这一周的周一（周日记作上一周的周日） */
 function mondayOf(date) {
@@ -224,7 +237,8 @@ export async function renderTimetable(box) {
   /* 课表显示哪几天：在「作息设置」里勾选，存进「我的设置」，默认只排工作日。 */
   let shownDays = [...DAYS];
   let weekOffset = 0;
-  /* 停课安排：整天不上课，和「按周课表」分开记，存 settings.timetable.suspensions */
+  /* 停课安排：整天不上课，和「按周课表」分开记，
+     数据存 settings.classRecordSuspensions（与课堂记录页共用一份） */
   let suspensions = [];
   let clockTimer = null;
   let lastDate = ymd();
@@ -245,6 +259,19 @@ export async function renderTimetable(box) {
     periodDefinitions = parseJson(timetable.periodDefinitions, {});
   }
 
+  /* 停课安排单独走一条通道：每次先读云端最新，再改，避免覆盖掉课堂记录页刚存的内容 */
+  async function patchSuspensions(update) {
+    const me = await api.get('/me').catch(() => ({ settings: settings || {} }));
+    const current = parseJson(me?.settings, {});
+    const latest = normalizeSuspensions(current.classRecordSuspensions);
+    const next = normalizeSuspensions(update(latest));
+    const nextSettings = { ...current, classRecordSuspensions: next };
+    await api.patch('/me', { settings: nextSettings });
+    settings = nextSettings;
+    suspensions = next;
+    return next;
+  }
+
   async function loadData(showLoading = true) {
     if (loading) return;
     loading = true;
@@ -263,7 +290,7 @@ export async function renderTimetable(box) {
       periodTimes = parseJson(timetable.periodTimes, {});
       periodDefinitions = parseJson(timetable.periodDefinitions, {});
       shownDays = normalizeShownDays(timetable.visibleDays);
-      suspensions = normalizeSuspensions(timetable.suspensions);
+      suspensions = normalizeSuspensions(settings.classRecordSuspensions);
       const periodOptions = { periodTimes, scheduleType: appliedType };
       const rawCourses = Array.isArray(results[0]) ? results[0] : [];
       allCourses = rawCourses.map((course) => {
@@ -422,7 +449,7 @@ export async function renderTimetable(box) {
   }
 
   function suspensionOn(iso) {
-    return suspensions.find((item) => item.date === iso) || null;
+    return suspensions.find((item) => iso >= item.start && iso <= item.end) || null;
   }
 
   function weekNavHtml() {
@@ -473,19 +500,24 @@ export async function renderTimetable(box) {
 
   function suspensionStatus(item) {
     const today = ymd(new Date());
-    if (item.date > today) return { text: '待生效', cls: 'wait' };
-    if (item.date === today) return { text: '今天停课', cls: 'now' };
+    if (today < item.start) return { text: '待生效', cls: 'wait' };
+    if (today <= item.end) return { text: item.start === item.end ? '今天停课' : '停课中', cls: 'now' };
     return { text: '已结束', cls: 'done' };
+  }
+  /* 日期列：单日只写一天，区间写「起 至 止」 */
+  function suspensionRangeText(item) {
+    return item.start === item.end ? item.start : item.start + ' 至 ' + item.end;
   }
 
   function suspensionsHtml() {
-    const list = suspensions.slice().sort((a, b) => a.date.localeCompare(b.date));
+    const list = suspensions.slice().sort((a, b) => a.start.localeCompare(b.start));
     const rows = list.map((item) => {
       const st = suspensionStatus(item);
+      const remark = [item.remark, item.withdraw ? '已撤销自动登记' : ''].filter(Boolean).join(' · ');
       return '<tr>' +
-        '<td class="tt-sp-date">' + esc(item.date) + '</td>' +
+        '<td class="tt-sp-date">' + esc(suspensionRangeText(item)) + '</td>' +
         '<td class="tt-sp-reason">' + esc(item.reason) + '</td>' +
-        '<td class="tt-sp-remark' + (item.remark ? '' : ' is-empty') + '">' + esc(item.remark || '—') + '</td>' +
+        '<td class="tt-sp-remark' + (remark ? '' : ' is-empty') + '">' + esc(remark || '—') + '</td>' +
         '<td class="tt-sp-state"><span class="tt-sp-chip ' + st.cls + '">' + st.text + '</span></td>' +
         '<td class="tt-sp-acts">' +
           '<button class="tt-link" type="button" data-susp-goto="' + esc(item.id) + '">定位课表</button>' +
@@ -496,7 +528,7 @@ export async function renderTimetable(box) {
     return '<section class="tt-card tt-susp" id="tt-susp">' +
       '<div class="tt-susp-head"><div class="tt-susp-copy">' +
         '<h3 class="tt-susp-title">停课安排</h3>' +
-        '<p class="tt-susp-note">停课期间跳过按课表自动登记，仍可手动补录实际上的课。</p>' +
+        '<p class="tt-susp-note">停课期间跳过按课表自动登记，仍可手动补录实际上的课。这里和「课堂记录」共用同一份安排。</p>' +
       '</div>' +
       '<button class="btn primary sm" type="button" id="tt-susp-add">' + icon('plus', 13) + ' 新增停课</button></div>' +
       (list.length
@@ -508,32 +540,49 @@ export async function renderTimetable(box) {
   function openSuspensionEditor(item) {
     const isNew = !item;
     const body = el('<div class="form-grid">' +
-      '<div class="field"><label class="field-label" for="tt-sp-date">停课日期</label>' +
-        '<input class="input" id="tt-sp-date" type="date" value="' + esc(item?.date || ymd(new Date())) + '"></div>' +
-      '<div class="field"><label class="field-label" for="tt-sp-reason">停课原因</label>' +
-        '<input class="input" id="tt-sp-reason" value="' + esc(item?.reason || '') + '" placeholder="如：学校运动会、月假"></div>' +
-      '<div class="field is-full"><label class="field-label" for="tt-sp-remark">备注</label>' +
-        '<input class="input" id="tt-sp-remark" value="' + esc(item?.remark || '') + '" placeholder="可不填，如：周五停课一天，下周一恢复上课"></div>' +
+      '<div class="field"><label class="field-label" for="tt-sp-start">开始日期</label>' +
+        '<input class="input" id="tt-sp-start" type="date" value="' + esc(item?.start || ymd(new Date())) + '"></div>' +
+      '<div class="field"><label class="field-label" for="tt-sp-end">结束日期</label>' +
+        '<input class="input" id="tt-sp-end" type="date" value="' + esc(item?.end || ymd(new Date())) + '"></div>' +
+      '<div class="field is-full"><label class="field-label" for="tt-sp-reason">停课原因</label>' +
+        '<input class="input" id="tt-sp-reason" list="tt-sp-reasons" value="' + esc(item?.reason || '') + '" placeholder="输入或选择停课原因">' +
+        '<datalist id="tt-sp-reasons"><option value="学校放假"></option><option value="月假"></option><option value="公假"></option><option value="学校运动会"></option><option value="其他停课"></option></datalist></div>' +
+      '<div class="field is-full"><label class="field-label" for="tt-sp-remark">备注（选填）</label>' +
+        '<input class="input" id="tt-sp-remark" value="' + esc(item?.remark || '') + '" placeholder="如：周五停课一天，下周一恢复上课"></div>' +
       '</div>');
     const s = sheet({
       title: isNew ? '新增停课' : '编辑停课安排',
       body,
       footer: '<button class="btn ghost" type="button" data-cancel>取消</button><button class="btn primary" type="button" data-save>保存</button>',
     });
+    const startInput = body.querySelector('#tt-sp-start');
+    const endInput = body.querySelector('#tt-sp-end');
+    const syncEnd = () => { endInput.min = startInput.value; if (endInput.value < startInput.value) endInput.value = startInput.value; };
+    startInput.oninput = syncEnd;
+    syncEnd();
     s.wrap.querySelector('[data-cancel]').onclick = () => s.close();
     const saveBtn = s.wrap.querySelector('[data-save]');
     saving(saveBtn, async () => {
-      const date = String(body.querySelector('#tt-sp-date').value || '').trim();
+      const start = String(startInput.value || '').trim();
+      const end = String(endInput.value || '').trim() || start;
       const reason = String(body.querySelector('#tt-sp-reason').value || '').trim();
       const remark = String(body.querySelector('#tt-sp-remark').value || '').trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('请选择停课日期', 'err'); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) { toast('请选择开始日期', 'err'); return; }
+      if (end < start) { toast('结束日期不能早于开始日期', 'err'); return; }
       if (!reason) { toast('请填写停课原因', 'err'); return; }
-      if (suspensions.some((row) => row.date === date && row.id !== item?.id)) { toast('这一天已经有停课安排了', 'err'); return; }
-      const next = isNew
-        ? [...suspensions, { id: 'susp-' + Date.now().toString(36), date, reason, remark }]
-        : suspensions.map((row) => (row.id === item.id ? { ...row, date, reason, remark } : row));
-      await saveTimetablePrefs({ suspensions: normalizeSuspensions(next) });
-      suspensions = normalizeSuspensions(next);
+      const draft = { start, end };
+      if (suspensions.some((row) => row.id !== item?.id && overlaps(row, draft))) {
+        toast('这段时间已经有停课安排了', 'err');
+        return;
+      }
+      const plan = {
+        id: item?.id || ('susp-' + Date.now().toString(36)),
+        start, end, reason, remark,
+        withdraw: !!item?.withdraw,
+      };
+      await patchSuspensions((current) => (isNew
+        ? [...current, plan]
+        : current.map((row) => (row.id === plan.id ? { ...row, ...plan } : row))));
       s.close();
       toast(isNew ? '已新增停课安排' : '已保存停课安排');
       paint();
@@ -796,12 +845,10 @@ export async function renderTimetable(box) {
       btn.addEventListener('click', async () => {
         const item = suspensions.find((row) => row.id === btn.dataset.suspDel);
         if (!item) return;
-        const ok = await confirmDialog('取消 ' + item.date + ' 的停课安排「' + item.reason + '」？', { title: '取消停课安排', danger: true, okText: '取消安排' });
+        const ok = await confirmDialog('取消 ' + suspensionRangeText(item) + ' 的停课安排「' + item.reason + '」？', { title: '取消停课安排', danger: true, okText: '取消安排' });
         if (!ok) return;
         try {
-          const next = suspensions.filter((row) => row.id !== item.id);
-          await saveTimetablePrefs({ suspensions: next });
-          suspensions = next;
+          await patchSuspensions((current) => current.filter((row) => row.id !== item.id));
           toast('已取消停课安排');
           paint();
         } catch (error) { toast(error?.message || '取消失败', 'err'); }
@@ -811,7 +858,7 @@ export async function renderTimetable(box) {
       btn.addEventListener('click', () => {
         const item = suspensions.find((row) => row.id === btn.dataset.suspGoto);
         if (!item) return;
-        weekOffset = weeksBetween(new Date(), new Date(item.date + 'T00:00:00'));
+        weekOffset = weeksBetween(new Date(), new Date(item.start + 'T00:00:00'));
         paint();
         box.querySelector('#tt-schedule')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       });
