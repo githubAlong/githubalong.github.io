@@ -1,0 +1,131 @@
+/* ==========================================================================
+   教材（学生端 · 教材模块）v2 —— 按分类 / 按年级分组 + 文件夹卡片
+   规则：
+   - 全部选择器都以 #main 打头，避免污染其它模块；
+   - 类名统一 tx2- 前缀，旧的 tx-* 行样式保留给「平铺」以外的地方用；
+   - 分组维度不重复：按分类时卡片只显示年级，按年级时只显示分类。
+   ========================================================================== */
+
+#main .tx2{--tx2-line:#e6ebf3;--tx2-line2:#eff2f8;--tx2-text:#14213d;--tx2-sub:#5b6b82;--tx2-muted:#97a4b6;
+  --tx2-blue:#2563eb;--tx2-blue-weak:#eff4ff;--tx2-green:#16a34a;--tx2-green-weak:#e9f8ef;
+  --tx2-amber:#d97706;--tx2-amber-weak:#fdf3e3}
+
+/* ---------- 统计三卡（也是筛选器） ---------- */
+#main .tx2-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}
+#main .tx2-stat{display:flex;align-items:baseline;gap:10px;text-align:left;cursor:pointer;
+  background:#fff;border:1px solid var(--tx2-line);border-radius:12px;padding:11px 14px;
+  font:inherit;transition:border-color .15s,background .15s}
+#main .tx2-stat b{font-size:21px;font-weight:680;letter-spacing:.2px;color:var(--tx2-text)}
+#main .tx2-stat span{font-size:12.5px;color:var(--tx2-sub)}
+#main .tx2-stat:hover{border-color:#d8e0ee}
+#main .tx2-stat.on{background:var(--tx2-blue-weak);border-color:#cfdcfa}
+#main .tx2-stat.on b,#main .tx2-stat.on span{color:var(--tx2-blue)}
+#main .tx2-stat.pub b{color:var(--tx2-green)}
+#main .tx2-stat.priv b{color:var(--tx2-amber)}
+
+/* ---------- 工具条 ---------- */
+#main .tx2-bar{display:flex;align-items:center;gap:10px;margin:0 0 18px;flex-wrap:wrap}
+#main .tx2-seg{display:inline-flex;background:#edf1f8;border-radius:9px;padding:3px}
+#main .tx2-seg button{border:0;background:transparent;color:var(--tx2-sub);font:inherit;font-size:12.5px;
+  padding:5px 11px;border-radius:7px;cursor:pointer;white-space:nowrap}
+#main .tx2-seg button.on{background:#fff;color:var(--tx2-text);font-weight:600;box-shadow:0 1px 3px rgba(20,33,61,.09)}
+#main .tx2-sp{flex:1}
+#main .tx2-search{position:relative;flex:0 0 auto}
+#main .tx2-search input{width:216px;height:35px;border:1px solid var(--tx2-line);border-radius:9px;background:#fff;
+  padding:0 12px 0 32px;font:inherit;font-size:13px;color:var(--tx2-text);outline:none}
+#main .tx2-search input::placeholder{color:#a8b4c4!important;opacity:1!important}
+#main .tx2-search input:focus{border-color:#bfd2fb;box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+#main .tx2-search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--tx2-muted)}
+
+/* ---------- 分组 ---------- */
+#main .tx2-group{margin:0 0 24px}
+#main .tx2-ghead{display:flex;align-items:center;gap:9px;margin:0 0 12px;min-width:0}
+#main .tx2-gbar{width:3px;height:15px;border-radius:2px;background:#a8bde3;flex:none}
+#main .tx2-gname{font-size:15.5px;font-weight:680;letter-spacing:.3px;color:var(--tx2-text);white-space:nowrap}
+#main .tx2-group.by-cat .tx2-gname{color:#1d4ed8}
+#main .tx2-gmeta{font-size:12px;color:var(--tx2-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- 文件夹卡片 ---------- */
+#main .tx2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#main .tx2-card{position:relative;display:flex;flex-direction:column;min-width:0;cursor:pointer;height:100%;
+  background:#fff;border:1px solid var(--tx2-line);border-radius:14px;padding:14px 15px 8px;
+  transition:border-color .15s,box-shadow .15s}
+#main .tx2-card:hover{border-color:#d3ddef;box-shadow:0 8px 22px rgba(20,33,61,.07)}
+#main .tx2-top{display:flex;align-items:flex-start;gap:10px;min-width:0}
+#main .tx2-tile{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;flex:none;
+  background:#f2f6fe;color:#2563eb;font-size:10px;font-weight:700;letter-spacing:.2px}
+#main .tx2-tile.office{background:#f2f6fe;color:#2563eb}
+#main .tx2-tile.img{background:#f4f1fd;color:#7c3aed}
+#main .tx2-tile.pdf{background:#fdeeee;color:#dc2626}
+#main .tx2-tile.text{background:#f2f4f8;color:#5b6b82}
+#main .tx2-tile.media{background:#eaf6fb;color:#0891b2}
+#main .tx2-tile.none{background:#f4f6fa;color:#97a4b6}
+#main .tx2-name{margin:0;font-size:14.5px;font-weight:640;line-height:1.45;color:var(--tx2-text);
+  flex:1;min-width:0;word-break:break-word;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#main .tx2-pub{flex:none;margin-top:2px;font-size:10.5px;font-weight:600;border-radius:99px;padding:2px 7px;white-space:nowrap}
+#main .tx2-pub.yes{background:var(--tx2-green-weak);color:#15803d}
+#main .tx2-pub.no{background:#f2f4f8;color:#8b98aa}
+
+#main .tx2-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+#main .tx2-chip{font-size:11px;line-height:1.65;border-radius:6px;padding:1px 7px;font-weight:600;white-space:nowrap}
+#main .tx2-chip.grade{background:#f1f4f9;color:#47586f;border:1px solid #e4e9f2}
+#main .tx2-chip.cat{background:var(--tx2-blue-weak);color:#1d4ed8;border:1px solid #dbe6fb}
+#main .tx2-chip.none{background:#f7f8fb;color:#9aa7b8;border:1px dashed #e1e6ef;font-weight:500}
+#main .tx2-chip.lock{background:var(--tx2-amber-weak);color:#b45309;border:1px solid #f3ddbe}
+
+#main .tx2-meta{margin:9px 0 0;font-size:11.8px;line-height:1.75;color:var(--tx2-muted)}
+#main .tx2-meta b{color:var(--tx2-sub);font-weight:600}
+#main .tx2-meta .nofile{color:#c2894a}
+
+#main .tx2-acts{display:flex;align-items:center;gap:2px;margin:auto 0 0;padding-top:10px;border-top:1px solid var(--tx2-line2)}
+#main .tx2-acts .btn,#main .tx2-facts .btn{padding:4px 9px;font-size:12px;border-radius:7px;color:#6b7d93;
+  background:transparent;border-color:transparent;box-shadow:none;height:auto;min-height:0;line-height:1.6}
+#main .tx2-acts .btn:hover,#main .tx2-facts .btn:hover{background:#f2f5fb;color:var(--tx2-text)}
+#main .tx2-dots{border:0;background:transparent;color:#aab6c6;width:28px;height:26px;border-radius:7px;cursor:pointer;font-size:15px;line-height:1;padding:0;margin-left:2px}
+#main .tx2-dots:hover{background:#f2f5fb;color:var(--tx2-text)}
+
+/* ---------- ⋯ 菜单 ---------- */
+#main .tx2-menu{position:absolute;right:10px;bottom:44px;z-index:20;background:#fff;border:1px solid var(--tx2-line);
+  border-radius:10px;box-shadow:0 10px 28px rgba(20,33,61,.14);padding:5px;min-width:118px}
+#main .tx2-menu button{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--tx2-sub);
+  font:inherit;font-size:12.5px;padding:7px 10px;border-radius:6px;cursor:pointer}
+#main .tx2-menu button:hover{background:#f4f7fc;color:var(--tx2-text)}
+#main .tx2-menu button.danger{color:#dc2626}
+#main .tx2-menu button.danger:hover{background:#fef2f2;color:#b91c1c}
+
+/* ---------- 平铺 ---------- */
+#main .tx2-flat{position:relative;display:flex;align-items:center;gap:12px;cursor:pointer;
+  background:#fff;border:1px solid var(--tx2-line);border-radius:11px;padding:10px 14px;margin-bottom:8px;
+  transition:border-color .13s,box-shadow .13s}
+#main .tx2-flat:hover{border-color:#d3ddef;box-shadow:0 4px 14px rgba(20,33,61,.05)}
+#main .tx2-flat .tx2-tile{width:30px;height:30px;font-size:9.5px}
+#main .tx2-flat .tx2-fname{font-size:13.6px;font-weight:620;color:var(--tx2-text);min-width:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38%}
+#main .tx2-fmeta{font-size:11.8px;color:var(--tx2-muted);white-space:nowrap}
+#main .tx2-facts{margin-left:auto;display:flex;gap:2px;align-items:center}
+
+/* ---------- 空态 ---------- */
+#main .tx2-empty{border:1px dashed #dfe5ef;border-radius:12px;padding:36px 16px;text-align:center;
+  font-size:13px;line-height:1.8;color:var(--tx2-muted);background:rgba(255,255,255,.5)}
+
+/* ---------- 自适应 ---------- */
+@media(max-width:1200px){
+  #main .tx2-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:820px){
+  #main .tx2-stats{gap:8px}
+  #main .tx2-stat{flex-direction:column;align-items:flex-start;gap:4px;padding:9px 11px}
+  #main .tx2-stat b{font-size:18px}
+  #main .tx2-stat span{font-size:11.5px}
+  #main .tx2-grid{grid-template-columns:1fr}
+  #main .tx2-bar{gap:8px}
+  #main .tx2-seg{order:3;width:100%}
+  #main .tx2-seg button{flex:1}
+  #main .tx2-search{order:2;flex:1 1 120px;min-width:0}
+  #main .tx2-search input{width:100%}
+  #main .tx2-flat{flex-wrap:wrap;gap:8px;padding:11px 12px}
+  #main .tx2-flat .tx2-fname{max-width:calc(100% - 96px);white-space:normal}
+  #main .tx2-fmeta{display:none}
+  #main .tx2-facts{margin-left:0;width:100%}
+}

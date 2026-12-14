@@ -2704,13 +2704,15 @@ async function renderStudentModule(box, key) {
 
   if (key === 'textbook') {
     /* —— 教材：管「哪些资料对学生可见」，还要能点开看里面到底有什么 ——
-       三张统计卡本身就是筛选器（老逻辑保留）。
-       麻烦在附件：资料主体里不带文件，文件在 /attachments 里，
-       以前这一页根本没读，所以传了教材也看不出来、也点不开。
-       现在进页面就把每条资料的附件一次性取回来，行上显示文件数/大小，
-       点行或「查看」直接开预览：PDF/图片在线看，Office 走下载。 */
+       v610（12-14 用户）：原来 6 个文件夹平铺成 6 行，年级只是灰色小字、
+       分类根本不显示，名字又都叫「信息技术 / 信息技术旧版」，根本分不清谁归谁。
+       现在按「分类」分组（用户选的默认），卡片上写年级；也能切「按年级」「平铺」。
+       数据一条都不动：只是换了展示，删除仍是二次确认，只是收进了 ⋯ 菜单。 */
     const isPub = (m) => Number(m.public) !== 0;
     const privMats = mats.filter((m) => !isPub(m));
+    /* 资料表里存的是 category_id，分组和卡片都要用名字，这里对一次 */
+    const cats = await api.get('/categories', { scope: 'material' }).catch(() => []);
+    const catOf = (m) => String(cats.find((c) => String(c.id) === String(m.category_id))?.name || '').trim();
 
     let filesOfMat = new Map();
     try {
@@ -2728,116 +2730,246 @@ async function renderStudentModule(box, key) {
       onEdit: () => materialEditor(m, m.category_id, () => renderStudentModule(box, key)),
     });
 
-    const rowHtml = (m) => {
+    const idOf = (m) => esc(String(m.id));
+    /* 三个常驻按钮 + ⋯；卡片和平铺共用一份，改文案只改这里 */
+    const actsHtml = (m) => `<button class="btn" type="button" data-view="${idOf(m)}">查看</button>
+      <button class="btn" type="button" data-toggle="${idOf(m)}" data-pub="${isPub(m) ? 1 : 0}">${isPub(m) ? '收回' : '发布'}</button>
+      <button class="btn" type="button" data-edit="${idOf(m)}">修改</button>
+      <span class="tx2-sp"></span>
+      <button class="tx2-dots" type="button" data-menu="${idOf(m)}" title="更多">⋯</button>`;
+
+    /* 分类视图下组头就是分类，卡片只显示年级；年级视图反过来 */
+    const cardHtml = (m, view) => {
       const files = filesOfMat.get(String(m.id)) || [];
-      const tile = tileOf(files[0]);
-      const clsText = clsShort(m.grade, m.class_name);
-      const metaHtml = [
-        m.descr ? esc(m.descr) : '',
-        clsText ? esc(clsText) : '',
-        files.length
-          ? esc(`${files.length} 个文件${fmtSize(files[0].size) ? ' · ' + fmtSize(files[0].size) : ''}`)
-          : '<span class="tx-nofile">还没上传文件</span>',
-        esc(`浏览 ${Number(m.views) || 0} · 下载 ${Number(m.downloads) || 0}`),
-      ].filter(Boolean).join(' · ');
-      return `<div class="tx-row" data-open="${esc(String(m.id))}">
-        <span class="tx-tile ${tile.cls}"><i>${esc(tile.text)}</i></span>
-        <div class="tx-main">
-          <div class="tx-title">
-            <b>${esc(m.title)}</b>
-            <span class="chip ${isPub(m) ? 'green' : ''}">${isPub(m) ? '学生可见' : '仅自己'}</span>
-            ${m.passcode ? `<span class="chip amber" title="学生打开这份资料要先输这个口令">${icon('lock', 13)} 口令 ${esc(m.passcode)}</span>` : ''}
-          </div>
-          <div class="tx-meta">${metaHtml}</div>
+      const tile = files.length ? tileOf(files[0]) : { cls: 'none', text: '资料' };
+      const size = files.length ? fmtSize(files[0].size) : '';
+      const day = String(m.updated_at || m.created_at || '').slice(5, 10);
+      const grade = String(m.grade || '').trim();
+      const cat = catOf(m);
+      const chips = [];
+      if (view !== 'grade') chips.push(`<span class="tx2-chip grade">${esc(grade || '未填年级')}</span>`);
+      if (view !== 'cat') chips.push(cat ? `<span class="tx2-chip cat">${esc(cat)}</span>` : '<span class="tx2-chip none">未分类</span>');
+      if (m.passcode) chips.push(`<span class="tx2-chip lock">口令 ${esc(m.passcode)}</span>`);
+      const metaLine = files.length
+        ? `<b>${files.length} 个文件</b>${size ? ' · ' + esc(size) : ''}`
+        : '<span class="nofile">还没上传文件</span>';
+      const views = `浏览 ${Number(m.views) || 0} · 下载 ${Number(m.downloads) || 0}`;
+      return `<article class="tx2-card" data-open="${idOf(m)}">
+        <div class="tx2-top">
+          <span class="tx2-tile ${tile.cls}">${esc(tile.text)}</span>
+          <p class="tx2-name">${esc(m.title)}</p>
+          <span class="tx2-pub ${isPub(m) ? 'yes' : 'no'}">${isPub(m) ? '学生可见' : '仅自己'}</span>
         </div>
-        <div class="tx-acts">
-          <button class="btn view sm" data-view="${esc(String(m.id))}">${icon('eye', 14)} 查看</button>
-          <span class="tx-sep"></span>
-          <button class="btn ghost sm" data-toggle="${esc(String(m.id))}" data-pub="${isPub(m) ? 1 : 0}">${isPub(m) ? '收回' : '发布'}</button>
-          <button class="btn ghost sm" data-edit="${esc(String(m.id))}">修改</button>
-          <button class="btn ghost sm danger" data-del="${esc(String(m.id))}">删除</button>
-        </div>
+        <div class="tx2-chips">${chips.join('')}</div>
+        <p class="tx2-meta">${metaLine}<br>${day ? '更新 ' + esc(day) + ' · ' : ''}${views}</p>
+        <div class="tx2-acts">${actsHtml(m)}</div>
+      </article>`;
+    };
+
+    /* 平铺：一行一条，年级 + 分类都摆出来 */
+    const flatHtml = (m) => {
+      const files = filesOfMat.get(String(m.id)) || [];
+      const tile = files.length ? tileOf(files[0]) : { cls: 'none', text: '资料' };
+      const size = files.length ? fmtSize(files[0].size) : '';
+      const grade = String(m.grade || '').trim();
+      const cat = catOf(m);
+      return `<div class="tx2-flat" data-open="${idOf(m)}">
+        <span class="tx2-tile ${tile.cls}">${esc(tile.text)}</span>
+        <span class="tx2-fname">${esc(m.title)}</span>
+        <span class="tx2-chip grade">${esc(grade || '未填年级')}</span>
+        ${cat ? `<span class="tx2-chip cat">${esc(cat)}</span>` : '<span class="tx2-chip none">未分类</span>'}
+        <span class="tx2-pub ${isPub(m) ? 'yes' : 'no'}">${isPub(m) ? '学生可见' : '仅自己'}</span>
+        <span class="tx2-fmeta">${files.length ? files.length + ' 个文件' + (size ? ' · ' + size : '') : '无文件'} · 浏览 ${Number(m.views) || 0}</span>
+        <span class="tx2-facts">${actsHtml(m)}</span>
       </div>`;
     };
-    const paint = () => {
-      const filter = box.dataset.tbFilter || 'all';
-      const shown = filter === 'public' ? pubMats : filter === 'private' ? privMats : mats;
-      const empty = !mats.length ? '还没有资料，点「上传资料」开始'
-        : filter === 'public' ? '还没有学生能看到的资料，切到「仅自己可见」挑一份点「发布」'
-        : filter === 'private' ? '所有资料都已经对学生开放'
-        : '还没有资料，点「上传资料」开始';
-      inner.innerHTML = `
-        <div class="rp-stats mod-stats tb-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
-          ${[['all', '资料总数', mats.length, ''], ['public', '学生能看到的', pubMats.length, 'var(--green)'], ['private', '仅自己可见', privMats.length, 'var(--amber)']]
-            .map(([k, label, n, color]) => `<button type="button" class="card card-pad tb-filter${filter === k ? ' on' : ''}" data-tb="${k}">
-              <div class="tiny muted">${label}</div>
-              <div style="font-size:24px;font-weight:700${color ? ';color:' + color : ''}">${n}</div>
-            </button>`).join('')}
-        </div>
-        <div class="row wrap" style="gap:8px;margin:16px 0 10px">
-          <button class="btn primary sm" id="tb-up">${icon('upload', 15)} 上传资料</button>
-          <span style="flex:1"></span>
-          <span class="tiny muted">${[['all', '全部资料'], ['public', '学生能看到的'], ['private', '仅自己可见']].find((f) => f[0] === filter)[1]} · 共 ${shown.length} 份</span>
-        </div>
-        <div class="card" style="overflow:hidden">
-          ${shown.length ? shown.map(rowHtml).join('') : `<div class="empty">${empty}</div>`}
-        </div>`;
 
-      inner.querySelectorAll('.tb-filter').forEach((c) => {
-        c.onclick = () => { box.dataset.tbFilter = c.dataset.tb; paint(); };
-      });
-      /* 整行可点：点在按钮上就不抢，交给按钮自己的 handler */
-      inner.querySelectorAll('.tx-row').forEach((row) => {
-        row.onclick = (ev) => {
+    const closeMenus = () => inner.querySelectorAll('.tx2-menu').forEach((n) => n.remove());
+
+    const togglePub = async (m, wasPub) => {
+      const ask = wasPub
+        ? `把《${m.title}》从学生页面收回？学生就看不到了，文件本身还在。`
+        : `把《${m.title}》发布给学生？学生打开短链的「教材」就能看到这份资料。`;
+      if (!(await confirmDialog(ask))) return;
+      await api.patch('/materials/' + m.id, { public: wasPub ? 0 : 1 });
+      /* 学生短链同步失败不能挡住重绘：资料可见性已经写进本机库，
+         一抛错就跳过后面的 renderStudentModule，页面会停在「仅自己」上，
+         看起来像点了没反应。原来的「收回」也是同一个写法。 */
+      let syncError = null;
+      try { await syncMaterialSharing(); } catch (error) { syncError = error; }
+      const done = wasPub ? '已收回' : '已发布给学生';
+      toast(syncError ? done + '，但学生短链同步失败：' + syncError.message : done, syncError ? 'warn' : 'ok');
+      renderStudentModule(box, key);
+    };
+
+    const delMat = async (m) => {
+      if (!m) return;
+      if (!(await confirmDialog(`删除《${m.title}》？资料会进回收站，随时能还原。`))) return;
+      await api.del('/materials/' + m.id);
+      /* 删掉的是已发布的资料，学生短链那边要跟着少一条。
+         同步失败只提示、不挡住重绘：本机已经删干净了，
+         抛错会让页面停在旧列表上，看着像没删掉。 */
+      let syncError = null;
+      try { await syncMaterialSharing(); } catch (error) { syncError = error; }
+      toast(syncError ? '已删除，但学生短链同步失败：' + syncError.message : '已删除，可在回收站找回', syncError ? 'warn' : 'ok');
+      renderStudentModule(box, key);
+    };
+
+    const editMat = (m) => { if (m) materialEditor(m, m.category_id, () => renderStudentModule(box, key)); };
+
+    const bindBody = () => {
+      const scope = inner.querySelector('#tx2-body');
+      if (!scope) return;
+      scope.querySelectorAll('[data-open]').forEach((node) => {
+        node.onclick = (ev) => {
           if (ev.target.closest('button')) return;
-          const m = mats.find((x) => String(x.id) === row.dataset.open);
+          const m = mats.find((x) => String(x.id) === node.dataset.open);
           if (m) openOf(m);
         };
       });
-      inner.querySelectorAll('[data-view]').forEach((b) => {
-        b.onclick = () => {
+      scope.querySelectorAll('[data-view]').forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
           const m = mats.find((x) => String(x.id) === b.dataset.view);
           if (m) openOf(m);
         };
       });
-      inner.querySelector('#tb-up')?.addEventListener('click', () => materialEditor(null, 0, () => renderStudentModule(box, key)));
-      inner.querySelectorAll('[data-toggle]').forEach((b) => {
-        b.onclick = async () => {
+      scope.querySelectorAll('[data-toggle]').forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
           const m = mats.find((x) => String(x.id) === b.dataset.toggle);
-          const wasPub = b.dataset.pub === '1';
-          const ask = wasPub
-            ? `把《${m.title}》从学生页面收回？学生就看不到了，文件本身还在。`
-            : `把《${m.title}》发布给学生？学生打开短链的「教材」就能看到这份资料。`;
-          if (!(await confirmDialog(ask))) return;
-          await api.patch('/materials/' + m.id, { public: wasPub ? 0 : 1 });
-          /* 学生短链同步失败不能挡住重绘：资料可见性已经写进本机库，
-             一抛错就跳过后面的 renderStudentModule，页面会停在「仅自己」上，
-             看起来像点了没反应。原来的「收回」也是同一个写法。 */
-          let syncError = null;
-          try { await syncMaterialSharing(); } catch (error) { syncError = error; }
-          const done = wasPub ? '已收回' : '已发布给学生';
-          toast(syncError ? done + '，但学生短链同步失败：' + syncError.message : done, syncError ? 'warn' : 'ok');
-          renderStudentModule(box, key);
+          if (m) togglePub(m, b.dataset.pub === '1');
         };
       });
-      inner.querySelectorAll('[data-edit]').forEach((b) => {
-        const m = mats.find((x) => String(x.id) === b.dataset.edit);
-        b.onclick = () => materialEditor(m, m.category_id, () => renderStudentModule(box, key));
-      });
-      inner.querySelectorAll('[data-del]').forEach((b) => {
-        b.onclick = async () => {
-          const m = mats.find((x) => String(x.id) === b.dataset.del);
-          if (!(await confirmDialog(`删除《${m.title}》？资料会进回收站，随时能还原。`))) return;
-          await api.del('/materials/' + m.id);
-          /* 删掉的是已发布的资料，学生短链那边要跟着少一条。
-             同步失败只提示、不挡住重绘：本机已经删干净了，
-             抛错会让页面停在旧列表上，看着像没删掉。 */
-          let syncError = null;
-          try { await syncMaterialSharing(); } catch (error) { syncError = error; }
-          toast(syncError ? '已删除，但学生短链同步失败：' + syncError.message : '已删除，可在回收站找回', syncError ? 'warn' : 'ok');
-          renderStudentModule(box, key);
+      scope.querySelectorAll('[data-edit]').forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          editMat(mats.find((x) => String(x.id) === b.dataset.edit));
         };
       });
+      scope.querySelectorAll('[data-menu]').forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          const host = b.closest('.tx2-card, .tx2-flat');
+          const already = host?.querySelector('.tx2-menu');
+          closeMenus();
+          if (already) return;
+          const id = b.dataset.menu;
+          const menu = document.createElement('div');
+          menu.className = 'tx2-menu';
+          menu.innerHTML = `<button type="button" data-menu-edit="${id}">修改资料</button>
+            <button type="button" class="danger" data-menu-del="${id}">删除资料</button>`;
+          host.appendChild(menu);
+          menu.querySelector('[data-menu-edit]').onclick = (e2) => {
+            e2.stopPropagation();
+            closeMenus();
+            editMat(mats.find((x) => String(x.id) === id));
+          };
+          menu.querySelector('[data-menu-del]').onclick = (e2) => {
+            e2.stopPropagation();
+            closeMenus();
+            delMat(mats.find((x) => String(x.id) === id));
+          };
+        };
+      });
+    };
+
+    const paintBody = () => {
+      const body = inner.querySelector('#tx2-body');
+      if (!body) return;
+      const filter = box.dataset.tbFilter || 'all';
+      const view = box.dataset.tbView || 'cat';
+      const q = String(box.dataset.tbQ || '').trim();
+      const base = filter === 'public' ? pubMats : filter === 'private' ? privMats : mats;
+      const list = q
+        ? base.filter((m) => [m.title, m.descr, m.grade, catOf(m)].join(' ').toLowerCase().includes(q.toLowerCase()))
+        : base;
+      if (!list.length) {
+        const empty = !mats.length ? '还没有资料，点「上传资料」开始'
+          : q ? `没有匹配「${q}」的资料`
+            : filter === 'public' ? '还没有学生能看到的资料，切到「仅自己可见」挑一份点「发布」'
+              : filter === 'private' ? '所有资料都已经对学生开放'
+                : '还没有资料，点「上传资料」开始';
+        body.innerHTML = `<div class="tx2-empty">${esc(empty)}</div>`;
+        bindBody();
+        return;
+      }
+      if (view === 'flat') {
+        body.innerHTML = list.slice().sort((a, b) =>
+          String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''))
+        ).map(flatHtml).join('');
+      } else {
+        const keyOf = view === 'grade'
+          ? (m) => String(m.grade || '').trim() || '未填年级'
+          : (m) => catOf(m) || '未分类';
+        const groups = new Map();
+        list.forEach((m) => {
+          const k = keyOf(m);
+          if (!groups.has(k)) groups.set(k, []);
+          groups.get(k).push(m);
+        });
+        const gradeRank = (g) => {
+          const i = ['高一', '高二', '高三'].indexOf(g);
+          return i < 0 ? (g === '未填年级' ? 99 : 50) : i;
+        };
+        const keys = [...groups.keys()].sort((a, b) => view === 'grade'
+          ? gradeRank(a) - gradeRank(b)
+          : (a === '未分类' ? 1 : b === '未分类' ? -1 : groups.get(b).length - groups.get(a).length));
+        body.innerHTML = keys.map((k) => {
+          const items = groups.get(k).slice().sort((a, b) =>
+            String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || '')));
+          const nf = items.reduce((sum, m) => sum + (filesOfMat.get(String(m.id)) || []).length, 0);
+          return `<section class="tx2-group ${view === 'cat' ? 'by-cat' : 'by-grade'}">
+            <div class="tx2-ghead"><span class="tx2-gbar"></span>
+              <span class="tx2-gname">${esc(k)}</span>
+              <span class="tx2-gmeta">${items.length} 个文件夹 · 共 ${nf} 个文件</span>
+            </div>
+            <div class="tx2-grid">${items.map((m) => cardHtml(m, view)).join('')}</div>
+          </section>`;
+        }).join('');
+      }
+      bindBody();
+    };
+
+    const paint = () => {
+      const filter = box.dataset.tbFilter || 'all';
+      const view = box.dataset.tbView || 'cat';
+      inner.innerHTML = `
+        <div class="tx2">
+          <div class="tx2-stats">
+            ${[['all', '资料总数', mats.length, ''], ['public', '学生能看到的', pubMats.length, 'pub'], ['private', '仅自己可见', privMats.length, 'priv']]
+              .map(([k, label, n, cls]) => `<button type="button" class="tx2-stat ${cls}${filter === k ? ' on' : ''}" data-tb="${k}">
+                <b>${n}</b><span>${label}</span></button>`).join('')}
+          </div>
+          <div class="tx2-bar">
+            <button class="btn primary sm" id="tb-up">${icon('upload', 15)} 上传资料</button>
+            <div class="tx2-seg" id="tx2-seg">
+              <button type="button" data-view-mode="cat" class="${view === 'cat' ? 'on' : ''}">按分类</button>
+              <button type="button" data-view-mode="grade" class="${view === 'grade' ? 'on' : ''}">按年级</button>
+              <button type="button" data-view-mode="flat" class="${view === 'flat' ? 'on' : ''}">平铺</button>
+            </div>
+            <span class="tx2-sp"></span>
+            <label class="tx2-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input id="tx2-q" placeholder="搜文件夹、分类…" value="${esc(box.dataset.tbQ || '')}" autocomplete="off">
+            </label>
+          </div>
+          <div id="tx2-body"></div>
+        </div>`;
+      inner.querySelectorAll('[data-tb]').forEach((c) => {
+        c.onclick = () => { box.dataset.tbFilter = c.dataset.tb; paint(); };
+      });
+      inner.querySelectorAll('[data-view-mode]').forEach((b) => {
+        b.onclick = () => { box.dataset.tbView = b.dataset.viewMode; paint(); };
+      });
+      inner.querySelector('#tb-up')?.addEventListener('click', () => materialEditor(null, 0, () => renderStudentModule(box, key)));
+      /* 搜索只重绘列表，输入框不重建，否则每敲一个字就丢焦点 */
+      const qEl = inner.querySelector('#tx2-q');
+      qEl.oninput = () => { box.dataset.tbQ = qEl.value; paintBody(); };
+      inner.onclick = (ev) => {
+        if (!ev.target.closest('.tx2-menu') && !ev.target.closest('[data-menu]')) closeMenus();
+      };
+      paintBody();
     };
     paint();
   } else if (key === 'pick') {
