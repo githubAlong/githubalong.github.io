@@ -24,8 +24,9 @@ import { prepareStudyImport, studyPayload, studyView } from './study-records-dom
 import {
   TABLES, load, save, blank, replaceAll, exportJSON,
   listTable, createRow, updateRow, deleteRow,
-  randomCode, nowISO, pad2, ymd, hydrate,
+  randomCode, nowISO, pad2, ymd, hydrate, activeAccountId,
 } from './localdb.js';
+import { putBlob, getBlob, getDataUrl, delBlob } from './attach-store.js';
 import { accountIdentifierFromPhone } from './auth-identifier.mjs';
 import { ENVIRONMENT_PROFILES, resolveEnvironmentProfile } from './environment-config.mjs';
 import { reconcileTaskLinks } from './todo-item-sync.mjs';
@@ -3378,13 +3379,16 @@ function byteLen(data) {
 }
 
 /* 报错文案要说清三件事：哪个文件、多大、怎么办。只说「文件太大」等于没说。
-   【为什么本地和云端用同一个数】
-   localStorage 总共才 5MB，所以本地必须卡在 1.5MB；
-   云端其实能存更大，但要是本地 1.5、云端 12，就会出现
-   「家里电脑传不上、学校电脑传得上」—— 这种"看设备下菜"的毛病最难解释。 */
-function checkAttachSize(name, bytes) {
-  if (bytes <= ATT_MAX) return;
-  fail(400, `「${name}」有 ${(bytes / 1024 / 1024).toFixed(1)}MB，超过 1.5MB 上限。`
+   【教材放宽到 50MB】
+   1.5MB 这个数当年是照着 localStorage 的 5MB 定的。现在附件正文走 IndexedDB
+   （按磁盘空间算），教材这一档可以放到 50MB —— 编辑器里写的也是「超过 50MB
+   才压图」，界面文案和校验必须是一个数，不然用户照着提示传还是被拦。
+   考勤照片等其它地方仍然是 1.5MB：那里一次十几张，不该塞大图。 */
+const ATT_MAX_MATERIAL = 50 * 1024 * 1024;
+function checkAttachSize(name, bytes, max = ATT_MAX) {
+  if (bytes <= max) return;
+  const lim = (max / 1024 / 1024).toFixed(max >= 1048576 ? 0 : 1);
+  fail(400, `「${name}」有 ${(bytes / 1024 / 1024).toFixed(1)}MB，超过 ${lim}MB 上限。`
     + '压缩一下再传：Excel 可以「另存为」去掉多余工作表；图片可以先在相册里裁小。');
 }
 
@@ -3422,9 +3426,10 @@ on('POST', '/attendance/:id/photos', async ({ params, body }) => {
   }
   const saved = [];
   for (const f of files) {
-    const url = await blobToDataURL(f.data, f.mime);
-    const id = saveAttachment('attendance', params.id, f.filename, f.mime, byteLen(f.data), url);
-    saved.push({ id, url, name: f.filename, mime: f.mime, size: byteLen(f.data) });
+    const blob = f.data instanceof Blob ? f.data : new Blob([f.data], { type: f.mime || 'application/octet-stream' });
+    const id = await saveAttachment('attendance', params.id, f.filename, f.mime, byteLen(f.data), blob);
+    /* url 留空：照片也走 IDB 了，前端要图时走 /attachments/:id/file */
+    saved.push({ id, url: '', name: f.filename, mime: f.mime, size: byteLen(f.data) });
   }
   return saved;
 });
@@ -4469,16 +4474,41 @@ on('POST', '/homework/:id/records', ({ params, body }) => {
 
 /* ---- 附件 & 上传 ---- */
 
-function saveAttachment(ownerType, ownerId, name, mime, size, dataUrl) {
+/* 附件正文在 IDB 里的 key：带账号，避免多账号 id 撞车 */
+function attachKey(id) {
+  return (activeAccountId() || 'local') + ':' + String(id);
+}
+
+/* 【为什么正文不再写进 localStorage】
+   一个源只有 5MB，教材课件单个就 1MB 上下。26 个文件 = 26MB，必然爆配额，
+   save() 返回 false，而记录已经 push 进内存 —— 界面上显示「26 个文件」，
+   一刷新全没了，或者记录还在但 url 是空串，点下载什么也没有。
+   现在正文进 IndexedDB（按磁盘空间算），localStorage 只留元数据。
+   浏览器禁了 IDB 时才退回 dataURL 老路，至少小文件仍然能用。 */
+async function saveAttachment(ownerType, ownerId, name, mime, size, payload) {
   const db = load();
   db.attachments = db.attachments || [];
   const id = T('attachments').reduce((mx, x) => Math.max(mx, num(x.id)), 0) + 1;
+  let url = '';
+  let path = `inline-${id}`;
+  if (payload instanceof Blob) {
+    if (await putBlob(attachKey(id), payload)) path = `idb:${id}`;
+    else url = await blobToDataURL(payload, mime);
+  } else {
+    url = String(payload || '');
+  }
   T('attachments').push({
     id, owner_type: ownerType, owner_id: Number(ownerId) || 0,
-    name, mime, size, path: `inline-${id}`, url: dataUrl || '',
+    name, mime, size, path, url: url || '',
     created_at: nowISO(), updated_at: nowISO(), deleted_at: null,
   });
-  save();
+  /* 写盘失败要当场回滚：留着「内存有、磁盘没有」的记录，用户下次刷新就丢文件，
+     而且丢得不明不白。宁可现在报错让他重试。 */
+  if (!save()) {
+    T('attachments').pop();
+    if (path.startsWith('idb:')) await delBlob(attachKey(id));
+    fail(507, `本机存储空间不足，「${name}」没存下来。先删几条不用的旧资料再传。`);
+  }
   return id;
 }
 on('POST', '/upload', async ({ body, opts }) => {
@@ -4499,7 +4529,11 @@ on('POST', '/upload', async ({ body, opts }) => {
       fail(502, (e && e.message) || '教材上传服务暂时不可用，请稍后重试');
     }
     const uploaded = result?.uploaded || [];
-    const saved = uploaded.map(file => ({ ...file, id: saveAttachment(ownerType, ownerId, file.name, file.mime, file.size, file.url) }));
+    const saved = [];
+    for (const file of uploaded) {
+      const id = await saveAttachment(ownerType, ownerId, file.name, file.mime, file.size, file.url || '');
+      saved.push({ ...file, id });
+    }
     /* 部分成功也如实回：已经进了 storage 的文件必须落库。
        老实现是一个文件失败就整批抛错，成功的那些前端不知道，重试时又全传一遍 ——
        32 个文件重传一遍就是好几分钟，用户看到的就是「卡在正在上传」。
@@ -4511,7 +4545,7 @@ on('POST', '/upload', async ({ body, opts }) => {
      原来是一个个循环里校验、边校验边写：第 3 个超限时，前 2 个已经落库了，
      用户看到的是"报错了"，但库里其实多了两个 —— 重试就变成四个。
      先全量校验，再全量写。 */
-  for (const f of files) checkAttachSize(f.filename, byteLen(f.data));
+  for (const f of files) checkAttachSize(f.filename, byteLen(f.data), ownerType === 'material' ? ATT_MAX_MATERIAL : ATT_MAX);
 
   /* 云端优先：attachments 已经是云表，登录了就存云端，手机才看得到。
      这里**只处理 attendance**：课件的附件、报销发票对应的主表还没上云，
@@ -4541,11 +4575,14 @@ on('POST', '/upload', async ({ body, opts }) => {
     return out;
   }
 
+  /* 本地分支：正文进 IDB，记录里 url 留空。
+     返回值仍然带 url 字段（空串），调用方那几处都只当「有值就用」处理，
+     取正文一律走 /attachments/:id/file，所以这里不需要回吐 dataURL。 */
   const out = [];
   for (const f of files) {
-    const dataUrl = await blobToDataURL(f.data, f.mime);
-    const id = saveAttachment(ownerType, ownerId, f.filename, f.mime, byteLen(f.data), dataUrl);
-    out.push({ id, url: dataUrl, name: f.filename, mime: f.mime, size: byteLen(f.data) });
+    const blob = f.data instanceof Blob ? f.data : new Blob([f.data], { type: f.mime || 'application/octet-stream' });
+    const id = await saveAttachment(ownerType, ownerId, f.filename, f.mime, byteLen(f.data), blob);
+    out.push({ id, url: '', name: f.filename, mime: f.mime, size: byteLen(f.data) });
   }
   return out;
 });
@@ -4563,18 +4600,34 @@ on('GET', '/attachments', ({ query }) => {
      ⚠️ 以后谁要把 material / trip 上云，必须把这里也改成不带 url，
         否则前端会同时拿到「有 url」和「没 url」两种形状，很难查。 */
   const withUrl = !['attendance', 'prep'].includes(query.owner_type);
+  /* has_body：这条附件在本机到底有没有正文。
+     正文要么在老字段 url 里（老版本上传的），要么在 IndexedDB（path=idb:<id>）。
+     两者都没有 = 当年上传时本机空间不够、只留下了名字和大小。
+     列表带上这个标记，卡片才能提前标出「这几个要重传」，
+     而不是等用户点开发现打不开。 */
+  const hasBody = (a) => !!a.url || String(a.path || '').startsWith('idb:');
   return list.sort((a, b) => a.id - b.id)
-    .map((a) => (withUrl ? { ...a, url: a.url || '' } : { ...a, url: '' }));
+    .map((a) => (withUrl ? { ...a, url: a.url || '', has_body: hasBody(a) } : { ...a, url: '', has_body: hasBody(a) }));
 });
 
 /* 按 id 取一个文件的正文（data URL）。两段式的第二段。
    只返回 url，不返回别的 —— 文件名、大小列表里已经有了。 */
-on('GET', '/attachments/:id/file', ({ params }) => {
+on('GET', '/attachments/:id/file', async ({ params }) => {
   const a = (load().attachments || []).find((x) => String(x.id) === String(params.id) && !x.deleted_at);
   if (!a) fail(404, '这个附件不存在，或者已经被删了');
-  return { id: a.id, url: a.url || '' };
+  /* 老数据（老版本上传的）正文就在 url 里，原样返回 */
+  if (a.url) return { id: a.id, url: a.url };
+  /* 新数据正文在 IDB，转成 dataURL 返回 —— 这个接口从第一版起就是
+     「给我 dataURL」，考勤照片、备课附件、出差发票都按这个形状在用，
+     形状不变，它们就不用改。 */
+  if (String(a.path || '').startsWith('idb:')) {
+    const url = await getDataUrl(attachKey(a.id));
+    if (url) return { id: a.id, url };
+    fail(410, '这个文件的正文没存在本机（上传时空间不足），需要重新上传一次');
+  }
+  return { id: a.id, url: '' };
 });
-on('DELETE', '/attachments/:id', ({ params }) => {
+on('DELETE', '/attachments/:id', async ({ params }) => {
   const a = (load().attachments || []).find((x) => String(x.id) === String(params.id));
   if (!a) fail(404, '附件不存在');
   if (a.owner_type === 'avatar') {
@@ -4583,6 +4636,8 @@ on('DELETE', '/attachments/:id', ({ params }) => {
     return { ok: true };
   }
   recyclePut('attachments', params.id);
+  /* 正文也一起清掉，否则删了资料、IDB 里还留着几个 MB 的死文件 */
+  if (String(a.path || '').startsWith('idb:')) delBlob(attachKey(a.id));
   return { ok: true };
 });
 

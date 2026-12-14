@@ -1939,7 +1939,7 @@ async function tripDetail(id, reload) {
 
     <div class="sec-title" style="margin-top:20px">发票 / 凭证</div>
     <div class="row wrap" style="gap:8px" id="files">
-      ${files.map((f) => `<a href="${f.url}" target="_blank" class="chip blue">${esc(f.name).slice(0, 18)}</a>`).join('') || '<span class="tiny muted">还没有上传</span>'}
+      ${files.map((f) => fileChip(f)).join('') || '<span class="tiny muted">还没有上传</span>'}
     </div>
     <button class="btn ghost sm" id="up" style="margin-top:8px">${icon('upload', 14)} 上传 / 粘贴发票</button>
 
@@ -1952,9 +1952,11 @@ async function tripDetail(id, reload) {
   const s = sheet({ title: '报销单', body, wide: true });
   body.querySelector('#c').onclick = s.close;
   body.querySelector('#copy').onclick = () => copyTripText(id);
+  bindFileChips(body);
   body.querySelector('#up').onclick = () => uploadTo('trip', id, async () => {
     files = await api.get('/attachments', { owner_type: 'trip', owner_id: id }).catch(() => []);
-    body.querySelector('#files').innerHTML = files.map((f) => `<a href="${f.url}" target="_blank" class="chip blue">${esc(f.name).slice(0, 18)}</a>`).join('') || '<span class="tiny muted">还没有上传</span>';
+    body.querySelector('#files').innerHTML = files.map((f) => fileChip(f)).join('') || '<span class="tiny muted">还没有上传</span>';
+    bindFileChips(body);
   });
   body.querySelector('#add-item').onclick = () => itemEditor(id, r.start_date, null, refresh);
 
@@ -2753,6 +2755,9 @@ async function renderStudentModule(box, key) {
       const metaLine = files.length
         ? `<b>${files.length} 个文件</b>${size ? ' · ' + esc(size) : ''}`
         : '<span class="nofile">还没上传文件</span>';
+      /* 只有名字、没有正文的（当年本机空间不够没存进去）必须提前标出来，
+         否则用户点开预览才发现打不开，会以为程序坏了。 */
+      const miss = files.filter((f) => f && f.has_body === false).length;
       const views = `浏览 ${Number(m.views) || 0} · 下载 ${Number(m.downloads) || 0}`;
       return `<article class="tx2-card" data-open="${idOf(m)}">
         <div class="tx2-top">
@@ -2761,7 +2766,7 @@ async function renderStudentModule(box, key) {
           <span class="tx2-pub ${isPub(m) ? 'yes' : 'no'}">${isPub(m) ? '学生可见' : '仅自己'}</span>
         </div>
         <div class="tx2-chips">${chips.join('')}</div>
-        <p class="tx2-meta">${metaLine}<br>${day ? '更新 ' + esc(day) + ' · ' : ''}${views}</p>
+        <p class="tx2-meta">${metaLine}${miss ? ` · <span class="tx2-miss">${miss} 个待重传</span>` : ''}<br>${day ? '更新 ' + esc(day) + ' · ' : ''}${views}</p>
         <div class="tx2-acts">${actsHtml(m)}</div>
       </article>`;
     };
@@ -2773,13 +2778,14 @@ async function renderStudentModule(box, key) {
       const size = files.length ? fmtSize(files[0].size) : '';
       const grade = String(m.grade || '').trim();
       const cat = catOf(m);
+      const miss = files.filter((f) => f && f.has_body === false).length;
       return `<div class="tx2-flat" data-open="${idOf(m)}">
         <span class="tx2-tile ${tile.cls}">${esc(tile.text)}</span>
         <span class="tx2-fname">${esc(m.title)}</span>
         <span class="tx2-chip grade">${esc(grade || '未填年级')}</span>
         ${cat ? `<span class="tx2-chip cat">${esc(cat)}</span>` : '<span class="tx2-chip none">未分类</span>'}
         <span class="tx2-pub ${isPub(m) ? 'yes' : 'no'}">${isPub(m) ? '学生可见' : '仅自己'}</span>
-        <span class="tx2-fmeta">${files.length ? files.length + ' 个文件' + (size ? ' · ' + size : '') : '无文件'} · 浏览 ${Number(m.views) || 0}</span>
+        <span class="tx2-fmeta">${files.length ? files.length + ' 个文件' + (size ? ' · ' + size : '') : '无文件'}${miss ? ' · <span class="tx2-miss">' + miss + ' 个待重传</span>' : ''} · 浏览 ${Number(m.views) || 0}</span>
         <span class="tx2-facts">${actsHtml(m)}</span>
       </div>`;
     };
@@ -4060,6 +4066,36 @@ async function renderMaterials(box) {
   };
   await load();
 }
+/* 附件小标签：能直接用的 url 就做成普通链接；
+   正文在 IndexedDB 的附件（新版上传的都是）list 里 url 是空串，
+   以前直接写 <a href="${f.url}">，空串会把页面刷成 app.html? —— 点了像坏了。
+   这种改成按钮，点的时候按 id 把正文取出来再打开。 */
+function fileChip(f) {
+  const name = esc(String(f?.name || '文件')).slice(0, 18);
+  const url = String(f?.url || '');
+  if (url) return `<a class="chip blue" href="${esc(url)}" target="_blank" rel="noopener">${name}</a>`;
+  if (!f?.id) return `<span class="chip">${name}</span>`;
+  return `<a class="chip blue" href="#" data-file="${esc(String(f.id))}">${name}</a>`;
+}
+function bindFileChips(scope) {
+  scope.querySelectorAll('[data-file]').forEach((node) => {
+    node.onclick = async (ev) => {
+      ev.preventDefault();
+      try {
+        const r = await api.get('/attachments/' + encodeURIComponent(node.dataset.file) + '/file');
+        const url = String(r?.url || '');
+        if (!url) throw new Error('这个文件的正文没存在本机，需要重新上传一次');
+        const w = window.open(url, '_blank', 'noopener');
+        if (!w) {
+          const a = document.createElement('a');
+          a.href = url; a.download = node.textContent || 'file';
+          document.body.appendChild(a); a.click(); a.remove();
+        }
+      } catch (e) { toast(e?.message || '打不开这个文件', 'err'); }
+    };
+  });
+}
+
 async function paintMats(list, reload) {
   const box = document.querySelector('#mat-list');
   if (!list.length) { box.innerHTML = '<div class="empty">这个分类还没有课件，点「上传课件」开始</div>'; return; }
@@ -4074,12 +4110,13 @@ async function paintMats(list, reload) {
           ${m.public ? '<span class="chip green">学生可见</span>' : '<span class="chip">仅自己</span>'}
           ${m.passcode ? `<span class="chip amber">${icon('lock', 13)} 口令 ${esc(m.passcode)}</span>` : ''}</div>
         <div class="tiny muted">${esc(m.descr || '')} · 浏览 ${m.views || 0} · 下载 ${m.downloads || 0}</div>
-        <div class="row wrap" style="gap:6px;margin-top:6px">${files.map((f) => `<a class="chip blue" href="${f.url}?dl=1" download>${esc(f.name).slice(0, 18)}</a>`).join('') || '<button class="chip-btn" data-up="1">＋ 上传文件</button>'}</div>
+        <div class="row wrap" style="gap:6px;margin-top:6px">${files.map((f) => fileChip(f)).join('') || '<button class="chip-btn" data-up="1">＋ 上传文件</button>'}</div>
       </div>
       <button class="icon-btn sm" data-e="1">${icon('edit', 15)}</button>
       <button class="icon-btn sm" data-d="1">${icon('close', 14)}</button>
     </div>`);
     item.querySelector('[data-up]')?.addEventListener('click', () => uploadTo('material', m.id, reload));
+    bindFileChips(item);
     item.querySelector('[data-e]').onclick = () => materialEditor(m, m.category_id, reload);
     item.querySelector('[data-d]').onclick = async () => { if (await confirmDialog('删除这份课件？可在回收站找回。')) { await api.del('/materials/' + m.id); reload(); } };
     box.appendChild(item);

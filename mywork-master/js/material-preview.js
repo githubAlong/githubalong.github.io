@@ -75,21 +75,59 @@ export function tileOf(f) {
 
 function isData(u) { return /^data:/i.test(String(u || '')); }
 
-async function saveOne(f) {
-  if (!f?.url) { toast('这个文件没有可下载的地址，可能上传时没存好', 'err'); return; }
-  if (isData(f.url)) { download(f.url, f.name || 'file'); return; }
+/* 拿到这个附件真正能用的地址。
+   新版上传的附件正文在 IndexedDB，列表里 url 是空的，要按 id 单取一次；
+   取到的可能是 dataURL（本地）或云端地址。拿到就缓存在 f 上，切文件不重复取。 */
+async function urlOf(f) {
+  if (!f) return '';
+  if (f.url) return f.url;
+  if (!f.id) return '';
   try {
-    const r = await fetch(f.url);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    saveBlob(await r.blob(), f.name || 'file');
+    const r = await api.get('/attachments/' + encodeURIComponent(f.id) + '/file');
+    const u = String(r?.url || '');
+    if (u) f.url = u;
+    return u;
   } catch {
-    /* 跨域取不到字节就退回浏览器直接下 */
-    download(f.url, f.name || 'file');
+    return '';
+  }
+}
+
+/* 下载一个文件。
+   【为什么不直接把 url 塞进 <a download>】
+   dataURL 一旦超过浏览器 2MB 的 URL 上限（1.5MB 的文件 base64 后就有 2MB），
+   点下去浏览器什么都不做，也不报错 —— 用户看到的就是「点了没反应」。
+   所以先 fetch 成 Blob，再用 objectURL 下载，多大都不受这个限制。 */
+async function saveOne(f) {
+  const name = f?.name || 'file';
+  const url = await urlOf(f);
+  if (!url) {
+    toast('这个文件只有名字、没有正文（上传时本机空间不足），需要重新上传一次', 'err');
+    return;
+  }
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    if (!blob.size) throw new Error('读出来是空文件');
+    saveBlob(blob, name);
+    toast('开始下载：' + name, 'ok');
+    return;
+  } catch (e) {
+    /* 远端地址取不到字节（跨域、链接过期）时，退一步让浏览器自己打开，
+       至少给个去处；本地 dataURL 取不到就没有别的办法了，如实说。 */
+    if (/^https?:/i.test(url)) {
+      window.open(url, '_blank', 'noopener');
+      toast('下载没走通，已在新窗口打开，可以右键另存为', 'warn');
+      return;
+    }
+    toast('下载失败：' + (e?.message || e), 'err');
   }
 }
 
 async function copyLink(url) {
   if (!url) { toast('这个文件没有可复制的链接', 'err'); return; }
+  /* 本机文件的 dataURL 动辄几 MB，粘到别处也打不开，不如直接说清楚 */
+  if (isData(url)) { toast('这个文件存在本机，没有对外链接，直接下载就行', 'warn'); return; }
   try {
     await navigator.clipboard.writeText(url);
     toast('下载链接已复制', 'ok');
@@ -217,7 +255,7 @@ export async function openMaterialPreview(m, opts = {}) {
       <p>${desc}</p>
       <div class="ha">
         ${f?.url ? `<button class="btn primary sm" data-save>${icon('download', 14)} 下载原文件</button>` : ''}
-        ${copy && f?.url ? `<button class="btn ghost sm" data-copy>${icon('copy', 14)} 复制下载链接</button>` : ''}
+        ${copy && f?.url && !isData(f.url) ? `<button class="btn ghost sm" data-copy>${icon('copy', 14)} 复制下载链接</button>` : ''}
       </div>
     </div>`;
   }
@@ -248,11 +286,20 @@ export async function openMaterialPreview(m, opts = {}) {
     const st = commission();
     pdfSt = st;
     const f = files[cur];
+    /* 正文在 IndexedDB 的附件，列表里 url 是空的：这里补一次。
+       PDF 要 url 才能 fetch、图片要 url 才能 src，不补就只能显示「打不开」。 */
+    if (f && !f.url) {
+      await urlOf(f);
+      if (st.dead()) return;
+    }
     bar.innerHTML = '';
     view.className = 'mtv-view';
     view.innerHTML = '';
     const dlBtn = foot.querySelector('[data-dl]');
-    if (dlBtn) dlBtn.disabled = !f?.url;
+    /* 【不要再按「有没有 url」把按钮禁用】
+       禁用之后用户点不动，也不知道为什么 —— 那正是「点了没反应」的来源。
+       正文缺失时让它照样能点，点下去明确告诉他这个文件要重传。 */
+    if (dlBtn) dlBtn.disabled = !f;
 
     if (!f) {
       view.className = 'mtv-view center';
@@ -359,8 +406,11 @@ export async function openMaterialPreview(m, opts = {}) {
 
       bar.innerHTML = `${name}<button class="mtv-mini" data-save>下载</button>`;
       hint({
-        cls: 'none', text: tileOf(f).text, title: '这个格式不能在页面里看',
-        desc: '下载后用对应软件打开。', f,
+        cls: 'none', text: tileOf(f).text,
+        title: f.url ? '这个格式不能在页面里看' : '这个文件没有正文',
+        desc: f.url
+          ? '下载后用对应软件打开。'
+          : '列表里只剩名字和大小，正文当年没存进本机（本机空间不够）。重新上传这次文件就好。', f,
       });
     } catch (e) {
       if (st.dead()) return;
@@ -384,7 +434,7 @@ export async function openMaterialPreview(m, opts = {}) {
 
   async function act(node) {
     if (node.matches('[data-save]')) { await saveOne(files[cur]); return; }
-    if (node.matches('[data-copy]')) { await copyLink(files[cur]?.url); return; }
+    if (node.matches('[data-copy]')) { await copyLink(await urlOf(files[cur])); return; }
     if (node.matches('[data-max]')) {
       dialog.wrap.querySelector('.mtv-sheet')?.classList.toggle('is-max');
       setTimeout(() => { if (pdfSt?.pdf) drawPdf(pdfSt); }, 80);

@@ -77,6 +77,8 @@
 #main .tx2-meta{margin:9px 0 0;font-size:11.8px;line-height:1.75;color:var(--tx2-muted)}
 #main .tx2-meta b{color:var(--tx2-sub);font-weight:600}
 #main .tx2-meta .nofile{color:#c2894a}
+/* 只有名字没有正文的附件：橙色小字提示要重传，不抢标题 */
+#main .tx2-miss{color:#c2894a;font-weight:600}
 
 #main .tx2-acts{display:flex;align-items:center;gap:2px;margin:auto 0 0;padding-top:10px;border-top:1px solid var(--tx2-line2)}
 #main .tx2-acts .btn,#main .tx2-facts .btn{padding:4px 9px;font-size:12px;border-radius:7px;color:#6b7d93;
