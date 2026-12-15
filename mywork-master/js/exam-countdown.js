@@ -229,6 +229,19 @@ export function mountExamCountdown(container, { policy } = {}) {
     </div>
   `;
 
+  /* 【右栏结构】PC 上要让「确定」常驻卡片底部、中间设置区自己滚。
+     sticky 的按钮会压在铃音那一行上（看着像被遮住的 bug），
+     所以这里把除「确定」以外的内容包进 .ecd-setup-body，做成
+     「头尾固定、中间滚动」。手机上这层只是个普通 div，不影响原来的整页滚动。 */
+  const setupEl = container.querySelector('.ecd-setup');
+  if (setupEl && !setupEl.querySelector('.ecd-setup-body')) {
+    const footEl = setupEl.querySelector('.ecd-exam-foot');
+    const bodyEl = document.createElement('div');
+    bodyEl.className = 'ecd-setup-body';
+    [...setupEl.children].forEach((el) => { if (el !== footEl) bodyEl.appendChild(el); });
+    setupEl.insertBefore(bodyEl, footEl || null);
+  }
+
   const toast = document.createElement('div');
   toast.className = 'ecd-exam-toast';
   toast.id = 'ecd-exam-toast';
@@ -905,11 +918,32 @@ export function mountExamCountdown(container, { policy } = {}) {
 
   updatePolicy(policy);
 
+  /* 【PC 一屏装完】桌面显示器（1366/1536/1920 这类）上，设置面板比一屏高 200~400px，
+     「确定」要往下滚才看得见，左侧大屏也被右栏内容拉得很长。
+     这里把整块的高度锁到「视口剩余高度」，右栏自己滚、底部按钮常驻；
+     手机（<1024）保持原来的整页滚动，什么都不改。 */
+  const rootEl = container.querySelector('.ecd-root');
+  const lockHeight = () => {
+    if (!rootEl || !rootEl.isConnected) return;
+    if (window.innerWidth < 1024) { rootEl.style.height = ''; return; }
+    /* 这里用相对视口的 top 估算剩余空间：页面顶部若已滚走，rect.top 会变小，
+       所以按「文档中的位置」算，保证不随滚动抖动。 */
+    const top = rootEl.getBoundingClientRect().top + window.scrollY;
+    /* 18 不够：页面底部还有 s-wrap 的 padding-bottom，留 42 才不会多出 20 来 px 的整页滚动 */
+    const avail = Math.round(window.innerHeight - top - 42);
+    rootEl.style.height = Math.max(420, avail) + 'px';
+  };
+  lockHeight();
+  window.addEventListener('resize', lockHeight);
+  /* 字体/数据都加载完后高度还会变一次（比如铃音下拉填值） */
+  setTimeout(lockHeight, 220);
+
   const unmount = () => {
     stopCountdownBell();
     clearInterval(interval);
     clearReminder();
     window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('resize', lockHeight);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     if (fsOverlay.classList.contains('show')) closeFullscreen();
     document.title = originalTitle;

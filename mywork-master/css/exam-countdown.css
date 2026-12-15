@@ -333,3 +333,59 @@
   .cda-subjects th:last-child { width: 68px; }
   .cda-label.cda-message-field { grid-template-columns: 93px minmax(0, 1fr); }
 }
+
+/* ==========================================================================
+   PC（≥1024px）—— 桌面显示器一屏装完
+   16 寸笔记本 1536x864、21/24 寸 1920x1080 上，设置面板原本比一屏高，
+   「确定」要往下滚 200~400px 才找得到，左侧大屏还被右栏撑成 1150px 的长条。
+   做法：整块高度锁到视口剩余（JS 里算 -- 见 exam-countdown.js lockHeight），
+   左屏铺满、右栏内部滚动、底部「确定」吸在卡片底边常驻。
+   ========================================================================== */
+@media (min-width: 1024px) {
+  .ecd-root { display: flex; flex-direction: column; }
+  .ecd-topbar { flex: 0 0 auto; margin-bottom: 12px; }
+  .ecd-layout { flex: 1 1 auto; min-height: 0; }
+  .ecd-card,
+  .ecd-setup { min-height: 0; height: 100%; }
+  /* 右栏：头（可滚的设置区）+ 尾（常驻的确定按钮） */
+  .ecd-setup { overflow: hidden; }
+  .ecd-setup-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    /* 滚动条别贴着圆角边，留一点呼吸 */
+    margin-right: -10px;
+    padding-right: 10px;
+    /* 滚到中间时底部别把「铃声播报」切成半截字 */
+    padding-bottom: 16px;
+    /* 内容没滚完时底部柔和淡出，别出现硬切掉的半行字 */
+    -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent 100%);
+    mask-image: linear-gradient(180deg, #000 calc(100% - 16px), transparent 100%);
+  }
+  .ecd-setup-body::-webkit-scrollbar { width: 8px; }
+  .ecd-setup-body::-webkit-scrollbar-thumb { background: #dfd8ee; border-radius: 8px; }
+  .ecd-setup-body::-webkit-scrollbar-track { background: transparent; }
+  .ecd-exam-foot {
+    flex: 0 0 auto;
+    margin-top: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ecd-border);
+  }
+  .ecd-exam-foot .ecd-apply-btn { min-width: 128px; }
+  /* 左屏数字在矮屏上别顶到天花板：按卡片实际高度取一个适中的值 */
+  .ecd-card { justify-content: space-between; }
+}
+/* 高度吃紧的笔记本（<=900 高）：标题再收一档，把省下的给右栏 */
+@media (min-width: 1024px) and (max-height: 900px) {
+  .ecd-topbar { margin-bottom: 8px; }
+  .ecd-title { font-size: 16px; }
+  .ecd-card,
+  .ecd-setup { padding: 18px 20px; }
+  .ecd-exam-foot { margin: 12px -20px -18px; padding: 10px 20px 12px; }
+  .ecd-setup h3 { font-size: 16px; margin-bottom: 10px; }
+  .ecd-presets { gap: 7px; }
+  .ecd-palette { gap: 8px; }
+}
+
