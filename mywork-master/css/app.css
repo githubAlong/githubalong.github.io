@@ -5254,3 +5254,31 @@ textarea::placeholder {
   .rm-head { grid-template-columns: 1fr 1fr; }
   .rm-meta { grid-column: 1 / -1; flex-direction: row; align-items: baseline; justify-content: space-between; width: 100%; }
 }
+
+/* ==========================================================================
+   小屏密度（≤480px）—— 主流手机 360/375/390/412/430
+   问题：顶部「☆ 小助手」小标题 + 二级胶囊 + 页头副标题 + 底部 7 格导航
+   把纵向空间占掉太多，正文第一屏只剩一张半。
+   这里只做三件事：去掉纯装饰的一行、页头副标题压成一行、底部导航 7 格排进一屏。
+   桌面与平板（>480）完全不受影响。
+   ========================================================================== */
+@media (max-width: 480px) {
+  /* 二级条：进了小助手模块，「☆ 小助手」这行不再带信息，省 24px */
+  .snb-title { display: none; }
+  .sub-nav-bar { padding: 7px 10px 5px; }
+  .snb-list { gap: 5px; }
+  .snb-item { padding: 6px 12px; font-size: 12.5px; min-height: 31px; }
+
+  /* 页头：标题降一档，副标题一行省略 */
+  .page-head { margin-bottom: 12px; gap: 8px; }
+  .page-title { font-size: 18px; letter-spacing: -.2px; }
+  .page-sub { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical;
+    overflow: hidden; font-size: 12px; line-height: 1.5; margin-top: 3px; }
+
+  /* 底部导航保持「按最小宽度横滑」的老策略：
+     一级项有 20 个，硬压成一屏会让图标和文字全部变形（试过，字被切成单字）。
+     这里只把每格压窄 6px，让 375 能一次看到 6 格而不是 5 格。 */
+  .bn-item { font-size: 10px; gap: 1px; min-width: 52px; }
+  .bn-item svg { width: 21px; height: 21px; }
+  .bn-item .badge-dot { font-size: 9px; min-width: 14px; height: 14px; top: 2px; }
+}

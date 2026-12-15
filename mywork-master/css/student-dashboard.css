@@ -521,3 +521,24 @@ body.stu-workbench.stu-flat::before { content: none; }
 @media (max-width: 620px) {
   .stu-workbench .stu-form-grid { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* ==========================================================================
+   小屏（≤430px）—— 学生端主流手机尺寸
+   目标：顶部 7 个页签 320 宽也能一次排完不横滑；标题与卡片间距各收一档，
+   让「通知 + 点名 + 教材」三块在大屏手机上第一屏就能看到。
+   ========================================================================== */
+@media (max-width: 430px) {
+  .sd-flat-header { padding-left: 12px; padding-right: 12px; }
+  .sd-flat-nav { gap: 1px; }
+  .sd-flat-nav button { font-size: 12.5px; padding: 8px 7px; letter-spacing: -.2px; }
+  .sd-flat-intro { margin-bottom: 14px; }
+  .sd-flat-intro h1 { font-size: 24px; letter-spacing: -.03em; }
+  .sd-flat-date { font-size: 12.5px; gap: 6px; margin-bottom: 2px; }
+  .sd-flat-date svg { width: 15px; height: 15px; }
+  .stu-workbench.stu-flat #s-body { gap: 12px; }
+}
+@media (max-width: 360px) {
+  /* 320/360 再挤一档：字号不动，只收内边距，保证 7 个页签整排不滑 */
+  .sd-flat-nav button { font-size: 12px; padding: 8px 5px; }
+  .sd-flat-intro h1 { font-size: 22px; }
+}

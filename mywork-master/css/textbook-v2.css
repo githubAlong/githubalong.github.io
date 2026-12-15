@@ -75,6 +75,8 @@
 #main .tx2-chip.lock{background:var(--tx2-amber-weak);color:#b45309;border:1px solid #f3ddbe}
 
 #main .tx2-meta{margin:9px 0 0;font-size:11.8px;line-height:1.75;color:var(--tx2-muted)}
+/* 两段各自成行（原来是 <br>）；手机上这两段并回一行，见文件末尾 ≤480px 段 */
+#main .tx2-meta .tx2-meta-a,#main .tx2-meta .tx2-meta-b{display:block}
 #main .tx2-meta b{color:var(--tx2-sub);font-weight:600}
 #main .tx2-meta .nofile{color:#c2894a}
 /* 只有名字没有正文的附件：橙色小字提示要重传，不抢标题 */
@@ -95,6 +97,8 @@
 #main .tx2-menu button:hover{background:#f4f7fc;color:var(--tx2-text)}
 #main .tx2-menu button.danger{color:#dc2626}
 #main .tx2-menu button.danger:hover{background:#fef2f2;color:#b91c1c}
+/* 「收回/发布」这一项只在手机上显示（卡片上的按钮在手机上被收起来了） */
+#main .tx2-menu .tx2-menu-sm{display:none}
 
 /* ---------- 平铺 ---------- */
 #main .tx2-flat{position:relative;display:flex;align-items:center;gap:12px;cursor:pointer;
@@ -130,4 +134,68 @@
   #main .tx2-flat .tx2-fname{max-width:calc(100% - 96px);white-space:normal}
   #main .tx2-fmeta{display:none}
   #main .tx2-facts{margin-left:0;width:100%}
+}
+
+/* ---------- 手机（≤480px）：一屏要装得下标题、统计、工具和两三条资料 ----------
+   360/375/390/412/430 这几档的主要问题是「上面三块占掉半屏、下面只剩一张半」。
+   这里的思路不是把字缩小，而是把纵向分层合并：
+   统计三张卡并成一条横带（92 → 46），meta 两行并一行，动作行只留「查看 + ⋯」，
+   其余动作进 ⋯ 菜单（菜单里补了「发布/收回」，功能一个不少）。 */
+@media(max-width:480px){
+  /* 统计三卡 → 一条横带，仍是三个可点的筛选器 */
+  #main .tx2-stats{display:flex;gap:0;margin:0 0 12px;background:#fff;
+    border:1px solid var(--tx2-line);border-radius:11px;overflow:hidden}
+  #main .tx2-stat{flex:1 1 0;min-width:0;flex-direction:row;align-items:baseline;justify-content:center;
+    gap:4px;padding:11px 3px;border:0;border-left:1px solid var(--tx2-line2);border-radius:0}
+  #main .tx2-stat:first-child{border-left:0}
+  #main .tx2-stat.on{background:var(--tx2-blue-weak);box-shadow:inset 0 -2px 0 var(--tx2-blue)}
+  #main .tx2-stat b{font-size:17px}
+  /* 320 宽下「学生能看到的」会把最后一字挤到第二行，撑高整条 —— 强制一行，超出省略 */
+  #main .tx2-stat span{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* 工具条：上传与搜索同一行，视图切换独占一行且更矮 */
+  #main .tx2-bar{gap:8px;margin:0 0 12px}
+  /* 桌面那个「把搜索推到右边」的空撑杆在手机上只是抢宽度，去掉 */
+  #main .tx2-sp{display:none}
+  #main .tx2-bar #tb-up{flex:0 0 auto;height:34px;padding:0 11px;font-size:12.5px;white-space:nowrap}
+  #main .tx2-search{order:2;flex:1 1 0;min-width:0}
+  #main .tx2-search input{width:100%;height:34px;font-size:12.5px;padding-left:30px;padding-right:8px}
+  #main .tx2-search svg{left:9px;width:14px;height:14px}
+  #main .tx2-seg{order:3;padding:2px;border-radius:8px}
+  #main .tx2-seg button{padding:5px 0;font-size:12px}
+
+  /* 分组头 */
+  #main .tx2-group{margin:0 0 16px}
+  #main .tx2-ghead{margin:0 0 8px;gap:7px}
+  #main .tx2-gname{font-size:14.5px}
+  #main .tx2-gmeta{font-size:11.5px}
+
+  /* 卡片：外框收一档，meta 两段并一行 */
+  #main .tx2-grid{gap:9px}
+  #main .tx2-card{padding:10px 12px 5px;border-radius:12px}
+  #main .tx2-top{gap:8px}
+  #main .tx2-tile{width:28px;height:28px;border-radius:8px;font-size:9px}
+  #main .tx2-name{font-size:14px;line-height:1.4}
+  #main .tx2-pub{font-size:10px;padding:2px 6px}
+  #main .tx2-chips{margin:6px 0 0;gap:5px}
+  #main .tx2-chip{font-size:10.5px;padding:0 6px;line-height:1.7}
+  #main .tx2-meta{margin:6px 0 0;font-size:11px;line-height:1.6;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #main .tx2-meta .tx2-meta-a,#main .tx2-meta .tx2-meta-b{display:inline}
+  #main .tx2-meta .tx2-meta-b::before{content:' · ';color:#c3ccda}
+
+  /* 动作行：只留「查看」和「⋯」，收回/修改进菜单 */
+  #main .tx2-acts{padding-top:6px}
+  #main .tx2-acts .btn{font-size:12px;padding:4px 9px;min-height:28px}
+  #main .tx2-acts [data-toggle],#main .tx2-acts [data-edit]{display:none}
+  /* 撑杆去掉后 ⋯ 会贴着「查看」，让它自己靠右 */
+  #main .tx2-acts [data-menu]{margin-left:auto}
+  #main .tx2-dots{width:30px;height:30px;font-size:16px}
+  /* 菜单项「收回/发布」：卡片的按钮在手机上被收起来了，所以这一项只在手机上出现 */
+  #main .tx2-menu .tx2-menu-sm{display:block}
+
+  /* 平铺：手机上把年级/分类芯片放下，标题给足宽度 */
+  #main .tx2-flat{padding:10px 11px;gap:7px}
+  #main .tx2-flat .tx2-fname{max-width:100%;font-size:13.5px;flex:1 1 100%}
+  #main .tx2-flat .tx2-chip{font-size:10.5px}
 }

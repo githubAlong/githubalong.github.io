@@ -2766,7 +2766,7 @@ async function renderStudentModule(box, key) {
           <span class="tx2-pub ${isPub(m) ? 'yes' : 'no'}">${isPub(m) ? '学生可见' : '仅自己'}</span>
         </div>
         <div class="tx2-chips">${chips.join('')}</div>
-        <p class="tx2-meta">${metaLine}${miss ? ` · <span class="tx2-miss">${miss} 个待重传</span>` : ''}<br>${day ? '更新 ' + esc(day) + ' · ' : ''}${views}</p>
+        <p class="tx2-meta"><span class="tx2-meta-a">${metaLine}${miss ? ` · <span class="tx2-miss">${miss} 个待重传</span>` : ''}</span><span class="tx2-meta-b">${day ? '更新 ' + esc(day) + ' · ' : ''}${views}</span></p>
         <div class="tx2-acts">${actsHtml(m)}</div>
       </article>`;
     };
@@ -2861,11 +2861,20 @@ async function renderStudentModule(box, key) {
           closeMenus();
           if (already) return;
           const id = b.dataset.menu;
+          const cur = mats.find((x) => String(x.id) === id);
           const menu = document.createElement('div');
           menu.className = 'tx2-menu';
-          menu.innerHTML = `<button type="button" data-menu-edit="${id}">修改资料</button>
+          /* 手机上「收回/发布」「修改」已收进这里（卡片动作行只留 查看 + ⋯），
+             桌面那一项由 CSS 隐藏，两处都有入口、不重复占位。 */
+          menu.innerHTML = `<button type="button" class="tx2-menu-sm" data-menu-pub="${id}">${cur && isPub(cur) ? '收回（学生不可见）' : '发布（学生可见）'}</button>
+            <button type="button" data-menu-edit="${id}">修改资料</button>
             <button type="button" class="danger" data-menu-del="${id}">删除资料</button>`;
           host.appendChild(menu);
+          menu.querySelector('[data-menu-pub]').onclick = (e2) => {
+            e2.stopPropagation();
+            closeMenus();
+            togglePub(cur, cur ? isPub(cur) : false);
+          };
           menu.querySelector('[data-menu-edit]').onclick = (e2) => {
             e2.stopPropagation();
             closeMenus();
