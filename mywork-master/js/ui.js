@@ -139,6 +139,7 @@ export const NAV = [
       { id: 'leave', label: '请假表', icon: 'cal', path: 'attendance/leave' },
       { id: 'summary', label: '汇总表', icon: 'zap', path: 'attendance/summary' },
       { id: 'invigilation', label: '监考', icon: 'shield' },
+      { id: 'grading', label: 'AI 阅卷', icon: 'edit' },
       { id: 'trips', label: '出差', icon: 'car' },
       { id: 'notes', label: '笔记', icon: 'edit' },
   { id: 'daily', label: '便签', icon: 'daily' },
@@ -411,6 +412,7 @@ function isActive(node) {
   const r = state.route;
   /* 带 path 的一级项（升上来的教务 7 项）按完整地址匹配 */
   if (n.path) return r === n.path || r.startsWith(n.path + '/');
+  if (id === 'grading') return r === id;
   if (id === 'home') return r === 'home' || r === '';
   if (WORK_TABS.some(item => item.id === id)) return r === id || r.startsWith(id + '/');
   if (id === 'materials') return r === 'materials' || r.startsWith('materials/');

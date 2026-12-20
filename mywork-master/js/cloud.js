@@ -528,6 +528,39 @@ export function adoptTokens(j) {
   return session();
 }
 
+export async function requestGrading(questions, signal, pages, label) {
+  const c = cfg(), uid = session()?.uid;
+  if (c?.url !== 'https://vainbhgvzntusebaqdas.supabase.co' || !uid) throw new Error('阅卷服务不可用');
+  const scope = new AbortController();
+  const active = AbortSignal.any([signal,scope.signal]);
+  // Invalidate even during a token refresh. No approval is cached across calls.
+  const invalidate = e => {
+    if (!e.target?.closest?.('.gr-private') && e.target?.closest?.('.grading')) scope.abort();
+  };
+  for (const type of ['input','change','click','paste','drop','submit']) {
+    document.addEventListener(type,invalidate,{capture:true,signal:scope.signal});
+  }
+  for (const type of ['pagehide','hashchange','popstate']) {
+    window.addEventListener(type,()=>scope.abort(),{signal:scope.signal});
+  }
+  try {
+    const {reviewBody} = await import('./grading-privacy.mjs');
+    const body = await reviewBody(questions, pages, active, label);
+    active.throwIfAborted();
+    if (session()?.uid !== uid) throw new Error('请重新登录');
+    const token = await freshToken();
+    if (!token || session()?.uid !== uid) throw new Error('请重新登录');
+    active.throwIfAborted();
+    return fetch(c.url + '/functions/v1/ai-grading', {
+      method:'POST', cache:'no-store', redirect:'error', credentials:'omit', referrerPolicy:'no-referrer',
+      signal:AbortSignal.any([signal,AbortSignal.timeout(pages ? 120000 : 45000)]),
+      headers:{'Content-Type':'application/json', 'X-Grading-Review':'confirmed-v1',
+        apikey:c.anon, Authorization:'Bearer '+token},
+      body,
+    });
+  } finally { scope.abort(); }
+}
+
 export async function adminResetPassword(phone) {
   const c = cfg();
   const t = tok();

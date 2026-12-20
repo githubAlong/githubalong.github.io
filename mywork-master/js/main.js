@@ -14,6 +14,7 @@ const PAGE_MODULES = Object.freeze({
   work: './work.js',
   daily: './daily.js',
   study: './study.js',
+  grading: './grading.js',
   selfstudy: './selfstudy.js',
   repairs: './repairs.js',
   me: './me.js',
