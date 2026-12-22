@@ -4,7 +4,7 @@ const { registerView, onViewLeave, pageHead } = gradingUI;
 import { MODEL, validateSuggestions, validScore, validateDraft } from './grading-api.mjs';
 import { mountScan } from './grading-scan.js';
 import { mountBatch } from './grading-batch.mjs';
-import { resolveEnvironmentProfile } from './environment-config.mjs';
+import { checkGradingAccess } from './cloud.js';
 import { requestGrading } from './cloud.js';
 
 // Re-encode locally to omit filenames and camera metadata.
@@ -25,8 +25,7 @@ async function paperImage(file) {
 }
 
 registerView(function grading(main) {
-  const profile = resolveEnvironmentProfile();
-  let enabled = RELEASE_OPEN && profile.gradingEnabled === true;
+  let enabled = false;
   main.innerHTML = pageHead('AI 阅卷', '逐题复核后确认成绩。仅内存处理，离开即丢失。') + `
     <link rel="stylesheet" href="css/grading.css">
     <section class="grading" spellcheck="false" translate="no">
@@ -39,6 +38,7 @@ registerView(function grading(main) {
       <span class="gr-model">${enabled ? '模型由阅卷后端指定' : '默认目标 · ' + MODEL.split('/').pop()}</span>
       </div>
       <div class="gr-info"><b></b><span></span></div>
+      <button class="btn" type="button" data-access>检查教师授权（不发送试卷）</button>
       <div data-scan></div>
       <div data-batch hidden></div>
       <form autocomplete="off" hidden>
@@ -69,7 +69,7 @@ registerView(function grading(main) {
   const generate = find('[type=submit]');
   const total = find('.gr-total');
   function describe() {
-    find('.gr-info b').textContent = enabled ? '发送前请匿名处理' : (RELEASE_OPEN ? 'AI 阅卷未配置' : 'AI 发送入口关闭 · 仅本地准备');
+    find('.gr-info b').textContent = enabled ? '试用期间仅限合成试卷' : (RELEASE_OPEN ? '请先检查教师授权' : 'AI 发送入口关闭 · 仅本地准备');
     find('.gr-info span').textContent = enabled
       ? '请遮挡姓名、学号和条码。识别时将三组图片经 Supabase 发送至 DeepInfra，评分时发送题目、参考答案、评分标准、满分、作答及逐题所选图片。建议仅供参考。'
       : '仅使用合成数据。启用后题文和处理图将经 Supabase 发往 DeepInfra，逐次确认才发送。重编码不能匿名化。';
@@ -151,13 +151,36 @@ registerView(function grading(main) {
   const batchRoot = find('[data-batch]');
   function markUnconfigured() {
     enabled = false;
+    access.hidden = !RELEASE_OPEN;
     generate.disabled = true;
     describe();
+    find('.gr-info b').textContent = 'AI 阅卷未配置';
     refreshScan();
     batch.refresh();
   }
   const batch = mountBatch(batchRoot, { paperImage, enabled: () => enabled, markUnconfigured, showReview,
     template: review.cloneNode(true), requestGrading });
+  const access = find('[data-access]');
+  const lifetime = new AbortController();
+  access.hidden = !RELEASE_OPEN;
+  access.onclick = async () => {
+    if (!RELEASE_OPEN || access.disabled || enabled) return;
+    access.disabled = true;
+    find('.gr-info b').textContent = '正在检查教师授权…';
+    const code = await checkGradingAccess(lifetime.signal).catch(()=>0);
+    if (lifetime.signal.aborted) return;
+    enabled = code === 200;
+    access.disabled = false;
+    access.hidden = enabled;
+    if (enabled) {
+      describe();
+      generate.disabled = false;
+      refreshScan();
+      batch.refresh();
+    } else {
+      find('.gr-info b').textContent = ({401:'请重新登录工作台',403:'此账号未获 AI 阅卷授权',404:'AI 阅卷未配置',503:'AI 阅卷未配置或授权服务暂不可用'})[code] || '无法核实教师授权，请稍后重试';
+    }
+  };
   function leavePage(){
     reset();
     batch.invalidateReviews();
@@ -165,7 +188,7 @@ registerView(function grading(main) {
   window.addEventListener('pagehide',leavePage);
   onViewLeave(() => {
     window.removeEventListener('pagehide',leavePage);
-    pending?.abort();batch.dispose();
+    lifetime.abort();pending?.abort();batch.dispose();
   });
   function switchMode(mode) {
     if (batch.busy()) return;

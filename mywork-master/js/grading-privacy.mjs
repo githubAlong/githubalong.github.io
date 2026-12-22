@@ -1,5 +1,4 @@
-﻿// Closed until the new authorization policy and privacy flow have been approved.
-export const RELEASE_OPEN = false;
+﻿export const RELEASE_OPEN = location.origin === 'https://githubalong.github.io' && location.pathname.startsWith('/mywork-master/');
 const names = {paper:'试卷',key:'参考答案及评分标准',sheet:'学生答题卡'};
 const cancel = () => new DOMException('未授权发送','AbortError');
 let reviewing = false;

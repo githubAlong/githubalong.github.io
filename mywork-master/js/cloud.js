@@ -528,6 +528,22 @@ export function adoptTokens(j) {
   return session();
 }
 
+export async function checkGradingAccess(signal) {
+  const c = cfg(), uid = session()?.uid;
+  if (c?.url !== 'https://vainbhgvzntusebaqdas.supabase.co' || !uid) return 401;
+  const token = await freshToken();
+  if (!token || session()?.uid !== uid) return 401;
+  const response = await fetch(c.url + '/functions/v1/ai-grading', {
+    method:'POST', cache:'no-store', redirect:'error', credentials:'omit', referrerPolicy:'no-referrer',
+    signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
+    headers:{'Content-Type':'application/json','X-Grading-Review':'access-v1',
+      apikey:c.anon,Authorization:'Bearer '+token},body:'{}',
+  });
+  if (session()?.uid !== uid) return 401;
+  if (!response.ok) return response.status;
+  return (await response.json())?.enabled === true ? 200 : 503;
+}
+
 export async function requestGrading(questions, signal, pages, label) {
   const c = cfg(), uid = session()?.uid;
   if (c?.url !== 'https://vainbhgvzntusebaqdas.supabase.co' || !uid) throw new Error('阅卷服务不可用');
