@@ -46,11 +46,11 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
       <label>全班共用应评题号（按原卷填写，例如 1-10,11a,11b）<input data-outline autocomplete="off" maxlength="1250"></label>
       <p data-outline-info></p>
       <div class="gr-grid">
-        <label>共用试卷<input type="file" multiple data-files="paper" accept="image/png,image/jpeg"></label>
-        <label>共用参考答案及评分标准<input type="file" multiple data-files="key" accept="image/png,image/jpeg"></label>
-        <label>全班答题卡（可追加）<input type="file" multiple data-files="sheet" accept="image/png,image/jpeg"></label>
+        <label>共用试卷<input type="file" multiple data-files="paper" accept="image/png,image/jpeg,application/pdf,.pdf"></label>
+        <label>共用参考答案及评分标准<input type="file" multiple data-files="key" accept="image/png,image/jpeg,application/pdf,.pdf"></label>
+        <label>全班答题卡（可追加）<input type="file" multiple data-files="sheet" accept="image/png,image/jpeg,application/pdf,.pdf"></label>
       </div>
-      <p class="gr-limits">JPG / PNG，每张 ≤ 5 MB，共用材料各 ≤ 12 页，每人 ≤ 12 页、50 题，最多 240 张答题卡，原图合计 ≤ 300 MB。每次本地展开图合计 ≤ 48 MiB，处理后请求 ≤ 8 MiB。</p>
+      <p class="gr-limits">PDF 每份 ≤ 30 MB，本机逐页转图。S01_p1.pdf 从第 1 页起建议归到 S01，合班扫描件请用不带 _p 的文件名，并逐页指定归属。JPG / PNG 每张 ≤ 5 MB，共用材料各 ≤ 12 页，每人 ≤ 12 页、50 题，最多 240 页答题卡，转图后合计 ≤ 300 MB。每次本地展开图合计 ≤ 48 MiB，处理后请求 ≤ 8 MiB。</p>
       <p>例如 S01_p1.png 和 S01_p2.png。文件名只作建议，编号区分大小写。请逐页看图核对编号和页码，检查漏页、重名及重复扫描；同一编号合为一份。调整后需重新勾选。</p>
       <div data-mapping></div>
       <p data-counts></p>
@@ -205,10 +205,31 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
     check();
   }
   const valid = f => ['image/jpeg','image/png'].includes(f.type) && f.size > 0 && f.size <= 5*MB;
-  for (const input of root.querySelectorAll('[data-files]')) input.onchange = () => {
-    const files = [...input.files], key = input.dataset.files;
+  for (const input of root.querySelectorAll('[data-files]')) input.onchange = async () => {
+    let files = [...input.files];
+    const key = input.dataset.files;
     input.value = '';
     if (!files.length || imports.disabled) return;
+    if (files.some(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name))) {
+      if (busy) return;
+      const keep = [...entries.map(e=>e.file), ...Object.entries(shared).flatMap(([k,v])=>k===key?[]:v)];
+      busy = true;
+      imports.disabled = true;
+      refresh();
+      try {
+        const {expandFiles} = await import('./grading-pdf.mjs');
+        files = await expandFiles(files,key==='sheet'?240-entries.length:12,
+          msg=>{ notice.textContent=msg; },300*MB-keep.reduce((n,f)=>n+f.size,0));
+        if (closed) return;
+      } catch (error) {
+        notice.textContent = /^(PDF|转图|图片须|文件数)/.test(error.message) ? error.message : 'PDF 导入失败，本次选择未添加。';
+        return;
+      } finally {
+        busy = false;
+        imports.disabled = false;
+        if (!closed) refresh();
+      }
+    }
     const all = [...entries.map(e=>e.file), ...Object.entries(shared).flatMap(([k,v])=>k===key?[]:v), ...files];
     if (!files.every(valid) || (key==='sheet' ? entries.length+files.length>240 : files.length>12)
         || all.reduce((n,f)=>n+f.size,0)>300*MB) {

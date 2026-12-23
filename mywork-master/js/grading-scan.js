@@ -23,7 +23,7 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
       <div><b data-count>已导入 0 / 3 组</b><span class="gr-meter" aria-hidden="true"><i></i><i></i><i></i></span></div>
       <button class="btn primary" data-read>识别并对齐题目</button>
     </div>
-    <p class="gr-limits">支持 JPG、PNG，每组最多 12 页，单张不超过 5 MB，编码后合计不超过 8 MB。</p>
+    <p class="gr-limits">支持多页 PDF（每份 ≤ 30 MB）、JPG / PNG（每张 ≤ 5 MB）。PDF 在本机逐页转图，每组最多 12 页，编码后合计不超过 8 MB。</p>
     <div data-draft hidden>
       <h3>核对原图与识别内容</h3>
       <p data-warning></p>
@@ -60,7 +60,7 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
       (missing.length?'缺题：'+missing.join('、')+'。':'')+'请补齐漏题、去重并统一三方题号。';
     confirmDraft.disabled=!ok;
     if(!ok)confirmDraft.checked=false;
-    score.disabled = !enabled() || !confirmDraft.checked || !ok;
+    score.disabled = loading > 0 || !enabled() || !confirmDraft.checked || !ok;
     find('[data-extra]').disabled = rows.children.length >= 50;
   }
   function edited() {
@@ -80,8 +80,8 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
     box.dataset.source = key;
     box.tabIndex = 0;
     box.innerHTML = `<header><strong>${label}</strong><span>0 页</span></header>
-      <label class="gr-upload">${documentIcon(key)}<b>选择图片</b>
-        <input aria-label="${label}，选择图片" type="file" multiple accept="image/png,image/jpeg"></label>
+      <label class="gr-upload">${documentIcon(key)}<b>选择图片或 PDF</b>
+        <input aria-label="${label}，选择图片或 PDF" type="file" multiple accept="image/png,image/jpeg,application/pdf,.pdf"></label>
       <small>选中本组后按 Ctrl + V 粘贴截图</small><div></div>`;
     const input = box.querySelector('input');
     const gallery = box.querySelector('div');
@@ -90,7 +90,7 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
       box.querySelector('header span').textContent = group.length + ' 页';
       box.classList.toggle('gr-filled', !!group.length);
       if (!group.length) box.classList.remove('gr-expanded');
-      box.querySelector('.gr-upload b').textContent = group.length ? '继续添加' : '选择图片';
+      box.querySelector('.gr-upload b').textContent = group.length ? '继续添加' : '选择图片或 PDF';
       const count = Object.values(pages).filter(items => items.length).length;
       find('[data-count]').textContent = '已导入 ' + count + ' / 3 组';
       root.querySelectorAll('.gr-meter i').forEach((bar, i) => bar.classList.toggle('on', i < count));
@@ -105,12 +105,12 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
         const up = page.querySelector('[data-up]');
         up.disabled = !i;
         up.onclick = () => {
-          if (!discard()) return;
+          if (loading || !discard()) return;
           [group[i-1], group[i]] = [group[i], group[i-1]];
           draw();
         };
         page.querySelector('[data-remove]').onclick = () => {
-          if (!discard()) return;
+          if (loading || !discard()) return;
           group.splice(i, 1);
           draw();
         };
@@ -121,18 +121,27 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
       if (!files.length) return;
       if (loading) { status.textContent = '请等待图片处理完成后再添加。'; return; }
       if (group.length + files.length > 12) { status.textContent = '每组最多 12 页。'; return; }
-      if (!discard()) return;
       loading++;
       refresh();
       status.textContent = '正在本地处理图片…';
       try {
         const added = [];
-        for (const file of files) added.push(await paperImage(file));
+        if (files.some(f=>f.type==='application/pdf' || /\.pdf$/i.test(f.name))) {
+          const {expandFiles} = await import('./grading-pdf.mjs');
+          files = await expandFiles(files,12-group.length,msg=>{status.textContent=msg});
+        }
+        let bytes = Object.values(pages).flat().reduce((n,url)=>n+url.length,0);
+        for (const file of files) {
+          const url = await paperImage(file);
+          if ((bytes += url.length) > 48*1024*1024) throw Error('本地展开图超过 48 MB，请拆分或压缩。');
+          added.push(url);
+        }
+        if (!discard()) return;
         group.push(...added);
         draw();
         status.textContent = label + '已载入 ' + group.length + ' 页，尚未发送。';
-      } catch {
-        status.textContent = '本批图片读取失败，请使用每张不超过 5 MB 的 JPG 或 PNG。';
+      } catch (error) {
+        status.textContent = /^(PDF|转图|图片须|文件数|本地展开)/.test(error.message) ? error.message : '本批读取失败，请检查 PDF、JPG 或 PNG 格式和大小。';
       } finally { loading--; refresh(); }
     }
     input.onchange = () => { const files = [...input.files]; input.value = ''; append(files); };
@@ -204,7 +213,7 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
       status.textContent = '本地展开图合计超过 48 MiB，请裁剪、压缩或分批导入。';
       return;
     }
-    if (!discard()) return;
+    if (loading || !discard()) return;
     outline.value='';
     read.disabled = true;
     const result = await recognize(pages);

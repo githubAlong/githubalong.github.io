@@ -31,7 +31,7 @@ registerView(function grading(main) {
     <section class="grading" spellcheck="false" translate="no">
       <div class="gr-toolbar">
       <div class="gr-actions gr-modes">
-        <button class="btn primary" data-scan-mode aria-pressed="true">整卷图片导入</button>
+        <button class="btn primary" data-scan-mode aria-pressed="true">整卷导入（图片 / PDF）</button>
         <button class="btn" data-batch-mode aria-pressed="false">班级批量</button>
         <button class="btn" data-entry-mode aria-pressed="false">手动逐题录入</button>
       </div>
@@ -108,7 +108,7 @@ registerView(function grading(main) {
         <label>学生答案<textarea name="answer" placeholder="输入文字或选择下方试卷图片"></textarea></label>
       </div>
       <label>满分 <input name="maxScore" type="number" min="0.01" max="1000000" step="0.01" required></label>
-      <label>本题试卷图片（选填，JPG / PNG，最多 5 MB）<input type="file" accept="image/jpeg,image/png"></label>
+      <label>本题附件（选填，单页 PDF ≤ 30 MB 或 JPG / PNG ≤ 5 MB）<input type="file" accept="image/png,image/jpeg,application/pdf,.pdf"></label>
       <img hidden alt="本题试卷预览"><button type="button" class="btn sm" hidden data-clear>移除图片</button>`;
     const file = card.querySelector('[type=file]');
     const preview = card.querySelector('img');
@@ -126,14 +126,20 @@ registerView(function grading(main) {
       const selected = file.files[0];
       if (!selected) return;
       try {
-        const data = await paperImage(selected);
+        let image = selected;
+        if (selected.type==='application/pdf' || /\.pdf$/i.test(selected.name)) {
+          const {expandFiles} = await import('./grading-pdf.mjs');
+          [image] = await expandFiles([selected],1,msg=>{status.textContent=msg});
+        }
+        const data = await paperImage(image);
         if (file.files[0] !== selected) return;
+        status.textContent = '';
         preview.src = data;
         preview.hidden = clear.hidden = false;
-      } catch {
+      } catch (error) {
         if (file.files[0] !== selected) return;
         clear.click();
-        status.textContent = '图片读取失败，请选择不超过 5 MB 的 JPG 或 PNG 图片。';
+        status.textContent = /^PDF/.test(error.message) ? error.message : '附件读取失败，请选择单页 PDF 或 JPG / PNG。';
       }
     };
     card.querySelector('button').onclick = () => { card.remove(); renumber(); };
