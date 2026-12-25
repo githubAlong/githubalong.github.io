@@ -21,6 +21,7 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
     <div class="gr-sources"></div>
     <div class="gr-summary">
       <div><b data-count>已导入 0 / 3 组</b><span class="gr-meter" aria-hidden="true"><i></i><i></i><i></i></span></div>
+      <button type="button" class="btn" data-sample>载入合成 PDF 样例</button>
       <button class="btn primary" data-read>识别并对齐题目</button>
     </div>
     <p class="gr-limits">支持多页 PDF（每份 ≤ 30 MB）、JPG / PNG（每张 ≤ 5 MB）。PDF 在本机逐页转图，每组最多 12 页，编码后合计不超过 8 MB。</p>
@@ -45,8 +46,51 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
   const outline=find('[data-expected]');
   if(expected){outline.value=expected.join(',');outline.readOnly=true;}
   outline.oninput=edited;
+  const sample=find('[data-sample]');
+  const redraw = {};
+  const empty=()=>Object.values(pages).every(group=>!group.length);
   let loading = 0;
+  sample.onclick = async () => {
+    if (loading || initial || !empty() || !draft.hidden) return;
+    loading++;
+    refresh();
+    status.textContent='正在加载三份合成 PDF，尚未调用模型…';
+    try {
+      const {expandFiles}=await import('./grading-pdf.mjs');
+      const hashes={
+        "paper": "1384977bda215a18c88484c65c2ac5d0b7fb0f7aa9cbacf3ebbb4e44d4b39e0a",
+        "key": "fcd26e7e04d682d0c1436f6f6ac243baee92c3782524b981aafdc57055adca17",
+        "sheet": "4158066165a4ef57b01bc8850e316b28920cbfc6eec3f97f06a8fa89dca4a296"
+      };
+      const images={};
+      for(const [key,expectedHash] of Object.entries(hashes)){
+        const url=new URL('../grading-demo/'+key+'.pdf',import.meta.url);
+        const response=await fetch(url,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)});
+        if (!response.ok) throw Error();
+        const bytes=await response.arrayBuffer();
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        const hex=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+        if (hex!==expectedHash) throw Error();
+        const file=new File([bytes],key+'.pdf',{type:'application/pdf'});
+        const [page]=await expandFiles([file],1,msg=>{status.textContent=msg});
+        images[key]=await paperImage(page);
+      }
+      if (!root.isConnected || !empty() || !draft.hidden) return;
+      reset();
+      for(const [key,image] of Object.entries(images)){
+        pages[key].push(image);
+        redraw[key]();
+      }
+      status.textContent='已载入合成 PDF 样例 · 2 题。尚未发送。可逐页选择裁去页眉页脚，核对后再发送。';
+    } catch {
+      status.textContent='合成样例加载或校验失败，未导入。请检查网络或手动选择 PDF。';
+    } finally {
+      loading--;
+      refresh();
+    }
+  };
   function refresh() {
+    sample.disabled = loading>0 || !empty() || !draft.hidden;
     read.disabled = !enabled() || loading > 0;
     const ids=expected || expectedNumbers(outline.value);
     const current=[...rows.children].map((row,i)=>{
@@ -86,7 +130,9 @@ export function mountScan(root, { paperImage, reset, recognize, grade, status, e
     const input = box.querySelector('input');
     const gallery = box.querySelector('div');
     const group = pages[key];
+    redraw[key]=draw;
     function draw() {
+      sample.disabled = loading>0 || !empty() || !draft.hidden;
       box.querySelector('header span').textContent = group.length + ' 页';
       box.classList.toggle('gr-filled', !!group.length);
       if (!group.length) box.classList.remove('gr-expanded');

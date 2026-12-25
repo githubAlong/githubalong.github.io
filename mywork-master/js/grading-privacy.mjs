@@ -38,7 +38,7 @@ export async function reviewBody(questions, pages, signal, label = '') {
     <p>题文和处理后的图片将经 Supabase 发往 DeepInfra，可能产生费用。仅使用合成内容。重编码不能匿名化，请裁掉或实心遮盖姓名、学号、条码、笔迹标识等。文本有敏感信息请取消并修改。</p>
     <section data-edit><b></b><p>在图上拖选区域，然后裁剪保留区域或涂黑选区。每页须至少处理一次。</p>
     <div class="gr-surface"><canvas></canvas><span hidden></span></div>
-    <div><button data-crop>裁剪保留选区</button><button data-mask>实心遮盖</button><button data-reset>还原本页</button>
+    <div><button type="button" data-trim disabled>裁去页眉页脚（上 24%、下 20%）</button><button data-crop>裁剪保留选区</button><button data-mask>实心遮盖</button><button data-reset>还原本页</button>
     <button data-keep>完成本页处理</button></div></section>
     <section data-check hidden><h3>实际待发送内容</h3><p>点图可按原始像素检查，遮盖时请留足边缘。发现遗漏请取消并重新处理。</p><div data-output></div>
     <label><input type="checkbox" autocomplete="off"> 我已逐项核对，本次题文和每张处理图都不含个人或敏感信息，同意仅发送本次内容</label>
@@ -99,6 +99,14 @@ export async function reviewBody(questions, pages, signal, label = '') {
     }
     images[index].modified=true;clearSelection();find('[data-keep]').disabled=false;
   }
+  const trim=find('[data-trim]');
+  trim.onclick=()=>{
+    if (trim.disabled || canvas.height<10) return;
+    const y=Math.round(canvas.height*.24);
+    rect=[0,y,canvas.width,Math.round(canvas.height*.8)-y];
+    apply(true);
+    trim.disabled=true;
+  };
   find('[data-crop]').onclick=()=>apply(true);
   find('[data-mask]').onclick=()=>apply(false);
   function preview(){
@@ -157,7 +165,7 @@ export async function reviewBody(questions, pages, signal, label = '') {
   async function load(){
     clearSelection();
     const keep=find('[data-keep]'), reset=find('[data-reset]');
-    keep.disabled=reset.disabled=true;
+    trim.disabled=keep.disabled=reset.disabled=true;
     canvas.hidden=true;
     const item=images[index]; item.modified=false;
     find('[data-edit] b').textContent=item.title+'（'+(index+1)+' / '+images.length+'）';
@@ -166,7 +174,7 @@ export async function reviewBody(questions, pages, signal, label = '') {
     try{await img.decode()}catch{return stop()}
     if(signal.aborted||!dlg.open)return;
     canvas.width=img.naturalWidth; canvas.height=img.naturalHeight;
-    ctx.drawImage(img,0,0);canvas.hidden=false;reset.disabled=false;dlg.scrollTop=0;
+    ctx.drawImage(img,0,0);canvas.hidden=false;trim.disabled=reset.disabled=false;dlg.scrollTop=0;
   }
   find('[data-reset]').onclick=load;
   find('[data-keep]').onclick=()=>{
