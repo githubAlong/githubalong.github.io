@@ -4,7 +4,7 @@ const { registerView, onViewLeave, pageHead } = gradingUI;
 import { MODEL, validateSuggestions, validScore, validateDraft } from './grading-api.mjs';
 import { mountScan } from './grading-scan.js';
 import { mountBatch } from './grading-batch.mjs';
-import { checkGradingAccess } from './cloud.js';
+import { checkGradingAccess, cloudUid } from './cloud.js';
 import { requestGrading } from './cloud.js';
 
 // Re-encode locally to omit filenames and camera metadata.
@@ -26,7 +26,7 @@ async function paperImage(file) {
 
 registerView(function grading(main) {
   let enabled = false;
-  main.innerHTML = pageHead('AI 阅卷', '逐题复核后确认成绩。仅内存处理，离开即丢失。') + `
+  main.innerHTML = pageHead('AI 阅卷', '逐题复核后确认成绩。班级批量锁定后可在本机续阅，单份和手动模式离开即清空。') + `
     <link rel="stylesheet" href="css/grading.css">
     <section class="grading" spellcheck="false" translate="no">
       <div class="gr-toolbar">
@@ -165,7 +165,7 @@ registerView(function grading(main) {
     batch.refresh();
   }
   const batch = mountBatch(batchRoot, { paperImage, enabled: () => enabled, markUnconfigured, showReview,
-    template: review.cloneNode(true), requestGrading });
+    account:cloudUid, template: review.cloneNode(true), requestGrading });
   const access = find('[data-access]');
   const lifetime = new AbortController();
   access.hidden = !RELEASE_OPEN;
@@ -173,9 +173,10 @@ registerView(function grading(main) {
     if (!RELEASE_OPEN || access.disabled || enabled) return;
     access.disabled = true;
     find('.gr-info b').textContent = '正在检查教师授权…';
+    const checking=cloudUid();
     const code = await checkGradingAccess(lifetime.signal).catch(()=>0);
     if (lifetime.signal.aborted) return;
-    enabled = code === 200;
+    enabled = code === 200 && !!checking && checking===cloudUid();
     access.disabled = false;
     access.hidden = enabled;
     if (enabled) {
@@ -189,7 +190,7 @@ registerView(function grading(main) {
   };
   function leavePage(){
     reset();
-    batch.invalidateReviews();
+    batch.suspend();
   }
   window.addEventListener('pagehide',leavePage);
   onViewLeave(() => {
@@ -214,7 +215,7 @@ registerView(function grading(main) {
   }
   for (const mode of ['scan','entry','batch']) find('[data-' + mode + '-mode]').onclick = () => switchMode(mode);
 
-  function showReview(questions, suggestions, panel = review, message = status, changed = () => {}) {
+  function showReview(questions, suggestions, panel = review, message = status, changed = () => {}, resume) {
     const results = panel.querySelector('.gr-results');
     const total = panel.querySelector('.gr-total');
     const final = panel.querySelector('[data-final]');
@@ -271,6 +272,14 @@ registerView(function grading(main) {
         reviewed=check.checked?{value:score.value,reason:reason.value}:null;
         update();
       };
+      const prior=resume?.progress?.[i];
+      if(prior && prior.number===number && typeof prior.value==='string' && typeof prior.reason==='string'){
+        score.value=prior.value; reason.value=prior.reason;
+        check.disabled=!valid();
+        if(prior.checked===true && valid()){
+          check.checked=true;reviewed={value:score.value,reason:reason.value};
+        }
+      }
       results.append(row);
       return {score,check,reason,number,matches};
     });
@@ -279,7 +288,8 @@ registerView(function grading(main) {
         rows.every(r=>results.contains(r.check)&&r.matches());
     }
     function update() {
-      changed(null, null);
+      changed(null,null,null,rows.map(({score,reason,number,matches})=>
+        ({number,value:score.value,reason:reason.value,checked:matches()})));
       total.textContent = '';
       final.disabled = !ready();
       reviewStatus(final.disabled ? '等待教师逐题复核' : '已逐题复核，待确认最终成绩');
@@ -294,7 +304,16 @@ registerView(function grading(main) {
       total.textContent = '教师确认的最终成绩：' + sum / 100 + ' 分';
       final.disabled = true;
     };
-    panel.scrollIntoView({ block: 'nearest' });
+    if(resume && ready()){
+      if(resume.total!=null){
+        total.textContent='教师确认的最终成绩：' + resume.total + ' 分';
+        reviewStatus('教师已确认最终成绩');
+      }else{
+        final.disabled=false;
+        reviewStatus('已逐题复核，待确认最终成绩');
+      }
+    }
+    if(!resume)panel.scrollIntoView({ block: 'nearest' });
   }
 
   async function start(useAI) {

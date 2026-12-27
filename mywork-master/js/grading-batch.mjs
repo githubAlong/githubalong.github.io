@@ -1,6 +1,7 @@
 ﻿import { validateDraft, validateSuggestions } from './grading-api.mjs';
 import { mountScan } from './grading-scan.js';
-import {teacherDecision,expectedNumbers,classWorkbook, examMismatch, finalCells} from './grading-store.mjs';
+import {openJournal} from './grading-journal.mjs';
+import {coversPaper,teacherDecision,expectedNumbers,classWorkbook, examMismatch, finalCells} from './grading-store.mjs';
 
 const MB = 1024 * 1024;
 export function suggestGroup(file) {
@@ -38,10 +39,11 @@ export function inspectGroups(entries) {
   return { groups, issues, ready };
 }
 
-export function mountBatch(root, {paperImage, enabled, markUnconfigured, showReview, template, requestGrading}) {
+export function mountBatch(root, {account,paperImage, enabled, markUnconfigured, showReview, template, requestGrading}) {
   root.innerHTML = `
     <div class="gr-stage"><h3>班级批量阅卷</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
-    <p class="gr-batch-warning">材料和复核结果仅在内存中，刷新或退出即丢失。每人每次单独核对和确认发送，取消将暂停队列。</p>
+    <p class="gr-batch-warning">仅限合成试卷。锁定后，材料与成绩保存在此浏览器，每个账号限一批。请等显示已保存再离开。清理站点数据、无痕窗口关闭或浏览器回收空间会丢失进度，请及时导出。共用设备请在导出后清空本批。</p>
+    <p data-saved role="status">请先检查教师授权，载入同一账号的本机进度。</p>
     <fieldset data-import>
       <label>全班共用应评题号（按原卷填写，例如 1-10,11a,11b）<input data-outline autocomplete="off" maxlength="1250"></label>
       <p data-outline-info></p>
@@ -81,7 +83,7 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
   outline.oninput=check;
   const shared = {paper:[],key:[]};
   function exportScores(partial) {
-    if (closed || busy || queue.hidden || root.hidden || !root.isConnected) return;
+    if (!sameAccount() || closed || busy || queue.hidden || root.hidden || !root.isConnected) return;
     const confirmed = students.filter(finalCells);
     if (!confirmed.length || partial !== (confirmed.length < students.length)) return;
     const mismatch = examMismatch(confirmed);
@@ -97,14 +99,116 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
   get('[data-partial]').onclick=e=>{if(e?.isTrusted)exportScores(true);};
   let snapshot;
   let entries = [], students = [], busy = false, pause = false, closed = false, active, controller, previewId = 0;
+  const saved=get('[data-saved]');
+  let journal, owner, loading=false, broken=false, pendingWrites=0, savedBatch=false;
+  const sameAccount=()=>!!owner && owner===account();
+  function problem(error) {
+    broken=true;pause=true;
+    saved.textContent=error?.message==='conflict'
+      ? '其他标签页已修改进度或账号已变更。已停止写入，请导出本页确认成绩后重新打开。'
+      : '本机保存或读取失败。已暂停新请求，请勿刷新，先导出确认成绩，再检查浏览器存储空间。';
+    refresh();
+  }
+  function capture(s) {
+    const {id,draft,questions,suggestions,progress,error,inflight}=s;
+    const decision=finalCells(s)?{total:s.total,answers:s.answers}:null;
+    return {id,draft,questions,suggestions,progress,error,inflight,decision};
+  }
+  const detached=new WeakSet();
+  function packBatch(){
+    return {outline:outline.value,paper:shared.paper,key:shared.key,
+      entries:entries.map(({file,id,page,checked})=>({file,id,page,checked}))};
+  }
+  async function save(s,replace=false) {
+    if(closed || broken || !journal)return false;
+    if(!sameAccount()){accountChanged();return false;}
+    pendingWrites++;
+    saved.textContent='保存中，请暂勿离开…';
+    try{
+      const rows=s?[capture(s)]:students.map(capture);
+      await journal.write(rows,active?.id||s?.id,replace?packBatch():undefined);
+      savedBatch=true;
+      if(!broken && pendingWrites===1)saved.textContent='已保存到本机 · '+students.filter(finalCells).length+' 人已确认';
+      return !broken;
+    }catch(error){problem(error);return false;}
+    finally{pendingWrites--;}
+  }
+  function restore({pack,rows,active:last}){
+    const expected=expectedNumbers(pack.outline);
+    const {groups,ready}=inspectGroups(pack.entries);
+    const files=[...pack.paper,...pack.key,...pack.entries.map(e=>e.file)];
+    if(!expected || !ready || groups.size!==rows.length || pack.entries.length>240 ||
+       ![pack.paper,pack.key].every(a=>a.length>0&&a.length<=12) ||
+       !files.every(f=>f instanceof File && valid(f)) || files.reduce((n,f)=>n+f.size,0)>300*MB)throw Error();
+    for(const f of files)detached.add(f);
+    const restored=rows.map(r=>{
+      const group=groups.get(r.id);
+      if(!group)throw Error();
+      groups.delete(r.id);
+      const s={id:r.id,expected,files:group.map(e=>e.file),state:'待识别',error:r.error};
+      if(r.draft){
+        if(!Array.isArray(r.draft.rows)||r.draft.rows.length>50)throw Error();
+        s.draft=r.draft;s.state='待核对';
+      }
+      if(r.suggestions){
+        if(!s.draft || !coversPaper(r.questions,expected) || !r.questions.every(q=>
+          Number.isFinite(q.maxScore)&&q.maxScore>0&&q.maxScore<=1000000 &&
+          ['number','keyNo','sheetNo','question','reference','rubric','answer','maxScore'].every(k=>
+            q[k]===s.draft.rows[q.id-1]?.[k])) || s.draft.rows.length!==r.questions.length)throw Error();
+        s.questions=r.questions;
+        s.suggestions=validateSuggestions(s.questions,{suggestions:r.suggestions});
+        s.progress=r.progress;s.state='待逐题复核';
+      }
+      if(r.inflight){
+        s.error=r.inflight+'中断，结果未知';
+        s.inflight=r.inflight;
+      }
+      if(r.decision){
+        if(!s.suggestions || s.error)throw Error();
+        // Recheck the complete decision against this exact group and rubric.
+        const answers=Object.freeze(r.decision.answers.map(a=>Object.freeze(a)));
+        teacherDecision(s,r.decision.total,answers,()=>s.answers===answers);
+        if(!finalCells(s))throw Error();
+        s.progress=answers;
+      }
+      return s;
+    });
+    outline.value=pack.outline;shared.paper=pack.paper;shared.key=pack.key;
+    entries=pack.entries;students=restored;
+    mapFiles();
+    for(const s of students){
+      s.open=button('',()=>select(s));get('[data-roster]').append(s.open);
+    }
+    savedBatch=true;
+    finishEditing();
+    const target=students.find(s=>s.id===last);
+    if(target)select(target);
+    saved.textContent='已恢复本机进度 · '+students.filter(finalCells).length+' 人已确认。不会自动发送。';
+    notice.textContent='中断或失败的请求可能已计费。请核实后单独重试；继续识别仅处理未开始的学生。';
+  }
+  async function connect(){
+    if(root.hidden || !enabled() || journal || broken || loading || closed)return;
+    loading=true;owner=account();
+    saved.textContent='正在检查本机进度…';
+    try{
+      journal=await openJournal(owner,sameAccount);
+      const data=await journal.load();
+      if(closed || !sameAccount()){journal.close();return;}
+      if(data)restore(data);
+      else saved.textContent='本机暂无进度。确认分组并锁定后开始自动保存。';
+    }catch(error){problem(error);}
+    finally{loading=false;refresh();}
+  }
+
   const dirty = () => students.length || entries.length || shared.paper.length || shared.key.length;
   const warn = event => {
-    if (dirty()) { event.preventDefault(); event.returnValue = ''; }
+    if (dirty() && (!savedBatch || snapshot || broken || pendingWrites || busy)) { event.preventDefault(); event.returnValue = ''; }
   };
   window.addEventListener('beforeunload', warn);
   function guardNavigation(event) {
     if (!root.isConnected || !dirty() || !event.target.closest?.('[data-nav],[data-nav-toggle]')) return;
-    const prompt = '离开阅卷页会清空本批材料、复核进度和成绩，确定离开吗？';
+    if(savedBatch&&!broken&&!pendingWrites&&!snapshot&&!busy)return;
+    const prompt = '离开后未保存的改动可能丢失，进行中的请求可能已计费。确定离开吗？';
     if (!confirm(prompt)) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -244,6 +348,13 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
     mapFiles();
   };
   function refresh() {
+    if(closed)return;
+    connect();
+    const unavailable=broken || !journal || loading || !sameAccount();
+    if(!imports.hidden)imports.disabled=unavailable || busy;
+    if(snapshot && !broken)saved.textContent='修改分组中 · 重新锁定前仅保留上次锁定的进度。';
+    queue.inert=!!owner&&!sameAccount();
+    work.inert=queue.inert;
     const confirmed = students.filter(finalCells);
     const mismatch = examMismatch(confirmed);
     get('[data-mismatch]').textContent = mismatch;
@@ -253,19 +364,25 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
     partial.disabled = busy || !!mismatch;
     partial.textContent = '仅导出已确认的 ' + confirmed.length + ' 人（Excel）';
     const failed = students.filter(s=>s.error).length;
-    const retryCount = students.filter(s=>s.error && !s.draft).length;
+    const retryCount = students.filter(s=>s.error && !s.draft && !s.inflight).length;
     const remaining = students.filter(s=>!s.draft && !s.error && s.state !== '识别中').length;
-    get('[data-retry-failed]').disabled = busy || !enabled() || !retryCount;
+    get('[data-retry-failed]').disabled = unavailable || busy || !enabled() || !retryCount;
     get('[data-retry-failed]').textContent = '重试识别失败项（' + retryCount + '）';
-    get('[data-unlock]').disabled = busy;
+    get('[data-unlock]').disabled = unavailable || busy;
     get('[data-run]').textContent = '逐生识别（待处理 ' + remaining + '）';
     get('[data-progress]').textContent = '已识别 ' + students.filter(s=>s.draft).length + '/' + students.length +
       ' · 失败 ' + failed + ' · 教师已确认 ' + confirmed.length + ' 人';
-    get('[data-run]').disabled = busy || !enabled() || !students.some(s=>!s.draft && !s.error);
+    get('[data-run]').disabled = unavailable || busy || !enabled() || !students.some(s=>!s.draft && !s.error);
     get('[data-pause]').disabled = !busy || pause;
-    get('[data-clear-batch]').disabled = busy;
-    for (const action of work.querySelectorAll('[data-retry],[data-score]')) {
-      if (!enabled()) action.disabled = true;
+    get('[data-clear-batch]').disabled = unavailable || busy;
+    const retry=work.querySelector('[data-retry]');
+    if(retry)retry.disabled=busy || !enabled() || unavailable;
+    const score=work.querySelector('[data-score]');
+    if(score){
+      score.disabled=busy || !enabled() || unavailable || !!active?.suggestions ||
+        !work.querySelector('[data-confirm]').checked;
+      score.textContent=active?.suggestions?'已生成建议，无需重发':
+        active?.error?'仅重试 '+active.id+' 的评分':'按核对后的内容生成建议';
     }
     for (const b of root.closest('.grading').querySelectorAll('.gr-modes button')) b.disabled = busy;
     for (const s of students) {
@@ -273,10 +390,15 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
       s.open.disabled = busy;
       s.open.classList.toggle('primary',active===s);
     }
-    if (active?.editor) active.editor.disabled = busy;
+    if(active?.editor){
+      const locked=confirmed.includes(active) && !active.editing;
+      active.editor.disabled=busy || unavailable || locked;
+      active.reopen.hidden=!locked;
+      active.reopen.disabled=busy || unavailable;
+    }
   }
   get('[data-unlock]').onclick = () => {
-    if (busy || snapshot) return;
+    if (busy || snapshot || broken || pendingWrites) return;
     snapshot = { ...shared, outline:outline.value, entries: entries.map(({file,id,page,checked})=>({file,id,page,checked})) };
     hideImage();
     work.replaceChildren();
@@ -297,18 +419,34 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
     refresh();
   }
   get('[data-undo]').onclick = () => {
-    if (busy || closed || !snapshot) return;
+    if (busy || closed || !snapshot || broken) return;
     outline.value=snapshot.outline;
     entries = snapshot.entries;
     shared.paper = snapshot.paper;
     shared.key = snapshot.key;
     mapFiles();
     finishEditing();
+    saved.textContent='已恢复上次锁定的本机进度。';
   };
-  get('[data-lock]').onclick = () => {
+  get('[data-lock]').onclick = async () => {
     const {ready,groups} = inspectGroups(entries);
     const expected=expectedNumbers(outline.value);
-    if (!expected || !ready || !shared.paper.length || !shared.key.length || busy || imports.disabled) return;
+    if (!expected || !ready || !shared.paper.length || !shared.key.length || busy || imports.disabled || closed) return;
+    // Snapshot selected local files so later moves or edits cannot change a restored batch.
+    const copies=new Map();
+    const local=file=>copies.get(file)||file;
+    busy=true;refresh();
+    try{
+      for(const f of [...shared.paper,...shared.key,...entries.map(e=>e.file)]){
+        if(closed || !sameAccount())return;
+        if(!detached.has(f) && !copies.has(f)){
+          const clone=new File([await f.arrayBuffer()],f.name,{type:f.type});
+          detached.add(clone);
+          copies.set(f,clone);
+        }
+      }
+    }catch{notice.textContent='读取原图失败，未锁定。请重新选择文件。';return;}
+    finally{busy=false;refresh();}
     // Never transfer an old review by name alone. Match the exact ordered File objects.
     const keep = new Map();
     const unchanged = (a,b) => a.length === b.length && a.every((file,i)=>file === b[i]);
@@ -318,9 +456,13 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
         if (next?.length === s.files.length && s.files.every((file,i)=>next[i].file === file)) keep.set(s.id,s);
       }
     }
-    const removed = students.filter(s=>s.draft && !keep.has(s.id));
+    const removed = students.filter(s=>(s.draft||s.error) && !keep.has(s.id));
     if (removed.length && !confirm('重新锁定会清除以下编号的识别、复核和成绩：' +
         removed.map(s=>s.id).join('、') + '。确定继续吗？')) return;
+    shared.paper=shared.paper.map(local);
+    shared.key=shared.key.map(local);
+    for(const e of entries)e.file=local(e.file);
+    mapFiles();
     students = [];
     get('[data-roster]').replaceChildren();
     for (const [id,group] of groups) {
@@ -329,9 +471,14 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
       students.push(s);
       get('[data-roster]').append(s.open);
     }
+    busy=true;pause=true;
     finishEditing();
+    await save(null,true);
+    busy=false;refresh();
   };
+  let controllerAborted=false;
   async function ask(questions,pages,label) {
+    controllerAborted=false;
     controller = new AbortController();
     try {
       const response = await requestGrading(questions,controller.signal,pages,label);
@@ -344,7 +491,7 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
         } else if (response.status === 401 || response.status === 403) {
           pause = true;
           notice.textContent = response.status === 401
-            ? '登录失效，已暂停。离开会丢失进度，请先导出已确认成绩。'
+            ? '登录失效，已暂停。请重新登录同一账号续阅。'
             : '已暂停，当前账号没有 AI 阅卷权限。';
         } else if ([429,503].includes(response.status)) {
           pause = true;
@@ -353,9 +500,9 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
         throw Error();
       }
       const data = await response.json();
-      if (closed || controller.signal.aborted) throw Error();
+      if (closed || controller.signal.aborted || !sameAccount()) throw Error();
       return pages ? validateDraft(data) : validateSuggestions(questions,data);
-    } finally { controller=null; }
+    } finally { controllerAborted=controller.signal.aborted; controller=null; }
   }
   async function encode(files) {
     const images = [];
@@ -367,36 +514,50 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
     return images;
   }
   async function recognize(list) {
-    if (closed || busy || !enabled() || !list.length) return;
+    if (!sameAccount() || broken || closed || busy || !enabled() || !list.length) return;
     busy = true; pause = false; notice.textContent = ''; refresh();
     try {
       const paper = await encode(shared.paper), key = await encode(shared.key);
       if (JSON.stringify({paper,key}).length>=48*MB) throw Error();
       let failures = 0;
       for (const s of list) {
-        if (closed || pause) break;
+        if (closed || pause || broken || !sameAccount()) break;
+        if(s.draft || !students.includes(s))continue;
+        const priorError=s.error, priorFlight=s.inflight;
         s.error = ''; s.state = '识别中'; refresh();
         try {
           const pages = {paper,key,sheet:await encode(s.files)};
           if (JSON.stringify({operation:'recognize',pages}).length>48*MB || closed) throw Error();
+          s.inflight='识别';
+          if(!await save(s) || closed || !sameAccount())break;
           s.draft = await ask(null,pages,s.id);
+          s.inflight=null;
           failures = 0;
           s.state = '待核对';
         } catch (error) {
-          if(error?.name==='AbortError'){s.state='待识别';pause=true;notice.textContent='本次未发送，队列已暂停。';break;}
+          if(closed)break;
+          if(error?.name==='AbortError' && !controllerAborted){
+            s.inflight=priorFlight;s.error=priorError;s.state='待识别';pause=true;notice.textContent='本次未发送，队列已暂停。';
+            await save(s);break;
+          }
+          s.inflight=null;
           s.error = '识别失败，点击重试';
           if (++failures >= 3) {
             pause = true;
             notice.textContent = '连续三份失败，已暂停。请检查服务及图片后再继续。';
           }
         }
+        if(!await save(s))break;
         refresh();
       }
     } catch { notice.textContent = '共用材料读取失败或过大，请检查后重新导入。'; }
     finally { busy = false; refresh(); if (!closed && active && !active.editor) select(active); }
   }
   get('[data-run]').onclick = () => recognize(students.filter(s=>!s.draft && !s.error));
-  get('[data-retry-failed]').onclick = () => recognize(students.filter(s=>!s.draft && s.error));
+  get('[data-retry-failed]').onclick = () => {
+    const failed=students.filter(s=>!s.draft && s.error && !s.inflight);
+    if(failed.length && confirm('仅重试识别失败的 '+failed.length+' 人，可能重复计费。继续吗？'))recognize(failed);
+  };
   get('[data-pause]').onclick = () => { pause = true; refresh(); };
   function editorFor(s) {
     const editor = document.createElement('fieldset');
@@ -405,47 +566,72 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
     review.querySelector('h3').textContent = s.id + ' · 教师逐题复核';
     review.querySelector('[data-final]').textContent = '确认 ' + s.id + ' 的最终成绩';
     editor.append(scan,message,review);
+    s.reopen=button('修改已确认成绩',()=>{
+      if(busy || broken || active!==s || !finalCells(s))return;
+      if(!confirm('修改分数或理由会撤销该生的确认，修改题文还会清除建议。继续吗？'))return;
+      s.editing=true;refresh();
+    });
+    s.reopen.dataset.reopen='';
     function clearReview() {
       teacherDecision(s,null,null);
-      s.questions=s.suggestions=null;
-      s.error = ''; s.total = null; s.state = '待核对';
+      s.questions=s.suggestions=s.progress=null;
+      s.draft.rows=[...scan.querySelectorAll('[data-rows] > *')].map(row=>{
+        const item={issue:row.dataset.issue||''};
+        for(const field of row.querySelectorAll('[data-field]')){
+          item[field.dataset.field]=field.type==='number' ? field.valueAsNumber : field.value;
+        }
+        return item;
+      });
+      s.total = null; s.state = '待核对';
       review.hidden = true;
       review.querySelector('.gr-results').replaceChildren();
       review.querySelector('.gr-total').textContent = '';
       review.querySelector('[data-final]').onclick = null;
-      message.textContent = '';
-      refresh();
+      message.textContent=s.error?'上次评分未完成。仅重试当前学生可能再次计费。':'';
+      refresh();save(s);
     }
     async function grade(questions) {
-      if (closed || busy || !enabled() || active !== s) return;
-      if (!review.hidden && !confirm('将清除本人的复核和成绩，继续吗？')) return;
-      clearReview();
+      if (closed || broken || !sameAccount() || busy || !enabled() || active !== s) return;
+      if (!review.hidden) {message.textContent='已有建议，无需再次计费。请直接复核；如需更正，请编辑识别内容。';return;}
+      if((s.error||s.inflight) && !confirm('仅重试 '+s.id+' 的评分，上次请求可能已计费。继续吗？'))return;
+      s.draft.rows=questions.map((q,i)=>({...q,issue:s.draft.rows[i]?.issue||''}));
+      const priorError=s.error, priorFlight=s.inflight;
+      s.error='';s.inflight='评分';
       busy = pause = true; s.state = '评分中'; refresh();
       try {
+        if(!await save(s)||closed||!sameAccount())return;
         const suggestions = await ask(questions,null,s.id);
+        s.inflight=null;
         s.state = '待逐题复核';
         s.questions=questions;s.suggestions=suggestions;
         paintScores();
       } catch (error) {
-        if(error?.name==='AbortError'){s.state='待核对';message.textContent='已取消发送';return;}
+        if(closed)return;
+        if(error?.name==='AbortError' && !controllerAborted){s.inflight=priorFlight;s.error=priorError;s.state='待核对';message.textContent='已取消发送';return;}
+        s.inflight=null;
         s.error = '评分失败';
         message.textContent = '未获得有效建议，请核对内容后再次点击生成建议重试。';
-      } finally { busy = false; refresh(); }
+      } finally { if(!closed)await save(s);busy = false; refresh(); }
     }
-    s.invalidateReview=()=>{
-      if(s.questions || s.answers || s.total!=null)clearReview();
-    };
     mountScan(scan,{paperImage,reset:clearReview,grade,status:message,enabled,initial:s.draft,expected:s.expected});
     function paintScores() {
-      showReview(s.questions,s.suggestions,review,message,(total,answers,stillReviewed)=>{
+      scan.querySelector('[data-confirm]').checked=true;
+      scan.querySelector('[data-confirm]').disabled=true;
+      scan.querySelector('[data-score]').disabled=true;
+      showReview(s.questions,s.suggestions,review,message,(total,answers,stillReviewed,progress)=>{
         teacherDecision(s,total,answers,stillReviewed);
-        s.state='待逐题复核';refresh();
-      });
+        s.progress=answers||progress;
+        if(total!=null)s.editing=false;
+        s.state='待逐题复核';refresh();save(s);
+      },s.progress?{progress:s.progress,total:s.total}:null);
     }
+    if(s.suggestions)paintScores();
+    else if(s.error)message.textContent=s.error+'。核对后仅重新生成本人的建议，可能重复计费。';
     return editor;
   }
   function select(s) {
-    if (busy) return;
+    if (busy || closed || !sameAccount()) return;
+    if(active)active.editing=false;
     hideImage(); active = s;
     const title = document.createElement('h3');
     title.textContent = '当前答卷 · ' + s.id;
@@ -460,17 +646,25 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
     work.replaceChildren(title,links);
     if (s.draft) {
       s.editor ??= editorFor(s);
-      work.append(s.editor);
+      work.append(s.reopen,s.editor);
     } else if (s.error) {
-      const retry = button('仅重试 '+s.id,()=>recognize([s]));
+      const retry = button('仅重试 '+s.id,()=>{
+        if(!s.draft && s.error && confirm('仅重试 '+s.id+'，上次请求可能已计费。继续吗？'))recognize([s]);
+      });
       retry.dataset.retry = '';
       work.append('识别失败，请检查图片、8 MB 请求限制及服务状态。', retry);
     }
     refresh();
   }
-  get('[data-clear-batch]').onclick = () => {
+  get('[data-clear-batch]').onclick = async () => {
     const message = '清除整批材料、分组和已确认成绩？此操作无法撤销。';
-    if (busy || (dirty() && !confirm(message))) return;
+    if (busy || broken || pendingWrites || (dirty() && !confirm(message))) return;
+    if(savedBatch){
+      busy=true;refresh();
+      try{await journal.write([],null,null);savedBatch=false;saved.textContent='本机记录已清空。';}
+      catch(error){problem(error);return;}
+      finally{busy=false;refresh();}
+    }
     outline.value=''; entries = []; students = []; shared.paper = []; shared.key = []; active = null;
     snapshot = null;
     get('[data-undo]').hidden = true;
@@ -480,17 +674,23 @@ export function mountBatch(root, {paperImage, enabled, markUnconfigured, showRev
     mapFiles(); refresh();
   };
   mapFiles(); refresh();
-  function invalidateReviews(){
-    controller?.abort();
-    pause=true;
-    for(const s of students) s.invalidateReview?.();
-    refresh();
+  function accountChanged(){
+    if(owner && !sameAccount()){
+      dispose();root.replaceChildren('账号已变更，请刷新并重新检查教师授权。');
+    }
   }
-  return {refresh,invalidateReviews,busy:()=>busy,dispose(){
+  window.addEventListener('storage',accountChanged);
+  window.addEventListener('pageshow',accountChanged);
+  function suspend(){pause=true;controller?.abort();}
+  function dispose(){
     closed = true;
+    journal?.close();
+    window.removeEventListener('storage',accountChanged);
+    window.removeEventListener('pageshow',accountChanged);
     controller?.abort();
     window.removeEventListener('beforeunload',warn);
     document.removeEventListener('click',guardNavigation,true);
     hideImage();
-  }};
+  }
+  return {refresh,suspend,busy:()=>busy||loading,dispose};
 }
