@@ -4,6 +4,11 @@ import {openJournal} from './grading-journal.mjs';
 import {coversPaper,teacherDecision,expectedNumbers,classWorkbook, examMismatch, finalCells} from './grading-store.mjs';
 
 const MB = 1024 * 1024;
+// Only local failures and explicit pre-inference rejections can enter bulk retry.
+// Legacy failures, closed tabs and uncertain upstream results require individual consent.
+const safeRetry = s => !s.draft && s.error && !s.inflight && s.retrySafe===true;
+const unknown = phase => phase+'中断，结果未知';
+
 export function suggestGroup(file) {
   const match = /^([a-z0-9-]{1,24})_p(\d{1,2})\.(?:png|jpe?g)$/i.exec(file.name);
   return { file, id: match?.[1] || '', page: match ? +match[2] : '', checked: false };
@@ -112,7 +117,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
   function capture(s) {
     const {id,draft,questions,suggestions,progress,error,inflight}=s;
     const decision=finalCells(s)?{total:s.total,answers:s.answers}:null;
-    return {id,draft,questions,suggestions,progress,error,inflight,decision};
+    return {id,draft,questions,suggestions,progress,error,inflight,decision,retrySafe:s.retrySafe===true};
   }
   const detached=new WeakSet();
   function packBatch(){
@@ -160,9 +165,10 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         s.progress=r.progress;s.state='待逐题复核';
       }
       if(r.inflight){
-        s.error=r.inflight+'中断，结果未知';
+        s.error=unknown(r.inflight);
         s.inflight=r.inflight;
       }
+      s.retrySafe=r.retrySafe===true && !s.inflight;
       if(r.decision){
         if(!s.suggestions || s.error)throw Error();
         // Recheck the complete decision against this exact group and rubric.
@@ -364,7 +370,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     partial.disabled = busy || !!mismatch;
     partial.textContent = '仅导出已确认的 ' + confirmed.length + ' 人（Excel）';
     const failed = students.filter(s=>s.error).length;
-    const retryCount = students.filter(s=>s.error && !s.draft && !s.inflight).length;
+    const retryCount = students.filter(safeRetry).length;
     const remaining = students.filter(s=>!s.draft && !s.error && s.state !== '识别中').length;
     get('[data-retry-failed]').disabled = unavailable || busy || !enabled() || !retryCount;
     get('[data-retry-failed]').textContent = '重试识别失败项（' + retryCount + '）';
@@ -497,7 +503,9 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
           pause = true;
           notice.textContent = '服务未配置、无权限或暂不可用，已暂停。请检查服务后重试。';
         }
-        throw Error();
+        const rejection=Error();
+        rejection.retrySafe=[400,401,403,404,413].includes(response.status);
+        throw rejection;
       }
       const data = await response.json();
       if (closed || controller.signal.aborted || !sameAccount()) throw Error();
@@ -523,13 +531,19 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       for (const s of list) {
         if (closed || pause || broken || !sameAccount()) break;
         if(s.draft || !students.includes(s))continue;
-        const priorError=s.error, priorFlight=s.inflight;
+        const priorError=s.error, priorFlight=s.inflight, priorSafe=s.retrySafe;
+        s.retrySafe=false;
         s.error = ''; s.state = '识别中'; refresh();
         try {
           const pages = {paper,key,sheet:await encode(s.files)};
           if (JSON.stringify({operation:'recognize',pages}).length>48*MB || closed) throw Error();
+          if(pause){s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';break;}
           s.inflight='识别';
           if(!await save(s) || closed || !sameAccount())break;
+          if(pause){
+            s.inflight=priorFlight;s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';
+            await save(s);break;
+          }
           s.draft = await ask(null,pages,s.id);
           s.inflight=null;
           failures = 0;
@@ -537,11 +551,16 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         } catch (error) {
           if(closed)break;
           if(error?.name==='AbortError' && !controllerAborted){
-            s.inflight=priorFlight;s.error=priorError;s.state='待识别';pause=true;notice.textContent='本次未发送，队列已暂停。';
+            s.inflight=priorFlight;s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';pause=true;notice.textContent='本次未发送，队列已暂停。';
             await save(s);break;
           }
-          s.inflight=null;
-          s.error = '识别失败，点击重试';
+          s.retrySafe=(!s.inflight || error?.retrySafe===true) && (!priorError || priorSafe===true);
+          if(s.retrySafe)s.inflight=null;
+          s.error=s.retrySafe?'识别失败，点击重试':unknown('识别');
+          if(!s.retrySafe){
+            pause=true;
+            notice.textContent='未能确认识别结果，队列已暂停。可能已经计费，请核实后单独重试。';
+          }
           if (++failures >= 3) {
             pause = true;
             notice.textContent = '连续三份失败，已暂停。请检查服务及图片后再继续。';
@@ -555,7 +574,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
   }
   get('[data-run]').onclick = () => recognize(students.filter(s=>!s.draft && !s.error));
   get('[data-retry-failed]').onclick = () => {
-    const failed=students.filter(s=>!s.draft && s.error && !s.inflight);
+    const failed=students.filter(safeRetry);
     if(failed.length && confirm('仅重试识别失败的 '+failed.length+' 人，可能重复计费。继续吗？'))recognize(failed);
   };
   get('[data-pause]').onclick = () => { pause = true; refresh(); };
@@ -608,9 +627,9 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       } catch (error) {
         if(closed)return;
         if(error?.name==='AbortError' && !controllerAborted){s.inflight=priorFlight;s.error=priorError;s.state='待核对';message.textContent='已取消发送';return;}
-        s.inflight=null;
-        s.error = '评分失败';
-        message.textContent = '未获得有效建议，请核对内容后再次点击生成建议重试。';
+        if(error?.retrySafe===true && !priorFlight)s.inflight=null;
+        s.error=s.inflight?unknown('评分'):'评分失败';
+        message.textContent=s.error+'。请核实后再单独重试，可能重复计费。';
       } finally { if(!closed)await save(s);busy = false; refresh(); }
     }
     mountScan(scan,{paperImage,reset:clearReview,grade,status:message,enabled,initial:s.draft,expected:s.expected});
@@ -652,7 +671,8 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         if(!s.draft && s.error && confirm('仅重试 '+s.id+'，上次请求可能已计费。继续吗？'))recognize([s]);
       });
       retry.dataset.retry = '';
-      work.append('识别失败，请检查图片、8 MB 请求限制及服务状态。', retry);
+      work.append(safeRetry(s)?'识别失败，请检查图片、8 MB 请求限制及服务状态。':
+        '上次请求可能已计费，不会批量重发。请核实后再单独重试。',retry);
     }
     refresh();
   }
