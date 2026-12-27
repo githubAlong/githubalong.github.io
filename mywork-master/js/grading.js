@@ -223,9 +223,11 @@ registerView(function grading(main) {
     total.textContent = '';
     panel.hidden = false;
     const sum = (items, key) => items.reduce((n, item) => n + Math.round(item[key] * 100), 0) / 100;
-    message.textContent = suggestions
-      ? 'AI 建议总分：' + sum(suggestions, 'score') + ' / ' + sum(questions, 'maxScore') + ' 分，等待教师逐题复核。'
+    const summary = suggestions
+      ? 'AI 建议总分：' + sum(suggestions, 'score') + ' / ' + sum(questions, 'maxScore') + ' 分'
       : '手动评分 · 未使用 AI';
+    const reviewStatus = state => { message.textContent = summary + ' · ' + state; };
+    reviewStatus('等待教师逐题复核');
     const rows = questions.map(({ id, number, question, maxScore }, i) => {
       const row = document.createElement('section');
       row.innerHTML = `
@@ -280,6 +282,7 @@ registerView(function grading(main) {
       changed(null, null);
       total.textContent = '';
       final.disabled = !ready();
+      reviewStatus(final.disabled ? '等待教师逐题复核' : '已逐题复核，待确认最终成绩');
     }
     final.onclick = event => {
       if (!event.isTrusted || !ready()) return;
@@ -287,6 +290,7 @@ registerView(function grading(main) {
       const answers=rows.map(({score,check,reason,number})=>
         Object.freeze({number,value:score.value,checked:check.checked,reason:reason.value}));
       changed(sum/100,Object.freeze(answers),ready);
+      reviewStatus('教师已确认最终成绩');
       total.textContent = '教师确认的最终成绩：' + sum / 100 + ' 分';
       final.disabled = true;
     };
