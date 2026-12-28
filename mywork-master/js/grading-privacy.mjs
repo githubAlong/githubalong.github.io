@@ -13,7 +13,9 @@ export async function reviewBody(questions, pages, signal, label = '') {
   }
   const body = pages ? {operation:'recognize',pages:{}} : {questions:[]};
   if (pages) {
+    if(['shared','sheet'].includes(pages.phase))body.operation=pages.phase;
     for (const [group,name] of Object.entries(names)) {
+      if(body.operation==='shared'&&group==='sheet'||body.operation==='sheet'&&group!=='sheet')continue;
       const target = body.pages[group] = [];
       if (!pages[group]?.length || pages[group].length>12) throw cancel();
       pages[group].forEach((src,i)=>capture(src,target,i,name+' · 第 '+(i+1)+' 页'));
@@ -40,7 +42,7 @@ export async function reviewBody(questions, pages, signal, label = '') {
     <div class="gr-surface"><canvas></canvas><span hidden></span></div>
     <div><button type="button" data-trim disabled>裁去页眉页脚（上 24%、下 20%）</button><button data-crop>裁剪保留选区</button><button data-mask>实心遮盖</button><button data-reset>还原本页</button>
     <button data-keep>完成本页处理</button></div></section>
-    <section data-check hidden><h3>实际待发送内容</h3><p>点图可按原始像素检查，遮盖时请留足边缘。发现遗漏请取消并重新处理。</p><div data-output></div>
+    <section data-check hidden><button type="button" hidden data-recrop>撤销统一裁剪，逐页处理本份</button><h3>实际待发送内容</h3><p>点图可按原始像素检查，遮盖时请留足边缘。发现遗漏请取消并重新处理。</p><div data-output></div>
     <label><input type="checkbox" autocomplete="off"> 我已逐项核对，本次题文和每张处理图都不含个人或敏感信息，同意仅发送本次内容</label>
     <button data-send disabled>确认本次发送</button></section>
     <p role="alert"></p><button data-cancel>取消，不发送</button>`;
@@ -187,9 +189,34 @@ export async function reviewBody(questions, pages, signal, label = '') {
     item.target[item.key]=encoded;
     if(++index<images.length)load();else preview();
   };
+  const crop=pages?.phase==='sheet' && pages.crop;
+  async function uniform(){
+    const {top,bottom,left,right}=crop;
+    if(![top,bottom,left,right].every(n=>Number.isInteger(n)&&n>=0) ||
+       top+bottom>=90 || left+right>=90 || !top&&!bottom&&!left&&!right)return stop();
+    for(const item of images){
+      const img=new Image();img.src=item.src;await img.decode();
+      if(done||!dlg.open||signal.aborted)return;
+      const x=Math.round(img.width*left/100),y=Math.round(img.height*top/100);
+      canvas.width=Math.round(img.width*(100-right)/100)-x;
+      canvas.height=Math.round(img.height*(100-bottom)/100)-y;
+      if(canvas.width<2||canvas.height<2)return stop();
+      ctx.drawImage(img,-x,-y);
+      item.target[item.key]=canvas.toDataURL('image/jpeg',0.92);
+    }
+    const undo=find('[data-recrop]');
+    undo.hidden=false;
+    undo.onclick=()=>{
+      undo.hidden=true;output.replaceChildren();find('[data-check]').hidden=true;
+      ack.checked=false;send.disabled=true;find('[data-edit]').hidden=false;
+      index=0;load();
+    };
+    preview();
+  }
   try {
     dlg.showModal();
-    if(images.length)load();else preview();
+    if(crop){find('[data-edit]').hidden=true;uniform().catch(stop);}
+    else if(images.length)load();else preview();
     const payload=await result;
     if(!payload||signal.aborted)throw cancel();
     return payload;

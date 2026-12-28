@@ -45,11 +45,12 @@ export async function openJournal(owner, current) {
     });
     version=data.head?.version??null;
     if(!data.rows)return null;
-    return {pack:data.pack.result,rows:data.rows.map(r=>r.result),active:data.head.active};
+    return {pack:data.pack.result,rows:data.rows.map(r=>r.result),active:data.head.active,meta:data.head.meta};
   };
   // IDB orders transactions on these stores. Compare the last committed
   // version inside the write transaction, including across tabs and clears.
-  async function write(rows,active,pack) {
+  async function write(rows,active,pack,meta) {
+    const checkpoint=meta?structuredClone(meta):null;
     const next=crypto.randomUUID();
     await transaction('readwrite',({head,heads,materials,records})=>{
       if(pack!==undefined){
@@ -62,7 +63,7 @@ export async function openJournal(owner, current) {
         if(!ids?.includes(row.id))throw Error();
         records.put(row,[owner,row.id]);
       }
-      heads.put({version:next,ids,active},owner);
+      heads.put({version:next,ids,active,meta:checkpoint},owner);
     });
     version=next;
   }

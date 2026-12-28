@@ -128,3 +128,14 @@
 .gr-private button:disabled {opacity:.45;cursor:not-allowed}
 .gr-private [data-send] {background:var(--primary);color:white}
 .gr-private label { display:block; font-weight:600; }
+
+.grading .gr-metrics { margin:12px 0; gap:12px; }
+.grading .gr-metrics > div { border:1px solid var(--line); border-radius:12px; padding:14px; background:var(--card-2); font-size:13px; }
+.grading .gr-metrics strong { display:block; margin-top:6px; font-size:19px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.grading [data-common] section, .grading [data-focus], .grading [data-trim-all] { padding:12px; margin:12px 0; border:1px solid var(--line); border-radius:12px; }
+.grading [data-focus] summary { font-weight:600; cursor:pointer; }
+.grading [data-focus-list] { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); max-height:280px; overflow:auto; gap:8px; margin-top:8px; }
+.grading [data-focus-list] button { height:auto; white-space:normal; text-align:left; overflow-wrap:anywhere; }
+.grading [data-crop-values] input { width:78px; }
+.grading .gr-flagged { outline:3px solid var(--primary); outline-offset:-3px; }
+.gr-private [data-output] img:not(.gr-full) { max-height:28vh; object-fit:contain; }

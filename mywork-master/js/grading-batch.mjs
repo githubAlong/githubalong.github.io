@@ -1,5 +1,6 @@
 ﻿import { validateDraft, validateSuggestions } from './grading-api.mjs';
 import { mountScan } from './grading-scan.js';
+import {align,recordUsage,freshMeta,dashboard,commonEditor,focusList} from './grading-class.mjs';
 import {openJournal} from './grading-journal.mjs';
 import {coversPaper,teacherDecision,expectedNumbers,classWorkbook, examMismatch, finalCells} from './grading-store.mjs';
 
@@ -45,9 +46,12 @@ export function inspectGroups(entries) {
 }
 
 export function mountBatch(root, {account,paperImage, enabled, markUnconfigured, showReview, template, requestGrading}) {
+  const practice=new URLSearchParams(location.search).get('gradingPractice')==='1';
+  let meta=freshMeta();
   root.innerHTML = `
-    <div class="gr-stage"><h3>班级批量阅卷</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
-    <p class="gr-batch-warning">仅限合成试卷。锁定后，材料与成绩保存在此浏览器，每个账号限一批。请等显示已保存再离开。清理站点数据、无痕窗口关闭或浏览器回收空间会丢失进度，请及时导出。共用设备请在导出后清空本批。</p>
+    <div class="gr-stage"><h3>班级批量阅卷${practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
+    <p class="gr-batch-warning">仅限合成试卷。锁定后，材料与成绩保存在此浏览器，每个账号在当前模式保留一批。请等显示已保存再离开。清理站点数据、无痕窗口关闭或浏览器回收空间会丢失进度，请及时导出。共用设备请在导出后清空本批。</p>
+    ${practice?'':'<a target="_blank" rel="noopener" href="?gradingPractice=1#/grading">打开独立练习批次（不覆盖当前进度）</a>'}
     <p data-saved role="status">请先检查教师授权，载入同一账号的本机进度。</p>
     <fieldset data-import>
       <label>全班共用应评题号（按原卷填写，例如 1-10,11a,11b）<input data-outline autocomplete="off" maxlength="1250"></label>
@@ -66,6 +70,30 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       <button type="button" class="btn" data-undo hidden>取消修改，恢复上次分组</button>
     </fieldset>
     <div data-queue hidden>
+      <div class="gr-grid gr-metrics">
+        <div>实际 Token · 输入 / 输出<strong data-tokens></strong></div>
+        <div>累计费用估算 · USD<strong data-cost></strong></div>
+        <div>剩余模型等待<strong data-eta></strong></div>
+      </div>
+      <p class="gr-limits" data-note></p>
+      <div class="gr-actions"><button class="btn primary" data-shared>识别共用试卷和参考答案</button><span data-shared-state></span>
+      <button class="btn" data-change>修改共用标准</button></div>
+      <fieldset data-common></fieldset>
+      <fieldset data-trim-all>
+        <label><input type="checkbox" data-use-crop> 统一裁剪全班答题卡（按各页百分比）</label>
+        <div class="gr-actions" data-crop-values hidden>
+          <label>上 % <input type="number" data-side="top" min="0" max="89" value="24"></label>
+          <label>下 % <input type="number" data-side="bottom" min="0" max="89" value="20"></label>
+          <label>左 % <input type="number" data-side="left" min="0" max="89" value="0"></label>
+          <label>右 % <input type="number" data-side="right" min="0" max="89" value="0"></label>
+        </div>
+        <small data-crop-info></small>
+      </fieldset>
+      <details data-focus><summary>重点复核 · <span data-focus-count></span></summary>
+        <p>识别疑点来自模糊提示、缺漏与题号不符。错题与部分得分按 AI 建议筛选，仍须复核所有题目。</p>
+        <select aria-label="重点复核类别" data-category><option>全部</option><option>识别疑点</option><option>错题</option><option>部分得分</option></select>
+        <div data-focus-list></div>
+      </details>
       <div class="gr-actions"><button class="btn primary" data-run>逐生识别</button>
       <button class="btn" data-pause>本份完成后暂停</button>
       <button class="btn" data-retry-failed>重试识别失败项</button>
@@ -114,6 +142,31 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       : '本机保存或读取失败。已暂停新请求，请勿刷新，先导出确认成绩，再检查浏览器存储空间。';
     refresh();
   }
+  const common=get('[data-common]'),cropBox=get('[data-use-crop]'),sides=[...root.querySelectorAll('[data-side]')];
+  function validCrop(){
+    const v=meta.crop;
+    return !v || [v.top,v.bottom,v.left,v.right].every(x=>Number.isInteger(x)&&x>=0)&&
+      v.top+v.bottom<90&&v.left+v.right<90&&v.top+v.bottom+v.left+v.right>0;
+  }
+  function cropChanged(){
+    meta.crop=cropBox.checked?Object.fromEntries(sides.map(x=>[x.dataset.side,x.valueAsNumber])):null;
+    refresh();save();
+  }
+  cropBox.onchange=cropChanged;
+  for(const side of sides)side.oninput=cropChanged;
+  function renderCommon(){
+    cropBox.checked=!!meta.crop;
+    if(meta.crop)for(const side of sides)side.value=meta.crop[side.dataset.side]??'';
+    commonEditor(common,meta,expectedNumbers(outline.value),()=>{refresh();save();});
+  }
+  function jump(s,i){
+    select(s);
+    const row=s.editor?.querySelectorAll(s.suggestions?'.gr-results > section':'[data-rows] > *')[i];
+    if(!row)return;
+    work.querySelector('.gr-flagged')?.classList.remove('gr-flagged');
+    row.classList.add('gr-flagged');row.scrollIntoView({block:'center'});
+  }
+  get('[data-category]').onchange=refresh;
   function capture(s) {
     const {id,draft,questions,suggestions,progress,error,inflight}=s;
     const decision=finalCells(s)?{total:s.total,answers:s.answers}:null;
@@ -130,15 +183,17 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     pendingWrites++;
     saved.textContent='保存中，请暂勿离开…';
     try{
-      const rows=s?[capture(s)]:students.map(capture);
-      await journal.write(rows,active?.id||s?.id,replace?packBatch():undefined);
+      const rows=s?[capture(s)]:replace?students.map(capture):[];
+      await journal.write(rows,active?.id||s?.id,replace?packBatch():undefined,meta);
       savedBatch=true;
       if(!broken && pendingWrites===1)saved.textContent='已保存到本机 · '+students.filter(finalCells).length+' 人已确认';
       return !broken;
     }catch(error){problem(error);return false;}
     finally{pendingWrites--;}
   }
-  function restore({pack,rows,active:last}){
+  function restore({pack,rows,active:last,meta:prior}){
+    meta=prior||{...freshMeta(),legacy:true};
+    if(meta.pending){meta.meter.missing++;meta.pending=null;}
     const expected=expectedNumbers(pack.outline);
     const {groups,ready}=inspectGroups(pack.entries);
     const files=[...pack.paper,...pack.key,...pack.entries.map(e=>e.file)];
@@ -197,7 +252,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     loading=true;owner=account();
     saved.textContent='正在检查本机进度…';
     try{
-      journal=await openJournal(owner,sameAccount);
+      journal=await openJournal(practice?'practice:'+owner:owner,sameAccount);
       const data=await journal.load();
       if(closed || !sameAccount()){journal.close();return;}
       if(data)restore(data);
@@ -361,6 +416,23 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     if(snapshot && !broken)saved.textContent='修改分组中 · 重新锁定前仅保留上次锁定的进度。';
     queue.inert=!!owner&&!sameAccount();
     work.inert=queue.inert;
+    const canRead=meta.locked && validCrop();
+    if(!queue.hidden){
+      dashboard(root,meta,students);
+      const count=focusList(get('[data-focus-list]'),students,jump,busy,get('[data-category]').value);
+      get('[data-focus-count]').textContent=count+' 项';
+      get('[data-shared]').hidden=!!meta.common;
+      get('[data-shared]').disabled=unavailable||busy||!enabled();
+      get('[data-shared-state]').textContent=meta.locked?'共用材料已确认 · '+meta.common.rows.length+' 题':
+        meta.common?'请核对共用内容':meta.uncertain?'共用识别已中断，重新请求可能计费':'仅识别一次，核对后再处理个人答题卡';
+      common.hidden=!meta.common||meta.locked;common.disabled=unavailable||busy;
+      get('[data-change]').hidden=!meta.locked;
+      get('[data-change]').disabled=busy||unavailable;
+      get('[data-trim-all]').disabled=unavailable||busy;
+      get('[data-crop-values]').hidden=!meta.crop;
+      get('[data-crop-info]').textContent=!validCrop()?'请输入非负整数，每个方向合计小于 90%，至少裁去一边。':
+        meta.crop?'仅应用于之后的识别，逐页预览后发送。原图不变。':'关闭时逐页手动裁剪或遮盖。';
+    }
     const confirmed = students.filter(finalCells);
     const mismatch = examMismatch(confirmed);
     get('[data-mismatch]').textContent = mismatch;
@@ -372,17 +444,17 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     const failed = students.filter(s=>s.error).length;
     const retryCount = students.filter(safeRetry).length;
     const remaining = students.filter(s=>!s.draft && !s.error && s.state !== '识别中').length;
-    get('[data-retry-failed]').disabled = unavailable || busy || !enabled() || !retryCount;
+    get('[data-retry-failed]').disabled = unavailable || busy || !enabled() || !canRead || !retryCount;
     get('[data-retry-failed]').textContent = '重试识别失败项（' + retryCount + '）';
     get('[data-unlock]').disabled = unavailable || busy;
     get('[data-run]').textContent = '逐生识别（待处理 ' + remaining + '）';
     get('[data-progress]').textContent = '已识别 ' + students.filter(s=>s.draft).length + '/' + students.length +
       ' · 失败 ' + failed + ' · 教师已确认 ' + confirmed.length + ' 人';
-    get('[data-run]').disabled = unavailable || busy || !enabled() || !students.some(s=>!s.draft && !s.error);
+    get('[data-run]').disabled = unavailable || busy || !enabled() || !canRead || !students.some(s=>!s.draft && !s.error);
     get('[data-pause]').disabled = !busy || pause;
     get('[data-clear-batch]').disabled = unavailable || busy;
     const retry=work.querySelector('[data-retry]');
-    if(retry)retry.disabled=busy || !enabled() || unavailable;
+    if(retry)retry.disabled=busy || !enabled() || unavailable || !canRead;
     const score=work.querySelector('[data-score]');
     if(score){
       score.disabled=busy || !enabled() || unavailable || !!active?.suggestions ||
@@ -421,7 +493,8 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     get('[data-undo]').hidden = true;
     hideImage();
     queue.hidden = false;
-    notice.textContent = '逐生识别会为每人重复发送共用材料和该生答题卡，可能逐次计费。核对后再分别生成建议。';
+    renderCommon();
+    notice.textContent = '识别时仅发送当前学生答题卡。评分时逐生发送已核对的题文及作答，每次单独确认。';
     refresh();
   }
   get('[data-undo]').onclick = () => {
@@ -456,7 +529,8 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     // Never transfer an old review by name alone. Match the exact ordered File objects.
     const keep = new Map();
     const unchanged = (a,b) => a.length === b.length && a.every((file,i)=>file === b[i]);
-    if (snapshot && snapshot.outline===outline.value && unchanged(snapshot.paper,shared.paper) && unchanged(snapshot.key,shared.key)) {
+    const samePaper=snapshot && snapshot.outline===outline.value && unchanged(snapshot.paper,shared.paper) && unchanged(snapshot.key,shared.key);
+    if (samePaper) {
       for (const s of students) {
         const next = groups.get(s.id);
         if (next?.length === s.files.length && s.files.every((file,i)=>next[i].file === file)) keep.set(s.id,s);
@@ -465,6 +539,9 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     const removed = students.filter(s=>(s.draft||s.error) && !keep.has(s.id));
     if (removed.length && !confirm('重新锁定会清除以下编号的识别、复核和成绩：' +
         removed.map(s=>s.id).join('、') + '。确定继续吗？')) return;
+    if(!samePaper){
+      meta.common=null;meta.locked=false;meta.uncertain=false;
+    }
     shared.paper=shared.paper.map(local);
     shared.key=shared.key.map(local);
     for(const e of entries)e.file=local(e.file);
@@ -482,15 +559,50 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     await save(null,true);
     busy=false;refresh();
   };
+  get('[data-change]').onclick=e=>{
+    if(!e.isTrusted||busy||broken||!meta.locked)return;
+    if(students.some(s=>s.draft)){
+      if(!confirm('修改共用标准须重新核对全部识别与评分，将清除本批逐生结果。请先导出成绩。确定继续？'))return;
+      work.replaceChildren();active=null;
+      students=students.map(({id,expected,files})=>{
+        const s={id,expected,files,state:'待识别'};
+        s.open=button('',()=>select(s));return s;
+      });
+      get('[data-roster]').replaceChildren(...students.map(s=>s.open));
+    }
+    meta.locked=false;renderCommon();refresh();save(null,true);
+  };
+  get('[data-shared]').onclick=async e=>{
+    if(!e.isTrusted||closed||broken||busy||meta.common||!enabled()||!sameAccount())return;
+    if(meta.uncertain&&!confirm('上次共用材料识别结果未知，重试可能再次计费。继续吗？'))return;
+    busy=true;pause=false;refresh();
+    const previous=meta.uncertain;
+    try{
+      const pages={phase:'shared',paper:await encode(shared.paper),key:await encode(shared.key)};
+      meta.uncertain=true;meta.pending='shared';
+      if(!await save()||closed)return;
+      if(pause){meta.pending=null;meta.uncertain=previous;return;}
+      meta.common=await ask(null,pages,'全班共用材料');
+      meta.uncertain=false;renderCommon();notice.textContent='核对共用标准后再开始逐生识别。';
+    }catch(error){
+      if(error.name==='AbortError'&&!controllerAborted)meta.uncertain=previous;
+      notice.textContent=meta.uncertain?'未获得有效共用内容。请检查服务，核实用量后再试。':'本次未发送。';
+    }finally{if(!closed)await save();busy=false;refresh();}
+  };
   let controllerAborted=false;
   async function ask(questions,pages,label) {
     controllerAborted=false;
+    const phase=pages?.phase||'score';
+    let counted=false;
     controller = new AbortController();
     try {
       const response = await requestGrading(questions,controller.signal,pages,label);
+      const data=await response.json().catch(()=>null);
+      if(response.ok || data?.usage || response.status>=500 || response.status===429)recordUsage(meta,phase,data?.usage,response.ok);
+      counted=true;
       if (!response.ok) {
         if (response.status === 404 || (response.status === 503 &&
-            (await response.json().catch(()=>null))?.code === 'GRADING_NOT_CONFIGURED')) {
+            data?.code === 'GRADING_NOT_CONFIGURED')) {
           pause = true;
           markUnconfigured();
           notice.textContent = 'AI 阅卷未配置，已停止批量请求。请先保留已有成绩。';
@@ -507,10 +619,13 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         rejection.retrySafe=[400,401,403,404,413].includes(response.status);
         throw rejection;
       }
-      const data = await response.json();
+
       if (closed || controller.signal.aborted || !sameAccount()) throw Error();
       return pages ? validateDraft(data) : validateSuggestions(questions,data);
-    } finally { controllerAborted=controller.signal.aborted; controller=null; }
+    } catch(error){
+      if(!counted&&(error.name!=='AbortError'||controller.signal.aborted))meta.meter.missing++;
+      throw error;
+    } finally { meta.pending=null;controllerAborted=controller.signal.aborted; controller=null; }
   }
   async function encode(files) {
     const images = [];
@@ -525,8 +640,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     if (!sameAccount() || broken || closed || busy || !enabled() || !list.length) return;
     busy = true; pause = false; notice.textContent = ''; refresh();
     try {
-      const paper = await encode(shared.paper), key = await encode(shared.key);
-      if (JSON.stringify({paper,key}).length>=48*MB) throw Error();
+      if(!meta.locked || !meta.common || !validCrop())return;
       let failures = 0;
       for (const s of list) {
         if (closed || pause || broken || !sameAccount()) break;
@@ -535,16 +649,16 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         s.retrySafe=false;
         s.error = ''; s.state = '识别中'; refresh();
         try {
-          const pages = {paper,key,sheet:await encode(s.files)};
+          const pages = {phase:'sheet',crop:meta.crop,sheet:await encode(s.files)};
           if (JSON.stringify({operation:'recognize',pages}).length>48*MB || closed) throw Error();
           if(pause){s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';break;}
-          s.inflight='识别';
+          s.inflight='识别';meta.pending='sheet';
           if(!await save(s) || closed || !sameAccount())break;
           if(pause){
-            s.inflight=priorFlight;s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';
+            meta.pending=null;s.inflight=priorFlight;s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';
             await save(s);break;
           }
-          s.draft = await ask(null,pages,s.id);
+          s.draft = align(meta.common,await ask(null,pages,s.id));
           s.inflight=null;
           failures = 0;
           s.state = '待核对';
@@ -615,7 +729,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       if((s.error||s.inflight) && !confirm('仅重试 '+s.id+' 的评分，上次请求可能已计费。继续吗？'))return;
       s.draft.rows=questions.map((q,i)=>({...q,issue:s.draft.rows[i]?.issue||''}));
       const priorError=s.error, priorFlight=s.inflight;
-      s.error='';s.inflight='评分';
+      s.error='';s.inflight='评分';meta.pending='score';
       busy = pause = true; s.state = '评分中'; refresh();
       try {
         if(!await save(s)||closed||!sameAccount())return;
@@ -685,6 +799,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       catch(error){problem(error);return;}
       finally{busy=false;refresh();}
     }
+    meta=freshMeta();cropBox.checked=false;common.replaceChildren();
     outline.value=''; entries = []; students = []; shared.paper = []; shared.key = []; active = null;
     snapshot = null;
     get('[data-undo]').hidden = true;
