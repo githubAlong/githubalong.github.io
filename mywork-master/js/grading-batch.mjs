@@ -54,6 +54,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     ${practice?'':'<a target="_blank" rel="noopener" href="?gradingPractice=1#/grading">打开独立练习批次（不覆盖当前进度）</a>'}
     <p data-saved role="status">请先检查教师授权，载入同一账号的本机进度。</p>
     <fieldset data-import>
+      ${practice?'<button type="button" data-demo>载入合成 PDF 示例</button> 两份双页答题卡，含错题和部分得分。载入不调用模型，确认发送后会产生费用。':''}
       <label>全班共用应评题号（按原卷填写，例如 1-10,11a,11b）<input data-outline autocomplete="off" maxlength="1250"></label>
       <p data-outline-info></p>
       <div class="gr-grid">
@@ -370,6 +371,30 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     check();
   }
   const valid = f => ['image/jpeg','image/png'].includes(f.type) && f.size > 0 && f.size <= 5*MB;
+  if(practice)get('[data-demo]').onclick=async()=>{
+    if(closed || imports.disabled || busy || !sameAccount())return;
+    if(snapshot || outline.value || entries.length || shared.paper.length || shared.key.length){
+      notice.textContent='仅可在空白练习批次载入示例，已保留现有内容。';return;
+    }
+    busy=true;refresh();notice.textContent='正在载入合成示例…';
+    try{
+      const {expandFiles}=await import('./grading-pdf.mjs');
+      const files=await Promise.all(['paper','key','S01_p1','S02_p1'].map(async id=>{
+        const name=id+'.pdf';
+        const response=await fetch(new URL('../grading-samples/'+name,import.meta.url),{credentials:'omit',redirect:'error'});
+        if(!response.ok)throw Error();
+        return new File([await response.blob()],name,{type:'application/pdf'});
+      }));
+      const expand=(items,limit)=>expandFiles(items,limit,msg=>{notice.textContent=msg;},48*MB);
+      const paper=await expand(files.slice(0,1),1),key=await expand(files.slice(1,2),1);
+      const sheets=await expand(files.slice(2),4);
+      if(closed || !sameAccount())return;
+      if(paper.length!==1 || key.length!==1 || sheets.length!==4 || ![...paper,...key,...sheets].every(valid))throw Error();
+      shared.paper=paper;shared.key=key;entries=sheets.map(suggestGroup);outline.value='1-2';
+      mapFiles();notice.textContent='示例已载入，请逐页确认归属。';
+    }catch{notice.textContent='示例载入失败，请检查网络或手动选择 PDF。';}
+    finally{busy=false;if(!closed){refresh();check();}}
+  };
   for (const input of root.querySelectorAll('[data-files]')) input.onchange = async () => {
     let files = [...input.files];
     const key = input.dataset.files;
