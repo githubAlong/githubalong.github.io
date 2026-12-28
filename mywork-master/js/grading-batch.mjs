@@ -670,6 +670,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
           notice.textContent = '服务未配置、无权限或暂不可用，已暂停。请检查服务后重试。';
         }
         const rejection=Error();
+        rejection.metered=Number.isSafeInteger(data?.usage?.input)&&Number.isSafeInteger(data?.usage?.output);
         rejection.retrySafe=[400,401,403,404,413].includes(response.status);
         throw rejection;
       }
@@ -778,7 +779,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       if((s.error||s.inflight) && !confirm('仅重试 '+s.id+' 的评分，上次请求可能已计费。继续吗？'))return;
       s.draft.rows=questions.map((q,i)=>({...q,issue:s.draft.rows[i]?.issue||''}));
       const priorError=s.error, priorFlight=s.inflight;
-      s.error='';
+      s.error='';message.textContent='正在核对并请求建议，请勿重复发送。';
       busy = pause = true; s.state = '评分中'; refresh();
       try {
         if(!await save(s)||closed||!sameAccount())return;
@@ -787,12 +788,13 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         s.state = '待逐题复核';
         s.questions=questions;s.suggestions=suggestions;
         paintScores();
-        if(large)review.scrollIntoView({block:'start'});
+        if(large)review.scrollIntoView({block:'center'});
       } catch (error) {
         if(closed)return;
         if(error?.name==='AbortError' && !controllerAborted){s.inflight=priorFlight;s.error=priorError;s.state='待核对';message.textContent='已取消发送';return;}
         if(error?.retrySafe===true && !priorFlight)s.inflight=null;
-        s.error=s.inflight?unknown('评分'):'评分失败';
+        if(error?.metered)s.inflight=null;
+        s.error=error?.metered?'评分无有效结果，本次用量已统计':s.inflight?unknown('评分'):'评分失败';
         message.textContent=s.error+'。请核实后再单独重试，可能重复计费。';
       } finally { if(!closed)await save(s);busy = false; refresh(); }
     }
@@ -804,7 +806,12 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       showReview(s.questions,s.suggestions,review,message,(total,answers,stillReviewed,progress)=>{
         teacherDecision(s,total,answers,stillReviewed);
         s.progress=answers||progress;
-        if(total!=null)s.editing=false;
+        if(total!=null){
+          s.editing=false;
+          requestAnimationFrame(()=>{
+            if(active===s && !closed && finalCells(s))work.querySelector('[data-next-answer]')?.scrollIntoView({block:'nearest'});
+          });
+        }
         s.state='待逐题复核';refresh();save(s);
       },s.progress?{progress:s.progress,total:s.total}:null);
     }
@@ -847,6 +854,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         select(t);
         work.querySelector('[data-confirm]')?.scrollIntoView({block:'center'});
       });
+      next.dataset.nextAnswer='';
       work.append(next);
     }
     refresh();
