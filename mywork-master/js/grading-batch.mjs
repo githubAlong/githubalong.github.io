@@ -46,15 +46,16 @@ export function inspectGroups(entries) {
 }
 
 export function mountBatch(root, {account,paperImage, enabled, markUnconfigured, showReview, template, requestGrading}) {
-  const practice=new URLSearchParams(location.search).get('gradingPractice')==='1';
+  const mode=new URLSearchParams(location.search).get('gradingPractice');
+  const large=mode==='60', practice=large||mode==='1';
   let meta=freshMeta();
   root.innerHTML = `
-    <div class="gr-stage"><h3>班级批量阅卷${practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
+    <div class="gr-stage"><h3>班级批量阅卷${large?' · 60 人合成练习':practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
     <p class="gr-batch-warning">仅限合成试卷。锁定后，材料与成绩保存在此浏览器，每个账号在当前模式保留一批。请等显示已保存再离开。清理站点数据、无痕窗口关闭或浏览器回收空间会丢失进度，请及时导出。共用设备请在导出后清空本批。</p>
     ${practice?'':'<a target="_blank" rel="noopener" href="?gradingPractice=1#/grading">打开独立练习批次（不覆盖当前进度）</a>'}
     <p data-saved role="status">请先检查教师授权，载入同一账号的本机进度。</p>
     <fieldset data-import>
-      ${practice?'<button type="button" data-demo>载入合成 PDF 示例</button> 两份双页答题卡，含错题和部分得分。载入不调用模型，确认发送后会产生费用。':''}
+      ${large?'<button type="button" data-demo>生成 60 份双页合成 PDF</button> 仅供练习。载入免费，全部识别和评分需逐次确认，预计 121 次付费请求。':practice?'<button type="button" data-demo>载入合成 PDF 示例</button> 两份双页答题卡，含错题和部分得分。载入不调用模型，确认发送后会产生费用。':''}
       <label>全班共用应评题号（按原卷填写，例如 1-10,11a,11b）<input data-outline autocomplete="off" maxlength="1250"></label>
       <p data-outline-info></p>
       <div class="gr-grid">
@@ -76,7 +77,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         <div>累计费用估算 · USD<strong data-cost></strong></div>
         <div>剩余模型等待<strong data-eta></strong></div>
       </div>
-      <p class="gr-limits" data-note></p>
+      <p class="gr-limits" data-note></p><p data-duration></p>
       <div class="gr-actions"><button class="btn primary" data-shared>识别共用试卷和参考答案</button><span data-shared-state></span>
       <button class="btn" data-change>修改共用标准</button></div>
       <fieldset data-common></fieldset>
@@ -125,7 +126,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     const url=URL.createObjectURL(classWorkbook(students,partial));
     const a=document.createElement('a');
     a.href=url;
-    a.download=partial ? '部分已确认成绩-' + confirmed.length + '人-共' + students.length + '人.xlsx' : '全班最终成绩.xlsx';
+    a.download=large&&!partial?'合成练习-T01-T60.xlsx':partial ? '部分已确认成绩-' + confirmed.length + '人-共' + students.length + '人.xlsx' : '全班最终成绩.xlsx';
     a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
@@ -253,7 +254,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     loading=true;owner=account();
     saved.textContent='正在检查本机进度…';
     try{
-      journal=await openJournal(practice?'practice:'+owner:owner,sameAccount);
+      journal=await openJournal(large?'practice60:'+owner:practice?'practice:'+owner:owner,sameAccount);
       const data=await journal.load();
       if(closed || !sameAccount()){journal.close();return;}
       if(data)restore(data);
@@ -379,7 +380,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     busy=true;refresh();notice.textContent='正在载入合成示例…';
     try{
       const {expandFiles}=await import('./grading-pdf.mjs');
-      const files=await Promise.all(['paper','key','S01_p1','S02_p1'].map(async id=>{
+      const files=await Promise.all((large?['paper','key']:['paper','key','S01_p1','S02_p1']).map(async id=>{
         const name=id+'.pdf';
         const response=await fetch(new URL('../grading-samples/'+name,import.meta.url),{credentials:'omit',redirect:'error'});
         if(!response.ok)throw Error();
@@ -387,10 +388,23 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       }));
       const expand=(items,limit)=>expandFiles(items,limit,msg=>{notice.textContent=msg;},48*MB);
       const paper=await expand(files.slice(0,1),1),key=await expand(files.slice(1,2),1);
-      const sheets=await expand(files.slice(2),4);
+      const pdfs=large?(await import('./grading-fixtures.mjs')).classPdfs():files.slice(2);
+      const sheets=await expand(pdfs,large?120:4);
       if(closed || !sameAccount())return;
-      if(paper.length!==1 || key.length!==1 || sheets.length!==4 || ![...paper,...key,...sheets].every(valid))throw Error();
+      if(paper.length!==1 || key.length!==1 || sheets.length!==(large?120:4) || ![...paper,...key,...sheets].every(valid))throw Error();
       shared.paper=paper;shared.key=key;entries=sheets.map(suggestGroup);outline.value='1-2';
+      if(large){
+        const original=entries.slice();
+        const verify=button('核对并确认内置样例 T01 至 T60 每人两页',()=>{
+          if(busy||imports.disabled||entries.length!==120||!entries.every((e,i)=>e===original[i]&&e.id==='T'+String(1+Math.floor(i/2)).padStart(2,'0')&&e.page===1+i%2)){
+            notice.textContent='样例分组已更改，请逐页确认。';return;
+          }
+          for(const e of entries)e.own.checked=e.checked=true;
+          check();verify.remove();notice.textContent='已核对内置合成样例。';
+          get('[data-lock]').scrollIntoView({block:'center'});
+        });
+        verify.dataset.verifyDemo='';get('[data-demo]').after(verify);
+      }
       mapFiles();notice.textContent='示例已载入，请逐页确认归属。';
     }catch{notice.textContent='示例载入失败，请检查网络或手动选择 PDF。';}
     finally{busy=false;if(!closed){refresh();check();}}
@@ -444,6 +458,11 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     const canRead=meta.locked && validCrop();
     if(!queue.hidden){
       dashboard(root,meta,students);
+      const timing=meta.meter;
+      get('[data-duration]').textContent=['共用识别','答题卡识别','评分'].map((label,i)=>{
+        const t=timing[['shared','sheet','score'][i]];
+        return label+' '+t.n+' 次 / '+(t.ms/1000).toFixed(2)+' 秒';
+      }).join(' · ')+'（有耗时回传的成功请求）';
       const count=focusList(get('[data-focus-list]'),students,jump,busy,get('[data-category]').value);
       get('[data-focus-count]').textContent=count+' 项';
       get('[data-shared]').hidden=!!meta.common;
@@ -581,6 +600,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     }
     busy=true;pause=true;
     finishEditing();
+    if(large)queue.scrollIntoView({block:'start'});
     await save(null,true);
     busy=false;refresh();
   };
@@ -767,6 +787,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         s.state = '待逐题复核';
         s.questions=questions;s.suggestions=suggestions;
         paintScores();
+        if(large)review.scrollIntoView({block:'start'});
       } catch (error) {
         if(closed)return;
         if(error?.name==='AbortError' && !controllerAborted){s.inflight=priorFlight;s.error=priorError;s.state='待核对';message.textContent='已取消发送';return;}
@@ -817,6 +838,17 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       work.append(safeRetry(s)?'识别失败，请检查图片、8 MB 请求限制及服务状态。':
         '上次请求可能已计费，不会批量重发。请核实后再单独重试。',retry);
     }
+    if(s.draft){
+      const next=button('下一份待核对答卷',()=>{
+        if(busy||closed||!sameAccount())return;
+        const i=students.indexOf(s);
+        const t=[...students.slice(i+1),...students.slice(0,i)].find(x=>x.draft&&!finalCells(x));
+        if(!t){notice.textContent='没有其他待核对答卷。';return;}
+        select(t);
+        work.querySelector('[data-confirm]')?.scrollIntoView({block:'center'});
+      });
+      work.append(next);
+    }
     refresh();
   }
   get('[data-clear-batch]').onclick = async () => {
@@ -829,7 +861,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       finally{busy=false;refresh();}
     }
     meta=freshMeta();cropBox.checked=false;common.replaceChildren();
-    outline.value=''; entries = []; students = []; shared.paper = []; shared.key = []; active = null;
+    get('[data-verify-demo]')?.remove();outline.value=''; entries = []; students = []; shared.paper = []; shared.key = []; active = null;
     snapshot = null;
     get('[data-undo]').hidden = true;
     work.replaceChildren(); get('[data-roster]').replaceChildren();
