@@ -604,9 +604,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     const previous=meta.uncertain;
     try{
       const pages={phase:'shared',paper:await encode(shared.paper),key:await encode(shared.key)};
-      meta.uncertain=true;meta.pending='shared';
-      if(!await save()||closed)return;
-      if(pause){meta.pending=null;meta.uncertain=previous;return;}
+      if(pause || closed)return;
       meta.common=await ask(null,pages,'全班共用材料');
       meta.uncertain=false;renderCommon();notice.textContent='核对共用标准后再开始逐生识别。';
     }catch(error){
@@ -615,13 +613,24 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     }finally{if(!closed)await save();busy=false;refresh();}
   };
   let controllerAborted=false;
-  async function ask(questions,pages,label) {
+  async function ask(questions,pages,label,student) {
     controllerAborted=false;
     const phase=pages?.phase||'score';
-    let counted=false;
+    let counted=false, started=false;
     controller = new AbortController();
     try {
-      const response = await requestGrading(questions,controller.signal,pages,label);
+      // Only a confirmed request can become an uncertain charge on reload.
+      const beforeSend=async()=>{
+        if(closed || broken || !sameAccount() || (pages && pause))throw new DOMException('Cancelled','AbortError');
+        meta.pending=phase;
+        if(student)student.inflight=pages?'识别':'评分';
+        else meta.uncertain=true;
+        if(!await save(student) || closed || !sameAccount() || (pages && pause))throw new DOMException('Cancelled','AbortError');
+        started=true;
+      };
+      // A cached older transport cannot signal the send boundary.
+      if(!requestGrading.hasSendCheckpoint)await beforeSend();
+      const response = await requestGrading(questions,controller.signal,pages,label,beforeSend);
       const data=await response.json().catch(()=>null);
       if(response.ok || data?.usage || response.status>=500 || response.status===429)recordUsage(meta,phase,data?.usage,response.ok);
       counted=true;
@@ -648,6 +657,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       if (closed || controller.signal.aborted || !sameAccount()) throw Error();
       return pages ? validateDraft(data) : validateSuggestions(questions,data);
     } catch(error){
+      if(!started)throw new DOMException('Not sent','AbortError');
       if(!counted&&(error.name!=='AbortError'||controller.signal.aborted))meta.meter.missing++;
       throw error;
     } finally { meta.pending=null;controllerAborted=controller.signal.aborted; controller=null; }
@@ -677,13 +687,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
           const pages = {phase:'sheet',crop:meta.crop,sheet:await encode(s.files)};
           if (JSON.stringify({operation:'recognize',pages}).length>48*MB || closed) throw Error();
           if(pause){s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';break;}
-          s.inflight='识别';meta.pending='sheet';
-          if(!await save(s) || closed || !sameAccount())break;
-          if(pause){
-            meta.pending=null;s.inflight=priorFlight;s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';
-            await save(s);break;
-          }
-          s.draft = align(meta.common,await ask(null,pages,s.id));
+          s.draft = align(meta.common,await ask(null,pages,s.id,s));
           s.inflight=null;
           failures = 0;
           s.state = '待核对';
@@ -754,11 +758,11 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       if((s.error||s.inflight) && !confirm('仅重试 '+s.id+' 的评分，上次请求可能已计费。继续吗？'))return;
       s.draft.rows=questions.map((q,i)=>({...q,issue:s.draft.rows[i]?.issue||''}));
       const priorError=s.error, priorFlight=s.inflight;
-      s.error='';s.inflight='评分';meta.pending='score';
+      s.error='';
       busy = pause = true; s.state = '评分中'; refresh();
       try {
         if(!await save(s)||closed||!sameAccount())return;
-        const suggestions = await ask(questions,null,s.id);
+        const suggestions = await ask(questions,null,s.id,s);
         s.inflight=null;
         s.state = '待逐题复核';
         s.questions=questions;s.suggestions=suggestions;

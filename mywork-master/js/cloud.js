@@ -544,7 +544,8 @@ export async function checkGradingAccess(signal) {
   return (await response.json())?.enabled === true ? 200 : 503;
 }
 
-export async function requestGrading(questions, signal, pages, label) {
+requestGrading.hasSendCheckpoint = true;
+export async function requestGrading(questions, signal, pages, label, beforeSend) {
   const c = cfg(), uid = session()?.uid;
   if (c?.url !== 'https://vainbhgvzntusebaqdas.supabase.co' || !uid) throw new Error('阅卷服务不可用');
   const scope = new AbortController();
@@ -567,6 +568,9 @@ export async function requestGrading(questions, signal, pages, label) {
     const token = await freshToken();
     if (!token || session()?.uid !== uid) throw new Error('请重新登录');
     active.throwIfAborted();
+    if (beforeSend) await beforeSend();
+    active.throwIfAborted();
+    if (session()?.uid !== uid) throw new Error('请重新登录');
     return fetch(c.url + '/functions/v1/ai-grading', {
       method:'POST', cache:'no-store', redirect:'error', credentials:'omit', referrerPolicy:'no-referrer',
       signal:AbortSignal.any([signal,AbortSignal.timeout(pages ? 120000 : 45000)]),
