@@ -14,6 +14,10 @@ export async function reviewBody(questions, pages, signal, label = '') {
   const body = pages ? {operation:'recognize',pages:{}} : {questions:[]};
   if (pages) {
     if(['shared','sheet'].includes(pages.phase))body.operation=pages.phase;
+    if(['shared','sheet'].includes(body.operation)&&Array.isArray(pages.expected)&&pages.expected.length&&
+       pages.expected.length<=50&&pages.expected.every(t=>typeof t==='string'&&/^[0-9]{1,4}[a-zA-Z]?$/.test(t))){
+      body.expected=[...pages.expected];
+    }
     for (const [group,name] of Object.entries(names)) {
       if(body.operation==='shared'&&group==='sheet'||body.operation==='sheet'&&group!=='sheet')continue;
       const target = body.pages[group] = [];
@@ -134,6 +138,11 @@ export async function reviewBody(questions, pages, signal, label = '') {
         && snapshots.every(s=>s());
     }
     const snapshots=[];
+    if(body.expected){
+      const line=document.createElement('pre'), text='本次附带题号清单 · '+body.expected.join('、');
+      line.textContent=text;output.append(line);
+      snapshots.push(()=>output.contains(line)&&line.textContent===text);
+    }
     if(body.questions)for(const q of body.questions){
       const line=document.createElement('pre');
       line.textContent=['第 '+q.id+' 题 · 满分 '+q.maxScore,'题目 '+q.question,'参考答案 '+q.reference,'评分标准 '+q.rubric,'作答 '+q.answer].join('\n');
