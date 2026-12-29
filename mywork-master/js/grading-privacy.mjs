@@ -138,6 +138,8 @@ export async function reviewBody(questions, pages, signal, label = '') {
         && snapshots.every(s=>s());
     }
     const snapshots=[];
+    if(body.zones)output.append('已按横线分区。请核对每个区的题号、首行、最右侧及图形是否完整。若切错，请撤销统一裁剪。');
+    else if(pages?.zones&&crop&&find('[data-recrop]').hidden===false)output.append('分区不可靠、超限或题数不符，已保留整页。请检查预览。');
     if(body.expected){
       const line=document.createElement('pre'), text='本次附带题号清单 · '+body.expected.join('、');
       line.textContent=text;output.append(line);
@@ -203,6 +205,8 @@ export async function reviewBody(questions, pages, signal, label = '') {
     const {top,bottom,left,right}=crop;
     if(![top,bottom,left,right].every(n=>Number.isInteger(n)&&n>=0) ||
        top+bottom>=90 || left+right>=90 || !top&&!bottom&&!left&&!right)return stop();
+    const originals=images.slice(),tiles=[];
+    let split=pages.zones===true&&body.expected?.length<=12;
     for(const item of images){
       const img=new Image();img.src=item.src;await img.decode();
       if(done||!dlg.open||signal.aborted)return;
@@ -212,10 +216,24 @@ export async function reviewBody(questions, pages, signal, label = '') {
       if(canvas.width<2||canvas.height<2)return stop();
       ctx.drawImage(img,-x,-y);
       item.target[item.key]=canvas.toDataURL('image/jpeg',0.92);
+      if(split){
+        let parts;try{parts=sheetRegions(canvas,body.expected.length-tiles.length)}catch{parts=null}
+        if(!parts)split=false;
+        else parts.forEach((url,i)=>tiles.push({url,title:item.title+' · 区 '+(i+1)}));
+      }
+    }
+    if(split&&tiles.length===body.expected.length&&tiles.length>images.length&&
+       tiles.reduce((sum,t)=>sum+t.url.length,0)<8300000){
+      body.zones=true;
+      body.pages.sheet=tiles.map(t=>t.url);
+      images.splice(0,images.length,...tiles.map(({title},key)=>({target:body.pages.sheet,key,title})));
     }
     const undo=find('[data-recrop]');
     undo.hidden=false;
     undo.onclick=()=>{
+      delete body.zones;
+      images.splice(0,images.length,...originals);
+      body.pages.sheet=originals[0].target;
       undo.hidden=true;output.replaceChildren();find('[data-check]').hidden=true;
       ack.checked=false;send.disabled=true;find('[data-edit]').hidden=false;
       index=0;load();
@@ -234,4 +252,66 @@ export async function reviewBody(questions, pages, signal, label = '') {
     window.removeEventListener('pagehide',stop);
     dlg.close();dlg.remove();canvas.width=canvas.height=1;
   }
+}
+
+// Work exclusively on the already cropped canvas. Project long horizontal rules
+// at several angles, then deskew without clipping any of the four corners.
+export function sheetRegions(page,limit){
+  const w=page.width,h=page.height;
+  if(w<360||h<180||w*h>6000000||limit<1)return null;
+  const pixels=page.getContext('2d').getImageData(0,0,w,h).data;
+  const samples=96;
+  let slope=0,peak=0,lines=[];
+  for(let t=-30;t<=30;t++){
+    const hist=new Uint16Array(h);
+    for(let j=0;j<samples;j++){
+      const x=Math.floor(w*(.06+.88*j/samples)),dy=Math.round((x-w/2)*t/573);
+      for(let y=Math.max(0,-dy);y<Math.min(h,h-dy);y++){
+        if(pixels[4*((y+dy)*w+x)+1]<228)hist[y]++;
+      }
+    }
+    let score=0;
+    const marks=[];
+    for(let i=0;i<h;i++)if(hist[i]>=samples*.72){
+      score+=hist[i]*hist[i];
+      if(!marks.length||i-marks.at(-1)>Math.max(8,h*.012))marks.push(i);
+    }
+    if(score>peak){peak=score;slope=t/573;lines=marks;}
+  }
+  if(!lines.length||lines.length>limit+1)return null;
+  const angle=-Math.atan(slope),cos=Math.cos(angle),sin=Math.abs(Math.sin(angle));
+  const flat=document.createElement('canvas');
+  flat.width=Math.ceil(w*cos+h*sin);flat.height=Math.ceil(h*cos+w*sin);
+  const ctx=flat.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,flat.width,flat.height);
+  ctx.translate(flat.width/2,flat.height/2);ctx.rotate(angle);ctx.drawImage(page,-w/2,-h/2);
+  const W=flat.width,H=flat.height,data=ctx.getImageData(0,0,W,H).data;
+  const cuts=[0,...lines.map(y=>Math.round(H/2+(y-h/2)/cos)),H];
+  const result=[];
+  for(let j=1;j<cuts.length;j++){
+    const y0=cuts[j-1],y1=cuts[j];
+    let left=W,right=-1,top=H,bottom=-1;
+    for(let y=y0;y<y1;y++)for(let x=0;x<W;x++){
+      if(data[4*(y*W+x)+1]<150){
+        left=Math.min(left,x);right=Math.max(right,x);
+        top=Math.min(top,y);bottom=Math.max(bottom,y);
+      }
+    }
+    if(right<0){
+      if(j===1||j===cuts.length-1)continue;
+      return null;
+    }
+    if(right-left<15||bottom-top<10||result.length>=limit)return null;
+    const pad=Math.ceil(W*.018),tile=document.createElement('canvas');
+    const width=right-left+1+2*pad,height=bottom-top+1+2*pad;
+    const scale=Math.min(1.65,1500/width,900/height);
+    tile.width=Math.ceil(width*scale);tile.height=Math.ceil(height*scale);
+    const pen=tile.getContext('2d');
+    pen.fillStyle='#fff';pen.fillRect(0,0,tile.width,tile.height);
+    pen.scale(scale,scale);pen.drawImage(flat,0,y0,W,y1-y0,pad-left,pad+y0-top,W,y1-y0);
+    result.push(tile.toDataURL('image/jpeg',.95));
+    tile.width=tile.height=1;
+  }
+  flat.width=flat.height=1;
+  return result.length?result:null;
 }

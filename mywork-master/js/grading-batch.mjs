@@ -47,7 +47,7 @@ export function inspectGroups(entries) {
 
 export function mountBatch(root, {account,paperImage, enabled, markUnconfigured, showReview, template, requestGrading}) {
   const mode=new URLSearchParams(location.search).get('gradingPractice');
-  const trial=['audit17','audit18'].includes(mode),detail=trial||mode==='detail',stress=detail||mode==='stress', exam=stress||mode==='exam20', large=mode==='60', practice=exam||large||mode==='1';
+  const trial=['audit17','audit18','audit21','audit22'].includes(mode),detail=trial||mode==='detail',stress=detail||mode==='stress', exam=stress||mode==='exam20', large=mode==='60', practice=exam||large||mode==='1';
   let meta=freshMeta();
   root.innerHTML = `
     <div class="gr-stage"><h3>班级批量阅卷${trial?' · 合成卷对照组 '+mode.slice(5):detail?' · 手写与几何逐题复测':stress?' · 手写与几何合成练习':exam?' · 20 题合成考试':large?' · 60 人合成练习':practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
@@ -88,6 +88,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
           <label>下 % <input type="number" data-side="bottom" min="0" max="89" value="20"></label>
           <label>左 % <input type="number" data-side="left" min="0" max="89" value="0"></label>
           <label>右 % <input type="number" data-side="right" min="0" max="89" value="0"></label>
+          <label><input type="checkbox" data-zones> 按横向分隔线切题（单栏，最多 12 题）</label>
         </div>
         <small data-crop-info></small>
       </fieldset>
@@ -144,7 +145,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       : '本机保存或读取失败。已暂停新请求，请勿刷新，先导出确认成绩，再检查浏览器存储空间。';
     refresh();
   }
-  const common=get('[data-common]'),cropBox=get('[data-use-crop]'),sides=[...root.querySelectorAll('[data-side]')];
+  const common=get('[data-common]'),cropBox=get('[data-use-crop]'),zones=get('[data-zones]'),sides=[...root.querySelectorAll('[data-side]')];
   function validCrop(){
     const v=meta.crop;
     return !v || [v.top,v.bottom,v.left,v.right].every(x=>Number.isInteger(x)&&x>=0)&&
@@ -154,10 +155,11 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     meta.crop=cropBox.checked?Object.fromEntries(sides.map(x=>[x.dataset.side,x.valueAsNumber])):null;
     refresh();save();
   }
+  zones.onchange=()=>{meta.zones=zones.checked;refresh();save();};
   cropBox.onchange=cropChanged;
   for(const side of sides)side.oninput=cropChanged;
   function renderCommon(){
-    cropBox.checked=!!meta.crop;
+    zones.checked=meta.zones===true;cropBox.checked=!!meta.crop;
     if(meta.crop)for(const side of sides)side.value=meta.crop[side.dataset.side]??'';
     commonEditor(common,meta,expectedNumbers(outline.value),()=>{refresh();save();});
   }
@@ -706,7 +708,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
         s.retrySafe=false;
         s.error = ''; s.state = '识别中'; refresh();
         try {
-          const pages = {phase:'sheet',expected:s.expected,crop:meta.crop,sheet:await encode(s.files)};
+          const pages = {phase:'sheet',zones:meta.zones===true,expected:s.expected,crop:meta.crop,sheet:await encode(s.files)};
           if (JSON.stringify({operation:'recognize',pages}).length>48*MB || closed) throw Error();
           if(pause){s.error=priorError;s.retrySafe=priorSafe;s.state='待识别';break;}
           s.draft = align(meta.common,await ask(null,pages,s.id,s));
@@ -869,7 +871,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
       catch(error){problem(error);return;}
       finally{busy=false;refresh();}
     }
-    meta=freshMeta();cropBox.checked=false;common.replaceChildren();
+    meta=freshMeta();zones.checked=false;cropBox.checked=false;common.replaceChildren();
     get('[data-verify-demo]')?.remove();outline.value=''; entries = []; students = []; shared.paper = []; shared.key = []; active = null;
     snapshot = null;
     get('[data-undo]').hidden = true;
