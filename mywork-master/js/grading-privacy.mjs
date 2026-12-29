@@ -138,6 +138,7 @@ export async function reviewBody(questions, pages, signal, label = '') {
         && snapshots.every(s=>s());
     }
     const snapshots=[];
+    if(body.overview)output.append('交叉核对：前 '+body.overview+' 张为裁剪后整页，之后为同一份答卷切图。笔迹提示仅供核验（横向位置百分比）。');
     if(body.zones)output.append('已按横线分区。请核对每个区的题号、首行、最右侧及图形是否完整。若切错，请撤销统一裁剪。');
     else if(pages?.zones&&crop&&find('[data-recrop]').hidden===false)output.append('分区不可靠、超限或题数不符，已保留整页。请检查预览。');
     if(body.expected){
@@ -205,7 +206,7 @@ export async function reviewBody(questions, pages, signal, label = '') {
     const {top,bottom,left,right}=crop;
     if(![top,bottom,left,right].every(n=>Number.isInteger(n)&&n>=0) ||
        top+bottom>=90 || left+right>=90 || !top&&!bottom&&!left&&!right)return stop();
-    const originals=images.slice(),tiles=[];
+    const originals=images.slice(),tiles=[],hints=[];
     let split=pages.zones===true&&body.expected?.length<=12;
     for(const item of images){
       const img=new Image();img.src=item.src;await img.decode();
@@ -217,13 +218,24 @@ export async function reviewBody(questions, pages, signal, label = '') {
       ctx.drawImage(img,-x,-y);
       item.target[item.key]=canvas.toDataURL('image/jpeg',0.92);
       if(split){
-        let parts;try{parts=sheetRegions(canvas,body.expected.length-tiles.length)}catch{parts=null}
+        let parts;try{parts=sheetRegions(canvas,body.expected.length-tiles.length,pages.cross?hints:null)}catch{parts=null}
         if(!parts)split=false;
         else parts.forEach((url,i)=>tiles.push({url,title:item.title+' · 区 '+(i+1)}));
       }
     }
-    if(split&&tiles.length===body.expected.length&&tiles.length>images.length&&
+    if(split&&pages.cross){
+      if(images.length+tiles.length>12)split=false;
+      else tiles.unshift(...images.map(item=>({url:item.target[item.key],title:item.title+' · 整页'})));
+    }
+    if(split&&tiles.length===body.expected.length+(pages.cross?images.length:0)&&body.expected.length>images.length&&
        tiles.reduce((sum,t)=>sum+t.url.length,0)<8300000){
+      if(pages.cross){
+        body.overview=images.length;
+        body.ink=hints;
+        hints.forEach(([kind,x,end],i)=>{
+          if(kind)tiles[i+images.length].title+=' · '+(kind===1?'密集横划附近 '+x+'%':'粗线从上到下 '+x+'% → '+end+'%');
+        });
+      }
       body.zones=true;
       body.pages.sheet=tiles.map(t=>t.url);
       images.splice(0,images.length,...tiles.map(({title},key)=>({target:body.pages.sheet,key,title})));
@@ -231,7 +243,7 @@ export async function reviewBody(questions, pages, signal, label = '') {
     const undo=find('[data-recrop]');
     undo.hidden=false;
     undo.onclick=()=>{
-      delete body.zones;
+      delete body.zones;delete body.overview;delete body.ink;
       images.splice(0,images.length,...originals);
       body.pages.sheet=originals[0].target;
       undo.hidden=true;output.replaceChildren();find('[data-check]').hidden=true;
@@ -256,7 +268,7 @@ export async function reviewBody(questions, pages, signal, label = '') {
 
 // Work exclusively on the already cropped canvas. Project long horizontal rules
 // at several angles, then deskew without clipping any of the four corners.
-export function sheetRegions(page,limit){
+export function sheetRegions(page,limit,hints){
   const w=page.width,h=page.height;
   if(w<360||h<180||w*h>6000000||limit<1)return null;
   const pixels=page.getContext('2d').getImageData(0,0,w,h).data;
@@ -309,9 +321,52 @@ export function sheetRegions(page,limit){
     const pen=tile.getContext('2d');
     pen.fillStyle='#fff';pen.fillRect(0,0,tile.width,tile.height);
     pen.scale(scale,scale);pen.drawImage(flat,0,y0,W,y1-y0,pad-left,pad+y0-top,W,y1-y0);
+    if(hints)hints.push(inkHints(pen,tile.width,tile.height));
     result.push(tile.toDataURL('image/jpeg',.95));
     tile.width=tile.height=1;
   }
   flat.width=flat.height=1;
   return result.length?result:null;
+}
+
+// Candidate positions only. Never erase pixels or decide whether an answer counts.
+function inkHints(ctx,w,h){
+  const data=ctx.getImageData(0,0,w,h).data, bars=[], peaks=[], rows=[];
+  const pct=x=>Math.round(100*x/w);
+  for(let y=0;y<h;y++){
+    let start=0,max=0,mid=0;
+    const spans=[];
+    for(let x=0;x<=w;x++){
+      if(x<w&&data[4*(y*w+x)+1]<125)continue;
+      const n=x-start;
+      if(n>max){max=n;mid=(x+start)/2;}
+      if(n>=Math.max(5,w*.005)&&n<w*.035)spans.push((x+start)/2);
+      start=x+1;
+    }
+    rows.push(spans);
+    if(max>w*.28)bars.push(y);
+    else if(max>Math.max(42,w*.06))peaks.push([mid,y]);
+  }
+  const a=bars[0],b=bars.at(-1),dy=b-a;
+  if(dy>h*.36){
+    // Robust endpoints from the thick stroke between two horizontal edges.
+    const median=v=>v.sort((x,y)=>x-y)[Math.floor(v.length/2)];
+    const points=[];
+    for(let y=a+6;y<b-6;y++)if(rows[y].length===1)points.push([y,rows[y][0]]);
+    const top=points.filter(([y])=>y<a+dy*.3),bottom=points.filter(([y])=>y>b-dy*.3);
+    if(points.length>dy*.42&&top.length>dy*.08&&bottom.length>dy*.08){
+      const center=v=>[median(v.map(p=>p[0])),median(v.map(p=>p[1]))];
+      const [y,x]=center(top),[v,u]=center(bottom),at=t=>x+(u-x)*(t-y)/(v-y);
+      if(points.filter(([t,z])=>Math.abs(z-at(t))<w*.025).length>points.length*.8&&
+         [at(a),at(b)].every(z=>z>=0&&z<w))return [2,pct(at(a)),pct(at(b))];
+    }
+  }else if(!bars.length){
+    let best=0,pos=0;
+    for(const [x,y] of peaks){
+      const cluster=peaks.filter(([u,v])=>Math.abs(u-x)<w*.05&&v>=y&&v-y<60);
+      if(cluster.length>best&&cluster.at(-1)[1]-y>10){best=cluster.length;pos=pct(x);}
+    }
+    if(best>=5)return [1,pos,0];
+  }
+  return [0,0,0];
 }
