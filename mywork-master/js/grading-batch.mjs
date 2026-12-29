@@ -47,10 +47,10 @@ export function inspectGroups(entries) {
 
 export function mountBatch(root, {account,paperImage, enabled, markUnconfigured, showReview, template, requestGrading}) {
   const mode=new URLSearchParams(location.search).get('gradingPractice');
-  const detail=mode==='detail',stress=detail||mode==='stress', exam=stress||mode==='exam20', large=mode==='60', practice=exam||large||mode==='1';
+  const trial=['audit17','audit18'].includes(mode),detail=trial||mode==='detail',stress=detail||mode==='stress', exam=stress||mode==='exam20', large=mode==='60', practice=exam||large||mode==='1';
   let meta=freshMeta();
   root.innerHTML = `
-    <div class="gr-stage"><h3>班级批量阅卷${detail?' · 手写与几何逐题复测':stress?' · 手写与几何合成练习':exam?' · 20 题合成考试':large?' · 60 人合成练习':practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
+    <div class="gr-stage"><h3>班级批量阅卷${trial?' · 合成卷对照组 '+mode.slice(5):detail?' · 手写与几何逐题复测':stress?' · 手写与几何合成练习':exam?' · 20 题合成考试':large?' · 60 人合成练习':practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
     <p class="gr-batch-warning">仅限合成试卷。锁定后，材料与成绩保存在此浏览器，每个账号在当前模式保留一批。请等显示已保存再离开。清理站点数据、无痕窗口关闭或浏览器回收空间会丢失进度，请及时导出。共用设备请在导出后清空本批。</p>
     ${practice?'':'<a target="_blank" rel="noopener" href="?gradingPractice=1#/grading">打开独立练习批次（不覆盖当前进度）</a>'}
     <p data-saved role="status">请先检查教师授权，载入同一账号的本机进度。</p>
@@ -254,7 +254,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     loading=true;owner=account();
     saved.textContent='正在检查本机进度…';
     try{
-      journal=await openJournal(detail?'detail:'+owner:stress?'stress:'+owner:exam?'exam20:'+owner:large?'practice60:'+owner:practice?'practice:'+owner:owner,sameAccount);
+      journal=await openJournal(trial?mode+':'+owner:detail?'detail:'+owner:stress?'stress:'+owner:exam?'exam20:'+owner:large?'practice60:'+owner:practice?'practice:'+owner:owner,sameAccount);
       const data=await journal.load();
       if(closed || !sameAccount()){journal.close();return;}
       if(data)restore(data);

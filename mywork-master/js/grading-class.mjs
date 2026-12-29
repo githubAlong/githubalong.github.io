@@ -5,8 +5,18 @@ export function align(common, sheet) {
     const matches=sheet.rows.filter(a=>a.sheetNo===q.number);
     const a=matches.length===1?matches[0]:null;
     if(a)used.add(a);
+    const checks=[];
+    if(a?.answer){
+      const steps=t=>(t?.match(/[＝=]/g)||[]).length;
+      if(steps(q.reference)>=3&&steps(a.answer)<steps(q.reference)){
+        checks.push('等式少于参考过程，可能是不同解法。请检查首行和右侧算式是否漏录。');
+      }
+      if(/作高|作图|垂足|标直角/.test(q.question+' '+q.rubric)&&!/直角|方框|角标|90°/.test(a.answer)){
+        checks.push('作答未说明角标，请对照原图检查起点、线段方向和直角标记。');
+      }
+    }
     rows.push({...q,sheetNo:a?.sheetNo||'',answer:a?.answer||'',
-      issue:[q.issue,a?.issue,!a?(matches.length?'答题卡题号重复':'没有匹配作答'):!a.answer?'作答为空':''].filter(Boolean).join(' · ')});
+      issue:[...checks,q.issue,a?.issue,!a?(matches.length?'答题卡题号重复':'没有匹配作答'):!a.answer?'作答为空':''].filter(Boolean).join(' · ')});
   }
   for(const a of sheet.rows)if(!used.has(a))rows.push({sheetNo:a.sheetNo,answer:a.answer,issue:'归属不明，请手动对齐。'+a.issue});
   if(rows.length>50)throw Error('too many rows');
