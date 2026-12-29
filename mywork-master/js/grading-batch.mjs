@@ -47,15 +47,15 @@ export function inspectGroups(entries) {
 
 export function mountBatch(root, {account,paperImage, enabled, markUnconfigured, showReview, template, requestGrading}) {
   const mode=new URLSearchParams(location.search).get('gradingPractice');
-  const large=mode==='60', practice=large||mode==='1';
+  const exam=mode==='exam20', large=mode==='60', practice=exam||large||mode==='1';
   let meta=freshMeta();
   root.innerHTML = `
-    <div class="gr-stage"><h3>班级批量阅卷${large?' · 60 人合成练习':practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
+    <div class="gr-stage"><h3>班级批量阅卷${exam?' · 20 题合成考试':large?' · 60 人合成练习':practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>
     <p class="gr-batch-warning">仅限合成试卷。锁定后，材料与成绩保存在此浏览器，每个账号在当前模式保留一批。请等显示已保存再离开。清理站点数据、无痕窗口关闭或浏览器回收空间会丢失进度，请及时导出。共用设备请在导出后清空本批。</p>
     ${practice?'':'<a target="_blank" rel="noopener" href="?gradingPractice=1#/grading">打开独立练习批次（不覆盖当前进度）</a>'}
     <p data-saved role="status">请先检查教师授权，载入同一账号的本机进度。</p>
     <fieldset data-import>
-      ${large?'<button type="button" data-demo>生成 60 份双页合成 PDF</button> 仅供练习。载入免费，全部识别和评分需逐次确认，预计 121 次付费请求。':practice?'<button type="button" data-demo>载入合成 PDF 示例</button> 两份双页答题卡，含错题和部分得分。载入不调用模型，确认发送后会产生费用。':''}
+      ${exam?'<button type="button" data-demo>载入 20 题合成考试</button> 3 份双页答题卡，选择、填空与解答题。载入免费，每次发送单独确认，完整测试预计 7 次付费请求。':large?'<button type="button" data-demo>生成 60 份双页合成 PDF</button> 仅供练习。载入免费，全部识别和评分需逐次确认，预计 121 次付费请求。':practice?'<button type="button" data-demo>载入合成 PDF 示例</button> 两份双页答题卡，含错题和部分得分。载入不调用模型，确认发送后会产生费用。':''}
       <label>全班共用应评题号（按原卷填写，例如 1-10,11a,11b）<input data-outline autocomplete="off" maxlength="1250"></label>
       <p data-outline-info></p>
       <div class="gr-grid">
@@ -126,7 +126,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     const url=URL.createObjectURL(classWorkbook(students,partial));
     const a=document.createElement('a');
     a.href=url;
-    a.download=large&&!partial?'合成练习-T01-T60.xlsx':partial ? '部分已确认成绩-' + confirmed.length + '人-共' + students.length + '人.xlsx' : '全班最终成绩.xlsx';
+    a.download=exam&&!partial?'合成考试-E01-E03.xlsx':large&&!partial?'合成练习-T01-T60.xlsx':partial ? '部分已确认成绩-' + confirmed.length + '人-共' + students.length + '人.xlsx' : '全班最终成绩.xlsx';
     a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
@@ -254,7 +254,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     loading=true;owner=account();
     saved.textContent='正在检查本机进度…';
     try{
-      journal=await openJournal(large?'practice60:'+owner:practice?'practice:'+owner:owner,sameAccount);
+      journal=await openJournal(exam?'exam20:'+owner:large?'practice60:'+owner:practice?'practice:'+owner:owner,sameAccount);
       const data=await journal.load();
       if(closed || !sameAccount()){journal.close();return;}
       if(data)restore(data);
@@ -380,23 +380,24 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     busy=true;refresh();notice.textContent='正在载入合成示例…';
     try{
       const {expandFiles}=await import('./grading-pdf.mjs');
-      const files=await Promise.all((large?['paper','key']:['paper','key','S01_p1','S02_p1']).map(async id=>{
+      const files=await Promise.all((exam?['paper','key','E01_p1','E02_p1','E03_p1']:large?['paper','key']:['paper','key','S01_p1','S02_p1']).map(async id=>{
         const name=id+'.pdf';
-        const response=await fetch(new URL('../grading-samples/'+name,import.meta.url),{credentials:'omit',redirect:'error'});
+        const response=await fetch(new URL('../grading-samples/'+(exam?'exam20/':'')+name,import.meta.url),{credentials:'omit',redirect:'error'});
         if(!response.ok)throw Error();
         return new File([await response.blob()],name,{type:'application/pdf'});
       }));
       const expand=(items,limit)=>expandFiles(items,limit,msg=>{notice.textContent=msg;},48*MB);
-      const paper=await expand(files.slice(0,1),1),key=await expand(files.slice(1,2),1);
+      const count=exam?2:1, expectedPages=exam?6:large?120:4;
+      const paper=await expand(files.slice(0,1),count),key=await expand(files.slice(1,2),count);
       const pdfs=large?(await import('./grading-fixtures.mjs')).classPdfs():files.slice(2);
-      const sheets=await expand(pdfs,large?120:4);
+      const sheets=await expand(pdfs,expectedPages);
       if(closed || !sameAccount())return;
-      if(paper.length!==1 || key.length!==1 || sheets.length!==(large?120:4) || ![...paper,...key,...sheets].every(valid))throw Error();
-      shared.paper=paper;shared.key=key;entries=sheets.map(suggestGroup);outline.value='1-2';
-      if(large){
+      if(paper.length!==count || key.length!==count || sheets.length!==expectedPages || ![...paper,...key,...sheets].every(valid))throw Error();
+      shared.paper=paper;shared.key=key;entries=sheets.map(suggestGroup);outline.value=exam?'1-20':'1-2';
+      if(large||exam){
         const original=entries.slice();
-        const verify=button('核对并确认内置样例 T01 至 T60 每人两页',()=>{
-          if(busy||imports.disabled||entries.length!==120||!entries.every((e,i)=>e===original[i]&&e.id==='T'+String(1+Math.floor(i/2)).padStart(2,'0')&&e.page===1+i%2)){
+        const verify=button(exam?'核对并确认内置样例 E01 至 E03 每人两页':'核对并确认内置样例 T01 至 T60 每人两页',()=>{
+          if(busy||imports.disabled||entries.length!==expectedPages||!entries.every((e,i)=>e===original[i]&&e.id===(exam?'E':'T')+String(1+Math.floor(i/2)).padStart(2,'0')&&e.page===1+i%2)){
             notice.textContent='样例分组已更改，请逐页确认。';return;
           }
           for(const e of entries)e.own.checked=e.checked=true;
@@ -600,7 +601,7 @@ export function mountBatch(root, {account,paperImage, enabled, markUnconfigured,
     }
     busy=true;pause=true;
     finishEditing();
-    if(large)queue.scrollIntoView({block:'start'});
+    if(exam||large)queue.scrollIntoView({block:'start'});
     await save(null,true);
     busy=false;refresh();
   };
