@@ -47,7 +47,7 @@ export function inspectGroups(entries) {
 
 export function mountBatch(root, {account,paperImage, enabled, markUnconfigured, showReview, template, requestGrading}) {
   const mode=new URLSearchParams(location.search).get('gradingPractice');
-  const trial=['audit17','audit18','audit21','audit22','audit26','audit27'].includes(mode),detail=trial||mode==='detail',stress=detail||mode==='stress', exam=stress||mode==='exam20', large=mode==='60', practice=exam||large||mode==='1';
+  const trial=['audit17','audit18','audit21','audit22','audit26','audit27','audit29','audit30'].includes(mode),detail=trial||mode==='detail',stress=detail||mode==='stress', exam=stress||mode==='exam20', large=mode==='60', practice=exam||large||mode==='1';
   let meta=freshMeta();
   root.innerHTML = `
     <div class="gr-stage"><h3>班级批量阅卷${trial?' · 合成卷对照组 '+mode.slice(5):detail?' · 手写与几何逐题复测':stress?' · 手写与几何合成练习':exam?' · 20 题合成考试':large?' · 60 人合成练习':practice?' · 独立练习批次':''}</h3><span>最多 60 人 · 同时只处理 1 人</span></div>

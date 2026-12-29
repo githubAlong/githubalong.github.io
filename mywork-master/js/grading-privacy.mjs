@@ -232,8 +232,9 @@ export async function reviewBody(questions, pages, signal, label = '') {
       if(pages.cross){
         body.overview=images.length;
         body.ink=hints;
-        hints.forEach(([kind,x,end],i)=>{
+        hints.forEach(([kind,x,end,lines,side],i)=>{
           if(kind)tiles[i+images.length].title+=' · '+(kind===1?'密集横划附近 '+x+'%':'粗线从上到下 '+x+'% → '+end+'%');
+          if(lines)tiles[i+images.length].title+=' · 约 '+lines+' 行笔迹'+(side?'，第 '+side+' 行另有右侧笔迹':'');
         });
       }
       body.zones=true;
@@ -321,7 +322,11 @@ export function sheetRegions(page,limit,hints){
     const pen=tile.getContext('2d');
     pen.fillStyle='#fff';pen.fillRect(0,0,tile.width,tile.height);
     pen.scale(scale,scale);pen.drawImage(flat,0,y0,W,y1-y0,pad-left,pad+y0-top,W,y1-y0);
-    if(hints)hints.push(inkHints(pen,tile.width,tile.height));
+    if(hints){
+      const hint=inkHints(pen,tile.width,tile.height);
+      if(hint[0]!==2)locateSteps(pen,tile.width,tile.height,hint);
+      hints.push(hint);
+    }
     result.push(tile.toDataURL('image/jpeg',.95));
     tile.width=tile.height=1;
   }
@@ -369,4 +374,36 @@ function inkHints(ctx,w,h){
     if(best>=5)return [1,pos,0];
   }
   return [0,0,0];
+}
+
+// Count ink bands without interpreting characters. A wide blank gap inside
+// one band can separate a valid second calculation from the left column.
+function locateSteps(ctx,w,h,hint){
+  const pixels=ctx.getImageData(0,0,w,h).data,bands=[];
+  const dark=(x,y)=>pixels[(y*w+x)*4+1]<140;
+  for(let y=0;y<h;y++){
+    let count=0;
+    for(let x=0;x<w;x++)if(dark(x,y))count++;
+    if(count<w*.006)continue;
+    if(count>w*.38)return;
+    const prev=bands.at(-1);
+    if(prev&&y-prev[1]<=Math.max(4,h*.02))prev[1]=y;
+    else bands.push([y,y]);
+  }
+  const lines=bands.filter(([a,b])=>b-a>=Math.max(8,h*.055));
+  if(lines.length<2||lines.length>8)return;
+  let side=0;
+  for(const [i,[a,b]] of lines.entries()){
+    let left=w,right=0,prev=-1,gap=0,split=0;
+    for(let x=0;x<w;x++){
+      let count=0;
+      for(let y=a;y<=b;y++)if(dark(x,y))count++;
+      if(count<3)continue;
+      left=Math.min(left,x);right=x;
+      if(prev>=0&&x-prev>gap){gap=x-prev;split=x;}
+      prev=x;
+    }
+    if(gap>w*.23&&split-gap-left>w*.09&&right-split>w*.07)side=i+1;
+  }
+  hint.push(lines.length,side);
 }
