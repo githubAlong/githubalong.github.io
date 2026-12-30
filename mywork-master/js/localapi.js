@@ -1285,7 +1285,7 @@ export function seedIfEmpty() {
   const notes = [
     ['《劝学》教学设计', '## 教学目标\n1. 掌握"劝、学、青、中、疾、致、假、绝、兴、功、强、用"等重点实词\n2. 理解比喻论证、对比论证的方法\n3. 体会荀子"学不可以已"的思想\n\n## 教学重点\n比喻论证的内在逻辑：青出于蓝、冰寒于水……\n\n## 板书设计\n学不可以已 → 为什么学 → 怎么学 → 态度'],
     ['学生常见病句类型汇总', '1. 语序不当\n2. 搭配不当\n3. 成分残缺或赘余\n4. 结构混乱\n5. 表意不明\n6. 不合逻辑'],
-    ['十月教研会记录', '时间：10 月 15 日\n地点：高二语文组办公室\n议题：期中考试样例己戌与命题分工'],
+    ['十月教研会记录', '时间：10 月 15 日\n地点：高二语文组办公室\n议题：期中考试范围与命题分工'],
   ];
   notes.forEach(([title, content], i) => {
     const id = T('notes').reduce((mx, x) => Math.max(mx, num(x.id)), 0) + 1;
@@ -1766,7 +1766,7 @@ on('PATCH', '/departments/:id', ({ params, body }) => {
   return { item: row, renamedRows: hub, ...deptView() };
 });
 
-/* 删除部门：有年级或教师数据时默认只返回影响样例己戌（blocked），
+/* 删除部门：有年级或教师数据时默认只返回影响范围（blocked），
    前端二次确认后带 ?force=1 才真删；年级变为「未分配」，记录一条不删。 */
 on('DELETE', '/departments/:id', ({ params, query }) => {
   ensureHubV3();

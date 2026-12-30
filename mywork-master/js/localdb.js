@@ -55,7 +55,7 @@ export const TABLES = {
   exceptions: ['type', 'date', 'ref_id', 'action', 'start_time', 'end_time', 'class_name', 'room', 'rescheduled', 'remark'],
   selfstudy: ['date', 'period_no', 'start_time', 'end_time', 'grade', 'class_name', 'subject', 'minutes', 'content', 'absent', 'billable', 'remark'],
   /* 自习任务：教师端「自习管理」发布、学生工作台展示的那条任务。
-     一条任务只对应一个班级样例己戌（class_scope='all' 或具体班级名），
+     一条任务只对应一个班级范围（class_scope='all' 或具体班级名），
      需要发给多个班就建多条，和需求文档 4.3 的约定一致。 */
   selfstudy_tasks: ['title', 'class_scope', 'class_label', 'date', 'period', 'content', 'task_image', 'generated_image', 'status', 'pc_visible', 'creator'],
   repairs: ['date', 'place', 'item', 'fault', 'urgency', 'status', 'reporter', 'handler', 'cost', 'expect_at', 'fixed_at', 'remark', 'follow_up'],

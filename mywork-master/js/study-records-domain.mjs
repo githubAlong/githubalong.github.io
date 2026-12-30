@@ -12,7 +12,7 @@ export function durationMinutes(value) {
     if (!match || (!match[1] && !match[2])) throw Error('请输入有效时长，例如：2小时、90分钟或1小时30分钟');
     minutes = Number(match[1] || 0) * 60 + Number(match[2] || 0);
   }
-  if (!Number.isFinite(minutes)) throw Error('学习时长超出有效样例己戌');
+  if (!Number.isFinite(minutes)) throw Error('学习时长超出有效范围');
   return Math.round(minutes * 100) / 100;
 }
 export const studyHours = minutes => Number((Number(minutes || 0) / 60).toFixed(2)).toLocaleString('zh-CN', {maximumFractionDigits:2});

@@ -2030,7 +2030,7 @@ export async function renderAttendancePRD(root, { grade: initialGrade = '', tab:
       const valid=select.type==='roster' || (select.range==='day' ? /^\d{4}-\d{2}-\d{2}$/.test(select.date)
         : select.range==='month' ? /^\d{4}-(0[1-9]|1[0-2])$/.test(select.month) : /^[1-9]\d{3}$/.test(select.year));
       if(!valid){count.textContent='请填写有效时间';return;}
-      count.textContent='正在计算导出样例己戌…';
+      count.textContent='正在计算导出范围…';
       try{
         const preview=await buildExportSelection(session,{...select});
         if(exportSession!==session || revision!==session.revision || !dialog.isConnected)return;

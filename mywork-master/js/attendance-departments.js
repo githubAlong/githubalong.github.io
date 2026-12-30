@@ -117,7 +117,7 @@ export async function renderAttendanceDepartments(root) {
         </div>
         <div class="ahub-note-card">
           <span class="ahub-note-ico">${ICONS.trash}</span>
-          <p><b>删除：</b>先二次确认并提示影响样例己戌；只解除关联，教师与考勤记录全部保留。</p>
+          <p><b>删除：</b>先二次确认并提示影响范围；只解除关联，教师与考勤记录全部保留。</p>
         </div>
       </div>
     </div>`;

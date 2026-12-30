@@ -529,7 +529,7 @@ function bindGesture(grid) {
     };
     item.classList.add(isResize ? 'hg-resizing' : 'hg-dragging');
     document.body.classList.add('hg-gesture');
-    /* 指针捕获：手指/鼠标滑出卡片样例己戌也要继续跟手 */
+    /* 指针捕获：手指/鼠标滑出卡片范围也要继续跟手 */
     try { e.target.setPointerCapture?.(e.pointerId); } catch { }
   };
 

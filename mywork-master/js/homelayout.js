@@ -143,7 +143,7 @@ export function enableDragSort(gridEl, { onDrop } = {}) {
     let best = null;
     for (let ci = 0; ci < cols.length; ci++) {
       const rect = cols[ci].getBoundingClientRect();
-      /* 用整列的横向样例己戌判断归属，允许在列间空白处也能落 */
+      /* 用整列的横向范围判断归属，允许在列间空白处也能落 */
       if (x < rect.left - 24 || x > rect.right + 24) continue;
       const list = Array.from(cols[ci].querySelectorAll('[data-hcard]')).filter((c) => c !== dragging);
       let before = null;
@@ -294,7 +294,7 @@ export function enableDragSort(gridEl, { onDrop } = {}) {
         card.style.visibility = '';
         if (wasActive) finish(moved);
       };
-      /* 挂在 window 上而不是 handle 上：手指滑出卡片样例己戌也要继续跟手 */
+      /* 挂在 window 上而不是 handle 上：手指滑出卡片范围也要继续跟手 */
       handle.addEventListener('pointerdown', onDown);
       window.addEventListener('pointermove', onMove, { passive: false });
       window.addEventListener('pointerup', onUp);

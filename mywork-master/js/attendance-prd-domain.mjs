@@ -809,7 +809,7 @@ export function updateAttendanceSummaryRow(row, values) {
     }
     next.leaveDays = Number(match[1] || 0);
     next.leaveHours = Number(match[2] || 0);
-    if (!Number.isFinite(next.leaveDays + next.leaveHours)) throw new Error('请假时长超出样例己戌');
+    if (!Number.isFinite(next.leaveDays + next.leaveHours)) throw new Error('请假时长超出范围');
   }
   return next;
 }
@@ -923,7 +923,7 @@ const recordedResearchLeave = (teacher, leaves) => {
   return (matching.find(record => record.source === 'grid') || matching[0])?.type || '';
 };
 /**
- * 四个页签的导出都以「当前导出样例己戌内的全量教师名单」为准（用户 11-12 裁决，
+ * 四个页签的导出都以「当前导出范围内的全量教师名单」为准（用户 11-12 裁决，
  * 推翻了此前「只导出对应记录」的旧规则）：有记录的教师显示记录内容与状态，
  * 没有记录的教师也要出现，状态明确写「未登记 / 未请假」，不再留白。
  * 列头仍按页签分类，不做成统一的花名册式列。
