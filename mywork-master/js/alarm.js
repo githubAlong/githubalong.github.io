@@ -197,19 +197,18 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) poll(true); });
 export function refreshAlarms() { poll(); }
 
 /* 请求通知权限：必须在用户手势里调，否则 Chrome 会静默拦掉、永远停在 default。
-   挂在第一次「真正点击按钮」上，而不是任意 click（点空白处也算、白白浪费一次机会）。 */
+   只在用户主动创建提醒时才请求：刚进页面、随便点个导航按钮就弹通知权限，
+   属于打扰，之前版本被反馈过这里。 */
 function askNotify() {
   if (!('Notification' in window)) return;
   if (Notification.permission !== 'default') return;
   try { Notification.requestPermission(); } catch {}
 }
-document.addEventListener('click', (e) => {
-  if (e.target.closest('button, .btn, [role=button], a')) askNotify();
-}, { capture: true, once: true });
 
 /* 设完提醒就立刻重排闹钟：不然最早要等 60 秒兜底轮询，
    用户会以为「设了不生效」。 */
 export function alarmAfterCreate() {
   shown.clear();          // 新设的提醒不能被旧的 shown 挡住
+  askNotify();            // 用户刚创建提醒，趁手势上下文请求通知权限
   setTimeout(() => poll(), 400);
 }

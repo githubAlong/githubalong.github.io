@@ -31,6 +31,7 @@ const I = {
   edit: '<path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z"/>',
   /* 查看：名单/明细只看不改。用眼睛比用放大镜准确 —— 放大镜是「搜索」。 */
   eye: '<path d="M2.8 12S6.4 5.8 12 5.8 21.2 12 21.2 12 17.6 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  'eye-off': '<path d="M4 4.5 20 19.5"/><path d="M9.9 5.9A9.7 9.7 0 0 1 12 5.8c5.6 0 9.2 6.2 9.2 6.2a16.4 16.4 0 0 1-3.3 3.9M6.1 7.7A16.2 16.2 0 0 0 2.8 12s3.6 6.2 9.2 6.2c1.6 0 3-.4 4.2-1.1"/><path d="M9.9 9.9a2.8 2.8 0 0 0 4 4"/>',
   download: '<path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19.5h14"/>',
   upload: '<path d="M12 20V9m0 0 4 4m-4-4-4 4M5 4.5h14"/>',
   file: '<path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5"/>',
@@ -816,7 +817,7 @@ function authLogin() {
     <div class="auth-tabs">${tabInfo}</div>
     <div id="auth-body"></div>
     <div class="auth-legal">
-      <label><input type="checkbox" id="agree" checked><span>我已阅读并同意《服务协议》与《隐私政策》。登录即表示你同意我们按隐私政策处理你的数据。</span></label>
+      <label><input type="checkbox" id="agree" checked><span>我已阅读并同意《<button type="button" class="legal-link" data-legal="service">服务协议</button>》与《<button type="button" class="legal-link" data-legal="privacy">隐私政策</button>》。登录即表示你同意我们按隐私政策处理你的数据。</span></label>
     </div>`;
   card.querySelectorAll('[data-auth-mode]').forEach((tab) => {
     tab.addEventListener('click', () => {
@@ -826,6 +827,9 @@ function authLogin() {
       authLogin();
     });
   });
+  card.querySelectorAll('[data-legal]').forEach((btn) => {
+    btn.addEventListener('click', () => showLegalDoc(btn.dataset.legal));
+  });
   authPassword();
 }
 
@@ -833,6 +837,39 @@ function checkAgree() {
   const a = document.getElementById('agree');
   if (a && !a.checked) { toast('请先勾选同意服务协议', 'warn'); return false; }
   return true;
+}
+
+/* 登录页协议 / 隐私政策说明：原先只是不可点的纯文字，用户看不到任何正文。
+   这里用弹层展示当前版本的数据处理说明；正式法律协议文本后续可在此替换。 */
+const LEGAL_DOCS = {
+  service: {
+    title: '服务协议',
+    points: [
+      '本平台为教师个人教学工作台，账号由本人注册并自行保管。',
+      '请使用本人真实信息填写授课、考勤、教研等记录，不得录入他人隐私或与教学无关的数据。',
+      '平台按现有版本提供备课、授课记录、考勤统计、教研、任务提醒等功能。',
+      '账号仅限本人使用；因账号出借、密码泄露造成的后果，由账号使用人自行承担。',
+      '后续如发布正式协议文本，将以本页展示为准。',
+    ],
+  },
+  privacy: {
+    title: '隐私政策',
+    points: [
+      '收集范围：你主动录入的课表、成绩、考勤、教研、便签、提醒等教学资料，以及必要的账号标识。',
+      '存储与隔离：数据按账号隔离存储，仅本人可查看自己账号下的记录；密码经加密校验，平台不会回显明文密码。',
+      '第三方服务：天气信息通过公开气象服务获取，不携带你的账号信息；AI 批阅等功能在你逐次确认后才上传试卷。',
+      '你的权利：可在「我的」或各模块内查看、修改、删除自己录入的资料；删除后进入回收站，可在彻底删除前恢复。',
+      '本说明为当前版本的数据处理说明，正式隐私政策文本可在此补充。',
+    ],
+  },
+};
+function showLegalDoc(kind) {
+  const doc = LEGAL_DOCS[kind];
+  if (!doc) return;
+  const bodyEl = el(`<div class="legal-doc">
+    <ul>${doc.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+  </div>`);
+  sheetRaw(doc.title, bodyEl);
 }
 
 /* 【已删除】loginQR() + drawQR()
@@ -869,8 +906,11 @@ function authPassword() {
   body.innerHTML = `
     <div class="auth-input"><input id="acct" type="text" inputmode="numeric" autocomplete="username"
       placeholder="账号（11位数字）" maxlength="11"></div>
-    <div class="auth-input"><input id="pwd" type="password" autocomplete="${isReg ? 'new-password' : 'current-password'}"
-      placeholder="${isReg ? '设置密码（至少 8 位）' : '密码'}" maxlength="72"></div>
+    <div class="auth-input">
+      <input id="pwd" type="password" autocomplete="${isReg ? 'new-password' : 'current-password'}"
+        placeholder="${isReg ? '设置密码（至少 8 位）' : '密码'}" maxlength="72" style="padding-right:46px">
+      <button type="button" id="pwd-toggle" class="icon-btn sm" aria-label="显示密码" style="position:absolute;right:7px;top:50%;transform:translateY(-50%)"></button>
+    </div>
     <button class="auth-btn" id="do-login" style="margin-top:6px">${isReg ? '注册并登录' : '登录'}</button>
     <div class="small" id="auth-hint" role="alert" aria-live="assertive" style="margin-top:10px;line-height:1.6;color:var(--red)"></div>
     <div class="small muted" style="margin-top:6px;line-height:1.6">
@@ -878,6 +918,21 @@ function authPassword() {
       ? '使用11位数字作为账号，设置密码后即可登录。不发送短信，也不验证号码归属。'
       : '使用11位数字账号和密码登录。忘记密码请联系管理员重置；数据按账号隔离。'}
     </div>`;
+
+  /* 密码显示/隐藏切换：默认掩码，点眼睛切明文，避免输错整段重输。 */
+  const pwdInput = document.getElementById('pwd');
+  const pwdToggle = document.getElementById('pwd-toggle');
+  const syncPwdIcon = () => {
+    const show = pwdInput.type === 'text';
+    pwdToggle.innerHTML = icon(show ? 'eye-off' : 'eye', 18);
+    pwdToggle.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+  };
+  pwdToggle.onclick = () => {
+    pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
+    syncPwdIcon();
+    pwdInput.focus();
+  };
+  syncPwdIcon();
 
   const hint = document.getElementById('auth-hint');
   const say = (t) => { if (hint) hint.textContent = t || ''; };
