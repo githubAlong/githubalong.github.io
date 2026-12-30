@@ -31,7 +31,7 @@
 
 /* 版本号改动 = 全量换缓存。
    每次发布只要改这里一个地方，activate 会把旧缓存整个删掉。 */
-const CACHE='wb-v633-auth-privacy-pw';
+const CACHE='wb-v634-icons-swassets';
 
 /* 【只列真实存在的文件】
    这份清单必须和 index.html 及 js/ 目录的实际内容对得上。
@@ -84,6 +84,7 @@ const ASSETS = [
   './js/grading-pdf.mjs',
   './js/grading-api.mjs',
   './js/grading-batch.mjs',
+  './js/grading-fixtures.mjs',
   './js/grading-scan.js',
   './js/grading-store.mjs',
   './js/grading-journal.mjs',
@@ -102,6 +103,7 @@ const ASSETS = [
   './js/cloud.js',
   './js/environment-config.mjs',
   './js/assistant-route.mjs',
+  './js/assistant-settings.js',
   './js/auth-identifier.mjs',
   './js/auth.js',
   './js/migrate.js',
